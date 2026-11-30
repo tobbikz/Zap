@@ -28,6 +28,11 @@ pub fn paginate_select_sql_for(
     if trimmed.is_empty() {
         return sql.to_string();
     }
+    // A statement that already has a top-level TOP must not also get OFFSET/FETCH
+    // or a second TOP. SQL Server rejects that combination.
+    if driver == DbDriver::Mssql && has_outer_top(trimmed) {
+        return sql.to_string();
+    }
     // Hard safety cap when lim chip is off — still stop the server at MAX_FETCH_ROWS (#46).
     if page_size == 0 {
         if is_paged_query(trimmed) && !has_limit_clause(trimmed) {
@@ -45,6 +50,9 @@ pub fn paginate_select_sql_for(
     let offset = page.saturating_mul(page_size);
     match driver {
         DbDriver::Trino => format!("{trimmed} OFFSET {offset} LIMIT {page_size}"),
+        // Snowflake rejects a redundant OFFSET 0 (and so does the local SQL API emulator).
+        DbDriver::Snowflake if offset == 0 => format!("{trimmed} LIMIT {page_size}"),
+        DbDriver::Snowflake => format!("{trimmed} LIMIT {page_size} OFFSET {offset}"),
         DbDriver::Mssql => {
             if offset == 0 && !has_order_clause(trimmed) {
                 // Page 0 without ORDER BY: use SELECT TOP.
@@ -67,6 +75,20 @@ pub fn is_paged_query(sql: &str) -> bool {
     let stripped = crate::strip_sql_comments(sql);
     let t = stripped.trim_start().to_ascii_lowercase();
     t.starts_with("select") || t.starts_with("with")
+}
+
+/// True when the outer SELECT already starts with TOP (not a TOP inside a subquery).
+fn has_outer_top(sql: &str) -> bool {
+    let stripped = crate::strip_sql_comments(sql);
+    let lower = stripped.to_ascii_lowercase();
+    let Some(idx) = lower.find("select") else {
+        return false;
+    };
+    let mut rest = lower[idx + "select".len()..].trim_start();
+    if rest.starts_with("distinct") {
+        rest = rest["distinct".len()..].trim_start();
+    }
+    rest.starts_with("top ") || rest.starts_with("top(")
 }
 
 fn has_order_clause(sql: &str) -> bool {
@@ -170,6 +192,14 @@ mod tests {
     }
 
     #[test]
+    fn snowflake_page_zero_omits_offset() {
+        let out = paginate_select_sql_for(DbDriver::Snowflake, "SELECT name FROM customers", 0, 50);
+        assert_eq!(out, "SELECT name FROM customers LIMIT 50");
+        let next = paginate_select_sql_for(DbDriver::Snowflake, "SELECT name FROM customers", 1, 50);
+        assert_eq!(next, "SELECT name FROM customers LIMIT 50 OFFSET 50");
+    }
+
+    #[test]
     fn with_cte_is_paged() {
         let out = paginate_select_sql("WITH x AS (SELECT 1) SELECT * FROM x", 0, 50);
         assert!(out.ends_with("LIMIT 50 OFFSET 0"));
@@ -218,6 +248,19 @@ mod tests {
             out,
             "SELECT * FROM t ORDER BY id OFFSET 50 ROWS FETCH NEXT 50 ROWS ONLY"
         );
+    }
+
+    #[test]
+    fn mssql_existing_top_is_not_rewritten() {
+        let waits = "SELECT TOP 25 wait_type FROM sys.dm_os_wait_stats ORDER BY wait_time_ms DESC";
+        assert_eq!(paginate_select_sql_for(DbDriver::Mssql, waits, 0, 50), waits);
+        let paren = "SELECT TOP (500) name FROM sys.indexes ORDER BY name";
+        assert_eq!(paginate_select_sql_for(DbDriver::Mssql, paren, 0, 50), paren);
+        // TOP only inside a subquery: the outer SELECT can still be paged.
+        let jobs = "SELECT j.name FROM msdb.dbo.sysjobs j OUTER APPLY (SELECT TOP 1 * FROM msdb.dbo.sysjobhistory) jh ORDER BY j.name";
+        let out = paginate_select_sql_for(DbDriver::Mssql, jobs, 0, 50);
+        assert!(out.starts_with("SELECT j.name"));
+        assert!(out.contains("OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY"));
     }
 
     #[test]

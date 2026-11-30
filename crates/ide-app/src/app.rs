@@ -495,40 +495,53 @@ impl App {
         self.ui.palette = Palette::open_projects(&self.config.recent_projects);
     }
 
-    /// Home W: pick a DB connection workspace → open Studio.
+    /// Home W: pick a connection nested under its workspace → open Studio.
     fn open_db_workspaces_palette(&mut self) {
         if self.db.sources.is_empty() {
             self.set_status("no workspaces — A to add", false);
             return;
         }
-        let items: Vec<(String, String)> = self
-            .db
-            .sources
-            .iter()
-            .enumerate()
-            .map(|(i, s)| {
-                let where_ = match s.driver {
-                    ide_db::DbDriver::Sqlite => {
-                        if s.file.is_empty() {
-                            "sqlite".into()
-                        } else {
-                            s.file.clone()
+        let items: Vec<(String, String)> = ide_ui::home_source_rows(&self.db.sources)
+            .into_iter()
+            .filter_map(|row| match row {
+                ide_ui::HomeSourceRow::Workspace { title, count, .. } => Some((
+                    format!("▸ {title} · {count}"),
+                    // Header rows are not selectable actions.
+                    String::new(),
+                )),
+                ide_ui::HomeSourceRow::Source { source_idx } => {
+                    let s = self.db.sources.get(source_idx)?;
+                    let where_ = match s.driver {
+                        ide_db::DbDriver::Sqlite => {
+                            if s.file.is_empty() {
+                                "sqlite".into()
+                            } else {
+                                s.file.clone()
+                            }
                         }
-                    }
-                    _ => {
-                        if s.database.is_empty() {
-                            format!("{}:{}", s.host, s.port)
-                        } else {
-                            format!("{}:{}/{}", s.host, s.port, s.database)
+                        _ => {
+                            if s.database.is_empty() {
+                                format!("{}:{}", s.host, s.port)
+                            } else {
+                                format!("{}:{}/{}", s.host, s.port, s.database)
+                            }
                         }
-                    }
-                };
-                (
-                    format!("{} · {} · {where_}", s.name, s.driver.label()),
-                    // Unbounded index — not limited to slots 1–9 (#79).
-                    format!("workspace:{i}"),
-                )
+                    };
+                    let ws = {
+                        let g = s.group.trim();
+                        if g.is_empty() {
+                            "Ungrouped"
+                        } else {
+                            g
+                        }
+                    };
+                    Some((
+                        format!("  {ws} / {} · {} · {where_}", s.name, s.driver.label()),
+                        format!("workspace:{source_idx}"),
+                    ))
+                }
             })
+            .filter(|(_, id)| !id.is_empty())
             .collect();
         self.ui.mode = Mode::Palette;
         self.ui.palette = Palette::open_workspaces(items);
@@ -977,16 +990,18 @@ impl App {
 
     fn begin_table_filter_edit(&mut self, field: TableFilterField) {
         if !self.db.active_is_table_tab() {
-            self.set_status("WHERE / ORDER BY only on table data tabs", true);
+            self.set_status("WHERE / ORDER / time only on table data tabs", true);
             return;
         }
-        // Snapshot both wells — Esc discards without mutating tab state (#152).
+        // Snapshot wells — Esc discards without mutating tab state (#152).
         self.ui.table_filter_where_edit = self.db.active_table_where().to_string();
         self.ui.table_filter_order_edit = self.db.active_table_order_by().to_string();
+        self.ui.table_filter_time_edit = self.db.active_table_time_range().to_string();
         self.ui.table_filter_field = field;
         self.ui.table_filter_draft = match field {
             TableFilterField::Where => self.ui.table_filter_where_edit.clone(),
             TableFilterField::OrderBy => self.ui.table_filter_order_edit.clone(),
+            TableFilterField::TimeRange => self.ui.table_filter_time_edit.clone(),
         };
         self.ui.focus = Focus::Results;
         self.ui.mode = Mode::EditTableFilter;
@@ -996,7 +1011,7 @@ impl App {
     }
 
     async fn confirm_table_filter(&mut self) -> Result<()> {
-        // Sync active draft into its edit buffer, then commit both wells.
+        // Sync active draft into its edit buffer, then commit all wells.
         match self.ui.table_filter_field {
             TableFilterField::Where => {
                 self.ui.table_filter_where_edit = self.ui.table_filter_draft.clone();
@@ -1004,15 +1019,21 @@ impl App {
             TableFilterField::OrderBy => {
                 self.ui.table_filter_order_edit = self.ui.table_filter_draft.clone();
             }
+            TableFilterField::TimeRange => {
+                self.ui.table_filter_time_edit = self.ui.table_filter_draft.clone();
+            }
         }
         self.db
             .set_active_table_where(self.ui.table_filter_where_edit.clone());
         self.db
             .set_active_table_order_by(self.ui.table_filter_order_edit.clone());
+        self.db
+            .set_active_table_time_range(self.ui.table_filter_time_edit.clone());
         self.ui.mode = Mode::Normal;
         self.ui.table_filter_draft.clear();
         self.ui.table_filter_where_edit.clear();
         self.ui.table_filter_order_edit.clear();
+        self.ui.table_filter_time_edit.clear();
         self.ui.show_completions = false;
         self.ui.completions.clear();
         self.ui.focus = Focus::Results;
@@ -1035,21 +1056,25 @@ impl App {
         match self.ui.table_filter_field {
             TableFilterField::Where => self.ui.table_filter_where_edit = draft,
             TableFilterField::OrderBy => self.ui.table_filter_order_edit = draft,
+            TableFilterField::TimeRange => self.ui.table_filter_time_edit = draft,
         }
         self.ui.table_filter_field = if forward {
             match self.ui.table_filter_field {
                 TableFilterField::Where => TableFilterField::OrderBy,
-                TableFilterField::OrderBy => TableFilterField::Where,
+                TableFilterField::OrderBy => TableFilterField::TimeRange,
+                TableFilterField::TimeRange => TableFilterField::Where,
             }
         } else {
             match self.ui.table_filter_field {
-                TableFilterField::Where => TableFilterField::OrderBy,
+                TableFilterField::Where => TableFilterField::TimeRange,
                 TableFilterField::OrderBy => TableFilterField::Where,
+                TableFilterField::TimeRange => TableFilterField::OrderBy,
             }
         };
         self.ui.table_filter_draft = match self.ui.table_filter_field {
             TableFilterField::Where => self.ui.table_filter_where_edit.clone(),
             TableFilterField::OrderBy => self.ui.table_filter_order_edit.clone(),
+            TableFilterField::TimeRange => self.ui.table_filter_time_edit.clone(),
         };
         self.refresh_table_filter_completions();
     }
@@ -1087,6 +1112,9 @@ impl App {
         // After a finished column + space in ORDER BY → ASC / DESC.
         let trimmed = draft.trim_end();
         let ends_space = draft.ends_with(' ') && !trimmed.is_empty();
+        let after_dot =
+            matches!(self.ui.table_filter_field, TableFilterField::TimeRange)
+                && (draft.contains('·') || draft.contains(" - "));
         if matches!(self.ui.table_filter_field, TableFilterField::OrderBy) && ends_space {
             for dir in ["ASC", "DESC"] {
                 items.push(ide_lsp::CompletionItemView {
@@ -1099,6 +1127,64 @@ impl App {
                     filter_text: None,
                 });
             }
+        } else if matches!(self.ui.table_filter_field, TableFilterField::TimeRange) && after_dot {
+            for preset in ["24h", "7d", "30d", "90d", "today", "yesterday"] {
+                if token_l.is_empty() || preset.starts_with(&token_l) {
+                    items.push(ide_lsp::CompletionItemView {
+                        label: preset.to_string(),
+                        detail: Some("range".into()),
+                        insert_text: preset.to_string(),
+                        kind: None,
+                        replace_start_col: Some(start as u32),
+                        replace_end_col: Some(draft.chars().count() as u32),
+                        filter_text: Some(token.clone()),
+                    });
+                }
+            }
+        } else if matches!(self.ui.table_filter_field, TableFilterField::TimeRange) && !after_dot {
+            // Column first — prefer temporal names — then bare presets.
+            let mut ranked = cols.clone();
+            ranked.sort_by(|a, b| {
+                let score = |c: &str| {
+                    let l = c.to_ascii_lowercase();
+                    if l == "created_at" {
+                        0
+                    } else if l.ends_with("_at") || l.contains("time") || l.contains("date") {
+                        1
+                    } else {
+                        2
+                    }
+                };
+                score(a).cmp(&score(b)).then_with(|| a.cmp(b))
+            });
+            for c in &ranked {
+                let cl = c.to_ascii_lowercase();
+                if token_l.is_empty() || cl.starts_with(&token_l) || cl.contains(&token_l) {
+                    items.push(ide_lsp::CompletionItemView {
+                        label: c.clone(),
+                        detail: Some("column".into()),
+                        insert_text: format!("{c} · "),
+                        kind: None,
+                        replace_start_col: Some(start as u32),
+                        replace_end_col: Some(draft.chars().count() as u32),
+                        filter_text: Some(token.clone()),
+                    });
+                }
+            }
+            for preset in ["7d", "24h", "30d", "today"] {
+                if token_l.is_empty() || preset.starts_with(&token_l) {
+                    items.push(ide_lsp::CompletionItemView {
+                        label: preset.to_string(),
+                        detail: Some("range (uses created_at…)".into()),
+                        insert_text: preset.to_string(),
+                        kind: None,
+                        replace_start_col: Some(start as u32),
+                        replace_end_col: Some(draft.chars().count() as u32),
+                        filter_text: Some(token.clone()),
+                    });
+                }
+            }
+            items.truncate(24);
         } else {
             for c in &cols {
                 let cl = c.to_ascii_lowercase();
@@ -1134,15 +1220,24 @@ impl App {
         self.ui.show_completions = n > 0;
     }
 
+    /// Accept the highlighted table-filter completion.
+    /// `cycle_if_idle`: Tab with empty draft cycles wells; Enter never cycles.
     fn accept_table_filter_completion(&mut self) {
+        self.accept_table_filter_completion_ex(true);
+    }
+
+    fn accept_table_filter_completion_ex(&mut self, cycle_if_idle: bool) -> bool {
         let (_, token) = Self::table_filter_token(&self.ui.table_filter_draft);
-        // Empty token / no popup → Tab switches wells (don't insert first column) (#152).
-        if token.is_empty()
-            || !self.ui.show_completions
-            || self.ui.completions.is_empty()
-        {
+        if !self.ui.show_completions || self.ui.completions.is_empty() {
+            if cycle_if_idle {
+                self.cycle_table_filter_field(true);
+            }
+            return false;
+        }
+        // Tab on empty draft → cycle wells (don't force first column) (#152).
+        if cycle_if_idle && token.is_empty() {
             self.cycle_table_filter_field(true);
-            return;
+            return false;
         }
         let item = self.ui.completions[self.ui.completion_idx.min(self.ui.completions.len() - 1)]
             .clone();
@@ -1172,6 +1267,24 @@ impl App {
         };
         self.ui.table_filter_draft = format!("{prefix}{insert}{suffix}");
         self.refresh_table_filter_completions();
+        true
+    }
+
+    /// True when time-range draft still needs a preset/range after a column pick.
+    fn table_filter_time_needs_range(draft: &str) -> bool {
+        let t = draft.trim();
+        if t.is_empty() {
+            return true;
+        }
+        if let Some((_, range)) = t.split_once('·').or_else(|| t.split_once(" - ")) {
+            range.trim().is_empty()
+        } else {
+            // Bare column name without range separator.
+            !matches!(
+                t.to_ascii_lowercase().as_str(),
+                "24h" | "1d" | "7d" | "30d" | "90d" | "today" | "yesterday"
+            ) && !t.contains("..")
+        }
     }
 
     async fn go_to_ddl(&mut self) -> Result<()> {
@@ -1223,12 +1336,24 @@ impl App {
         self.ui.pending_maintenance = Some(key.into());
         self.db.picker_maint_target = None;
 
+        // The leaf belongs to one connection. Other expanded trees must not be offered.
+        let only_source = self
+            .db
+            .flat
+            .get(self.db.selected)
+            .map(|e| e.source_id.clone());
         let mut actions: Vec<(String, String)> = self
             .db
             .flat
             .iter()
             .enumerate()
-            .filter(|(_, e)| matches!(e.kind, ide_db::DbNodeKind::Table))
+            .filter(|(_, e)| {
+                matches!(e.kind, ide_db::DbNodeKind::Table)
+                    && only_source
+                        .as_ref()
+                        .map(|id| &e.source_id == id)
+                        .unwrap_or(true)
+            })
             .map(|(i, e)| {
                 let label = match (&e.schema, &e.table) {
                     (Some(s), Some(t)) => format!("{s}.{t}"),
@@ -1244,6 +1369,12 @@ impl App {
                 Ok(hits) => {
                     for h in hits {
                         if h.kind != "table" {
+                            continue;
+                        }
+                        if only_source
+                            .as_ref()
+                            .is_some_and(|id| &h.source_id != id)
+                        {
                             continue;
                         }
                         let schema = h.schema.clone().unwrap_or_else(|| "public".into());
@@ -1996,7 +2127,7 @@ impl App {
         self.clear_db_sql_all_selected();
         if let Some(id) = self.db.active_source.clone() {
             if let Some(i) = self.db.sources.iter().position(|s| s.id == id) {
-                self.ui.home_selected = i;
+                self.ui.home_selected = ide_ui::home_row_for_source(&self.db.sources, i);
             }
         }
         let n = self.db.sources.len();
@@ -2026,7 +2157,7 @@ impl App {
             self.set_status(format!("no source [{}]", idx + 1), true);
             return;
         };
-        self.ui.home_selected = idx;
+        self.ui.home_selected = ide_ui::home_row_for_source(&self.db.sources, idx);
         self.ui.busy_label = Some(format!("connecting · {}", src.name));
         self.set_status(format!("connecting · {}…", src.name), false);
         match self.db.ensure_connected(&src.id, None).await {
@@ -2040,15 +2171,8 @@ impl App {
                 self.db.status = format!("connected · {}", src.name);
                 self.ui.busy_label = None;
                 self.enter_db_studio();
-                // Select active source in Explorer + fill Structure properties + gray strip.
-                if let Some(flat_idx) = self
-                    .db
-                    .flat
-                    .iter()
-                    .position(|e| e.source_id == src.id && matches!(e.kind, DbNodeKind::Source))
-                {
-                    self.db.selected = flat_idx;
-                }
+                let _ = self.db.reveal_active_source().await;
+                self.db.sync_connection_banner();
                 let _ = self.db.refresh_structure_for_selection().await;
                 self.set_ok(format!("connected · {}", src.name));
             }
@@ -2080,11 +2204,31 @@ impl App {
             self.start_add_connection();
             return;
         }
-        let idx = self
-            .ui
-            .home_selected
-            .min(self.db.sources.len().saturating_sub(1));
-        self.open_db_source_at(idx).await;
+        let rows = ide_ui::home_source_rows(&self.db.sources);
+        if rows.is_empty() {
+            return;
+        }
+        let sel = self.ui.home_selected.min(rows.len().saturating_sub(1));
+        match &rows[sel] {
+            ide_ui::HomeSourceRow::Workspace { key, .. } => {
+                // Enter on workspace → open first connection inside it.
+                let first = self
+                    .db
+                    .sources
+                    .iter()
+                    .enumerate()
+                    .find(|(_, s)| s.group.trim() == key.as_str())
+                    .map(|(i, _)| i);
+                if let Some(idx) = first {
+                    self.open_db_source_at(idx).await;
+                } else {
+                    self.set_status("workspace has no connections", true);
+                }
+            }
+            ide_ui::HomeSourceRow::Source { source_idx } => {
+                self.open_db_source_at(*source_idx).await;
+            }
+        }
     }
 
     /// Studio: cycle active source by delta (±1), reconnect, stay in Studio.
@@ -2115,6 +2259,8 @@ impl App {
                 if let Some(tab) = self.db.tabs.get_mut(self.db.active_tab) {
                     tab.source_id = Some(src.id.clone());
                 }
+                let _ = self.db.reveal_active_source().await;
+                self.db.sync_connection_banner();
                 self.ui.busy_label = None;
                 self.set_status(format!("active · {}", src.name), false);
             }
@@ -3857,6 +4003,18 @@ impl App {
     fn start_restore_dump(&mut self) {
         let exports = self.workspace.root.join("exports");
         let _ = std::fs::create_dir_all(&exports);
+        // No display: the native dialog blocks the UI thread forever. Use the typed path.
+        let headless = std::env::var_os("DISPLAY").is_none()
+            && std::env::var_os("WAYLAND_DISPLAY").is_none();
+        if headless {
+            self.ui.mode = Mode::RestoreDump;
+            self.ui.import_csv_input = exports.display().to_string() + "/";
+            self.set_status(
+                "no display — type a dump path · Enter confirm · Esc cancel",
+                false,
+            );
+            return;
+        }
         // Leave the TUI so the OS dialog can paint on top of the terminal.
         let mut stdout = io::stdout();
         let _ = disable_raw_mode();
@@ -6963,7 +7121,25 @@ impl App {
                 Mode::Rename => self.confirm_rename().await?,
                 Mode::Search => self.run_search().await?,
                 Mode::Find => self.confirm_find().await?,
-                Mode::EditTableFilter => self.confirm_table_filter().await?,
+                Mode::EditTableFilter => {
+                    // Enter on a completion picks it (created_at → `created_at · `);
+                    // stay open while the draft still needs a range/direction.
+                    if self.ui.show_completions && !self.ui.completions.is_empty() {
+                        self.accept_table_filter_completion_ex(false);
+                        let draft = self.ui.table_filter_draft.clone();
+                        let stay = draft.ends_with(" · ")
+                            || draft.ends_with(' ')
+                            || (matches!(
+                                self.ui.table_filter_field,
+                                TableFilterField::TimeRange
+                            ) && Self::table_filter_time_needs_range(&draft));
+                        if !stay {
+                            self.confirm_table_filter().await?;
+                        }
+                    } else {
+                        self.confirm_table_filter().await?;
+                    }
+                }
                 Mode::Replace => self.confirm_replace().await?,
                 Mode::Commit => self.confirm_git_commit().await?,
                 Mode::DbConnect => self.confirm_db_connect().await?,
@@ -7575,6 +7751,7 @@ impl App {
             Action::CycleSelectLimit => self.cycle_select_limit(),
             Action::EditTableWhere => self.begin_table_filter_edit(TableFilterField::Where),
             Action::EditTableOrderBy => self.begin_table_filter_edit(TableFilterField::OrderBy),
+            Action::EditTableTimeRange => self.begin_table_filter_edit(TableFilterField::TimeRange),
             Action::OpenOutline => {
                 if self.nvim_active() {
                     self.astro_cmd(
@@ -8792,6 +8969,7 @@ impl App {
             "yank_result_all" => self.yank_result_all(),
             "edit_table_where" => self.begin_table_filter_edit(TableFilterField::Where),
             "edit_table_order" => self.begin_table_filter_edit(TableFilterField::OrderBy),
+            "edit_table_time" => self.begin_table_filter_edit(TableFilterField::TimeRange),
             "format_sql" => match self.db.format_active_sql() {
                 Ok(()) => self.set_status(self.db.status.clone(), false),
                 Err(e) => self.set_status(format!("format: {e:#}"), true),
@@ -10341,10 +10519,13 @@ pub async fn run(root: PathBuf) -> Result<()> {
     app.ui.mode = Mode::Normal;
     if let Some(id) = app.db.active_source.clone() {
         if let Some(i) = app.db.sources.iter().position(|s| s.id == id) {
-            app.ui.home_selected = i;
+            app.ui.home_selected = ide_ui::home_row_for_source(&app.db.sources, i);
         }
     }
     app.db.refresh_stale_health().await;
+    if let Some(err) = app.db.sources_load_error.clone() {
+        app.set_status(err, true);
+    }
     // No boot toast — Home footer already shows keybinds (toast would hide them).
 
     enable_raw_mode()?;
@@ -10700,7 +10881,7 @@ async fn event_loop(
                 {
                     app.maybe_flush_structure_dwell().await;
                 }
-                // ~ every 45s: mark stale + re-ping up to 3 sources (Wave 7).
+                // ~ every 45s: mark stale and re-ping every source (3s cap each).
                 app.health_tick_counter = app.health_tick_counter.saturating_add(1);
                 if app.health_tick_counter >= 1360 {
                     app.health_tick_counter = 0;
@@ -11353,7 +11534,7 @@ async fn event_loop(
                                     };
                                     app.set_status(
                                         match app.ui.home_pane {
-                                            ide_ui::HomePane::Sources => "Home · Connections",
+                                            ide_ui::HomePane::Sources => "Home · Workspaces",
                                             ide_ui::HomePane::Recents => "Home · Recents",
                                             ide_ui::HomePane::Favorites => "Home · Favorites",
                                         },
@@ -11390,7 +11571,9 @@ async fn event_loop(
                                 KeyCode::Down | KeyCode::Right => {
                                     match app.ui.home_pane {
                                         ide_ui::HomePane::Sources if n_sources > 0 => {
-                                            let max = n_sources.saturating_sub(1);
+                                            let n_rows =
+                                                ide_ui::home_source_rows(&app.db.sources).len();
+                                            let max = n_rows.saturating_sub(1);
                                             if app.ui.home_selected < max {
                                                 app.ui.home_selected += 1;
                                             }
@@ -11425,6 +11608,37 @@ async fn event_loop(
                                     app.start_add_connection();
                                     continue;
                                 }
+                                KeyCode::Char('e') | KeyCode::Char('E')
+                                    if matches!(app.ui.home_pane, ide_ui::HomePane::Sources) =>
+                                {
+                                    let rows = ide_ui::home_source_rows(&app.db.sources);
+                                    if rows.is_empty() {
+                                        app.set_status("no connections to edit", true);
+                                        continue;
+                                    }
+                                    let sel =
+                                        app.ui.home_selected.min(rows.len().saturating_sub(1));
+                                    let source_idx = match &rows[sel] {
+                                        ide_ui::HomeSourceRow::Source { source_idx } => {
+                                            Some(*source_idx)
+                                        }
+                                        ide_ui::HomeSourceRow::Workspace { key, .. } => app
+                                            .db
+                                            .sources
+                                            .iter()
+                                            .enumerate()
+                                            .find(|(_, s)| s.group.trim() == key.as_str())
+                                            .map(|(i, _)| i),
+                                    };
+                                    if let Some(idx) = source_idx {
+                                        if let Some(id) =
+                                            app.db.sources.get(idx).map(|s| s.id.clone())
+                                        {
+                                            app.start_edit_connection(&id);
+                                        }
+                                    }
+                                    continue;
+                                }
                                 KeyCode::Char('w') | KeyCode::Char('W') => {
                                     app.open_db_workspaces_palette();
                                     continue;
@@ -11436,6 +11650,9 @@ async fn event_loop(
                                     app.set_status("connection health refreshed", false);
                                     continue;
                                 }
+                                // Home is not the Explorer. Unmapped letters must not fall
+                                // through to Create / connect / collapse (`n` opened New).
+                                KeyCode::Char(_) => continue,
                                 _ => {}
                             }
                         }
@@ -11863,7 +12080,7 @@ async fn event_loop(
                                     continue;
                                 }
                                 // Lowercase `t` / `+` only — Shift+T is CycleTheme (#85).
-                                // Results/Console use `t` for begin txn (#28 / #294); `+` opens a tab.
+                                // Results: `t` = time range; Editor: leave for insert/other; `+` opens a tab.
                                 let new_tab_key = match key.code {
                                     KeyCode::Char('+') => true,
                                     KeyCode::Char('t')
@@ -11972,6 +12189,14 @@ async fn event_loop(
                                     if app.db.query_running {
                                         app.db.request_query_cancel();
                                         app.set_status("cancelling query…", false);
+                                        continue;
+                                    }
+                                    if app.ui.focus == Focus::Results {
+                                        app.focus_db_pane(3);
+                                        app.set_status(
+                                            "3 Console · i insert · F5 run · Esc Explorer",
+                                            false,
+                                        );
                                         continue;
                                     }
                                     if app.ui.focus != Focus::Database {

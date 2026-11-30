@@ -8,9 +8,10 @@ Built-ins (palette: `Ctrl-P` → type `theme`):
 
 | Id | Label |
 |----|--------|
-| `black` | AMOLED mono |
+| `black` | AMOLED mono (default — same ink as btop `amoled-mono`) |
 | `white` | AMOLED light mono |
-| `dark` | Dark (default — DataRig teal accent) |
+| `zap` | Zap (charcoal + arc blue) |
+| `dark` | Dark (DataRig teal accent) |
 | `nord` | Nord |
 | `catppuccin-mocha` | Catppuccin Mocha |
 | `tokyo-night` | Tokyo Night |

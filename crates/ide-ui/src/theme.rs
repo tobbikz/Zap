@@ -89,11 +89,12 @@ pub fn truecolor() -> bool {
 }
 
 /// Rounded corners need Cascadia / a Nerd Font. Consolas only has square box-drawing.
+/// AMOLED mono (the default) uses square boxes, same as btop `amoled-mono`.
 pub fn border_type() -> ratatui::widgets::BorderType {
-    if ROUNDED.load(Ordering::Relaxed) {
-        ratatui::widgets::BorderType::Rounded
-    } else {
+    if is_mono() || !ROUNDED.load(Ordering::Relaxed) {
         ratatui::widgets::BorderType::Plain
+    } else {
+        ratatui::widgets::BorderType::Rounded
     }
 }
 
@@ -204,33 +205,34 @@ const fn rgb(r: u8, g: u8, b: u8) -> Color {
 
 /// Built-ins (DataRig-inspired names + AMOLED mono).
 pub static PALETTES: &[Palette] = &[
-    // 0 — AMOLED mono: pure black canvas; no grey panel wash (DataRig surfaces stay on `dark`+)
+    // 0 — default. btop `amoled-mono`: #000 canvas, #e6e6e6 ink, #404040 boxes,
+    // white invert selection. SQL stays in the same grays. Status red/green only.
     Palette {
         id: "black",
         label: "AMOLED mono",
         light: false,
-        bg: rgb(0, 0, 0),
-        surface: rgb(0, 0, 0),
-        surface_2: rgb(0, 0, 0),
-        surface_3: rgb(0, 0, 0), // selection uses invert — not a grey step
-        modal: rgb(0, 0, 0),
-        border_idle: rgb(42, 42, 42),
-        border_focus: rgb(220, 220, 220),
-        text: rgb(230, 230, 230),
-        muted: rgb(140, 140, 140),
-        faint: rgb(90, 90, 90),
-        accent: rgb(230, 230, 230),
-        accent_warm: rgb(200, 200, 200),
-        warn: rgb(180, 180, 180),
+        bg: rgb(0x00, 0x00, 0x00), // main_bg
+        surface: rgb(0x00, 0x00, 0x00),
+        surface_2: rgb(0x00, 0x00, 0x00),
+        surface_3: rgb(0x00, 0x00, 0x00), // selection uses invert — not a grey step
+        modal: rgb(0x00, 0x00, 0x00),
+        border_idle: rgb(0x40, 0x40, 0x40), // box borders
+        border_focus: rgb(0xa0, 0xa0, 0xa0), // graph_text — focus stays gray
+        text: rgb(0xe6, 0xe6, 0xe6), // main_fg
+        muted: rgb(0x80, 0x80, 0x80), // inactive_fg
+        faint: rgb(0x60, 0x60, 0x60),
+        accent: rgb(0xc0, 0xc0, 0xc0), // hi_fg (footer keys)
+        accent_warm: rgb(0xa0, 0xa0, 0xa0),
+        warn: rgb(0xc0, 0xc0, 0xc0),
         danger: rgb(239, 68, 68),
         success: rgb(34, 197, 94),
-        info: rgb(140, 140, 140),
-        syn_keyword: rgb(230, 230, 230),
-        syn_string: rgb(160, 160, 160),
-        syn_number: rgb(210, 210, 210),
-        syn_comment: rgb(90, 90, 90),
-        syn_function: rgb(200, 200, 200),
-        syn_ident: rgb(180, 180, 180),
+        info: rgb(0xa0, 0xa0, 0xa0),
+        syn_keyword: rgb(0xff, 0xff, 0xff), // title
+        syn_string: rgb(0xa0, 0xa0, 0xa0),
+        syn_number: rgb(0xc0, 0xc0, 0xc0),
+        syn_comment: rgb(0x60, 0x60, 0x60),
+        syn_function: rgb(0xe6, 0xe6, 0xe6),
+        syn_ident: rgb(0xe6, 0xe6, 0xe6),
     },
     // 1 — AMOLED light mono (pure white / black)
     Palette {
@@ -529,8 +531,8 @@ pub fn set_mode_name(name: &str) {
         set_active(c);
         return;
     }
-    // Fallback: product default
-    if let Some(p) = builtin_by_id("zap") {
+    // Fallback: product default (btop amoled-mono).
+    if let Some(p) = builtin_by_id("black") {
         set_active(OwnedPalette::from_builtin(p));
     }
 }
@@ -599,11 +601,28 @@ pub fn chrome_wash() -> Color {
     }
 }
 
-/// Classic AMOLED selection: invert body ink onto the canvas (never a grey slab).
+/// btop `selected_fg` / `selected_bg`: black ink on a pure white bar (flipped on light).
+pub fn mono_select_fg() -> Color {
+    if light() {
+        Color::White
+    } else {
+        Color::Black
+    }
+}
+
+pub fn mono_select_bg() -> Color {
+    if light() {
+        Color::Black
+    } else {
+        Color::White
+    }
+}
+
+/// Classic AMOLED selection: invert onto a solid bar (never a grey slab).
 fn style_mono_invert() -> Style {
     Style::default()
-        .fg(bg())
-        .bg(text())
+        .fg(mono_select_fg())
+        .bg(mono_select_bg())
         .add_modifier(Modifier::BOLD)
 }
 
@@ -646,7 +665,7 @@ pub fn scrim_dither() -> Color {
 /// Soft list/explorer selection fill — never reverse-video white on chromatic themes (#21).
 pub fn selection_bg() -> Color {
     if is_mono() {
-        text()
+        mono_select_bg()
     } else if truecolor() {
         surface_3()
     } else {
@@ -758,12 +777,23 @@ pub fn style_warn() -> Style {
     Style::default().fg(warn()).add_modifier(Modifier::BOLD)
 }
 pub fn style_title(focused: bool) -> Style {
-    if focused {
+    if is_mono() {
+        // btop `title` is #ffffff on every box; bold marks the focused one.
+        let ink = if light() {
+            rgb(16, 16, 16)
+        } else {
+            rgb(255, 255, 255)
+        };
+        let style = Style::default().fg(ink);
+        if focused {
+            style.add_modifier(Modifier::BOLD)
+        } else {
+            style
+        }
+    } else if focused {
         Style::default()
             .fg(accent())
             .add_modifier(Modifier::BOLD)
-    } else if is_mono() {
-        Style::default().fg(muted())
     } else {
         // DataRig chromatic: quieter idle titles.
         Style::default().fg(faint())
@@ -1068,20 +1098,29 @@ mod tests {
         assert_eq!(bg(), surface());
         assert_eq!(pane_fill(), bg());
         assert_eq!(chrome_wash(), bg());
-        // Selection inverts — no grey slab.
+        // Selection inverts to a pure white bar — btop selected_bg/selected_fg.
         let s = style_selected();
-        assert_eq!(s.bg, Some(text()));
-        assert_eq!(s.fg, Some(bg()));
+        assert_eq!(s.bg, Some(Color::White));
+        assert_eq!(s.fg, Some(Color::Black));
+        assert_eq!(border_idle(), rgb(0x40, 0x40, 0x40));
+        assert_eq!(text(), rgb(0xe6, 0xe6, 0xe6));
     }
 
     #[test]
     fn grid_cursor_cell_readable_on_amoled_black() {
         set_mode_name("black");
         let s = style_grid_cursor_cell();
-        // Invert: dark ink on light bar (accent==text on mono — that's fine).
-        assert_eq!(s.bg, Some(text()));
-        assert_eq!(s.fg, Some(bg()));
+        // Invert: black ink on a white bar (btop selected row).
+        assert_eq!(s.bg, Some(Color::White));
+        assert_eq!(s.fg, Some(Color::Black));
         assert_ne!(s.fg, s.bg);
+    }
+
+    #[test]
+    fn unknown_theme_falls_back_to_amoled() {
+        set_mode_name("does-not-exist");
+        assert_eq!(current_id(), "black");
+        assert!(is_mono());
     }
 
     #[test]

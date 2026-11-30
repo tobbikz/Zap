@@ -193,6 +193,8 @@ pub enum TableFilterField {
     #[default]
     Where,
     OrderBy,
+    /// Time range well (`created_at · 7d` / `today` / `from..to`).
+    TimeRange,
 }
 
 /// Top-level product face: code IDE vs database IDE.

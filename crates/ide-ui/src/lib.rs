@@ -225,12 +225,14 @@ pub struct UiState {
     pub db_sql_all_selected: bool,
     /// After Console DB/schema palette, restore Insert on Console.
     pub resume_console_insert: bool,
-    /// EditTableFilter: which bar (WHERE vs ORDER BY).
+    /// EditTableFilter: which bar (WHERE / ORDER BY / time).
     pub table_filter_field: TableFilterField,
     /// Working WHERE draft while EditTableFilter is open (#152).
     pub table_filter_where_edit: String,
     /// Working ORDER BY draft while EditTableFilter is open (#152).
     pub table_filter_order_edit: String,
+    /// Working time-range draft while EditTableFilter is open.
+    pub table_filter_time_edit: String,
     /// Draft text while editing a table filter bar.
     pub table_filter_draft: String,
     /// Console horizontal scroll offset for long SQL lines (#26).
@@ -259,6 +261,67 @@ pub enum HomePane {
     Sources,
     Recents,
     Favorites,
+}
+
+/// Flat rows on the Workspaces home pane (folder + its connections).
+#[derive(Debug, Clone)]
+pub enum HomeSourceRow {
+    /// `group` key (empty = ungrouped).
+    Workspace {
+        key: String,
+        title: String,
+        count: usize,
+    },
+    /// Index into `DbWorkspace.sources`.
+    Source {
+        source_idx: usize,
+    },
+}
+
+/// Build workspace → connection rows for DB Home.
+/// Named groups first (A–Z), then Ungrouped. Connections stay nested under each folder.
+pub fn home_source_rows(sources: &[ide_db::DataSource]) -> Vec<HomeSourceRow> {
+    use std::collections::BTreeMap;
+    let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (i, s) in sources.iter().enumerate() {
+        let key = s.group.trim().to_string();
+        groups.entry(key).or_default().push(i);
+    }
+    // Named workspaces first, ungrouped last.
+    let mut keys: Vec<String> = groups.keys().cloned().collect();
+    keys.sort_by(|a, b| match (a.is_empty(), b.is_empty()) {
+        (true, false) => std::cmp::Ordering::Greater,
+        (false, true) => std::cmp::Ordering::Less,
+        _ => a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase()),
+    });
+    let mut out = Vec::new();
+    for key in keys {
+        let idxs = groups.get(&key).cloned().unwrap_or_default();
+        let title = if key.is_empty() {
+            "Ungrouped".to_string()
+        } else {
+            key.clone()
+        };
+        out.push(HomeSourceRow::Workspace {
+            key,
+            title,
+            count: idxs.len(),
+        });
+        for source_idx in idxs {
+            out.push(HomeSourceRow::Source { source_idx });
+        }
+    }
+    out
+}
+
+/// Visual Home row for a source index (workspace headers sit between connections).
+pub fn home_row_for_source(sources: &[ide_db::DataSource], source_idx: usize) -> usize {
+    home_source_rows(sources)
+        .iter()
+        .position(|row| {
+            matches!(row, HomeSourceRow::Source { source_idx: i } if *i == source_idx)
+        })
+        .unwrap_or(0)
 }
 
 impl Default for UiState {
@@ -360,11 +423,12 @@ impl Default for UiState {
             table_filter_field: TableFilterField::Where,
             table_filter_draft: String::new(),
             table_filter_where_edit: String::new(),
+            table_filter_order_edit: String::new(),
+            table_filter_time_edit: String::new(),
             db_scroll_col: 0,
             results_sort_col: None,
             results_sort_asc: true,
             results_col_width_delta: std::collections::HashMap::new(),
-            table_filter_order_edit: String::new(),
             pending_maintenance: None,
             pending_dump: None,
             dump_pick_checked: Vec::new(),
@@ -1252,8 +1316,8 @@ fn render_db_tree(frame: &mut Frame, area: Rect, db: Option<&DbWorkspace>, focus
                     color
                 };
                 let (row_fg, row_bg) = if selected && theme::is_mono() {
-                    // AMOLED: invert — grey slab on pure black reads as “dirty”, not mono.
-                    (theme::bg(), theme::text())
+                    // btop selected row: black ink on a white bar.
+                    (theme::mono_select_fg(), theme::mono_select_bg())
                 } else if selected {
                     // Soft selection fill — never reverse-video white wash (#21).
                     (theme::text(), theme::selection_bg())
@@ -2655,18 +2719,26 @@ fn render_table_filter_bars(
     } else {
         db.active_table_order_by().to_string()
     };
+    let time_val = if editing && ctx.ui.table_filter_field == TableFilterField::TimeRange {
+        format!("{}{}", ctx.ui.table_filter_draft, theme::caret())
+    } else {
+        db.active_table_time_range().to_string()
+    };
     let where_focus = editing && ctx.ui.table_filter_field == TableFilterField::Where;
     let order_focus = editing && ctx.ui.table_filter_field == TableFilterField::OrderBy;
+    let time_focus = editing && ctx.ui.table_filter_field == TableFilterField::TimeRange;
 
-    // Two quiet input wells with air above/below — not bare uppercase labels.
+    // Three quiet input wells: where · order · time.
     let width = area.width as usize;
     let gap = 3usize; // " · "
-    let half = width.saturating_sub(gap + 2).max(10) / 2;
+    let third = width.saturating_sub(gap * 2 + 2).max(12) / 3;
     let mut spans: Vec<Span<'static>> = Vec::new();
     spans.push(Span::raw(" "));
-    spans.extend(filter_field_span("where", &where_val, where_focus, half));
+    spans.extend(filter_field_span("where", &where_val, where_focus, third));
     spans.push(Span::styled(" · ", theme::style_faint()));
-    spans.extend(filter_field_span("order", &order_val, order_focus, half));
+    spans.extend(filter_field_span("order", &order_val, order_focus, third));
+    spans.push(Span::styled(" · ", theme::style_faint()));
+    spans.extend(filter_field_span("time", &time_val, time_focus, third));
 
     let filter_line = Line::from(spans);
     let empty = Line::from("");
@@ -3356,26 +3428,33 @@ fn render_filter_column_popup(frame: &mut Frame, screen: Rect, ui: &UiState) {
         .saturating_add(2)
         .min(screen.height.saturating_sub(4))
         .max(3);
-    let width = 40u16.min(screen.width.saturating_sub(4)).max(22);
-    // Anchor near the active well: WHERE ≈ mid-left, ORDER ≈ mid-right (#152).
-    let order_well = matches!(ui.table_filter_field, TableFilterField::OrderBy);
+    let width = 40u16.min(screen.width.saturating_sub(4).max(1));
+    // Anchor near the active well: WHERE left · ORDER mid · time right.
     let y = screen
         .y
         .saturating_add(screen.height.saturating_mul(42) / 100)
         .min(screen.y.saturating_add(screen.height.saturating_sub(height).saturating_sub(2)));
-    let x = if order_well {
-        screen
+    let x = match ui.table_filter_field {
+        TableFilterField::OrderBy => screen
             .x
-            .saturating_add(screen.width.saturating_div(2))
-            .min(screen.x.saturating_add(screen.width.saturating_sub(width).saturating_sub(2)))
-    } else {
-        screen.x.saturating_add(4)
+            .saturating_add(screen.width.saturating_div(3))
+            .min(screen.x.saturating_add(screen.width.saturating_sub(width).saturating_sub(2))),
+        TableFilterField::TimeRange => screen
+            .x
+            .saturating_add(screen.width.saturating_mul(2) / 3)
+            .min(screen.x.saturating_add(screen.width.saturating_sub(width).saturating_sub(2))),
+        TableFilterField::Where => screen.x.saturating_add(4),
     };
-    let area = Rect {
-        x,
-        y,
-        width,
-        height,
+    let Some(area) = fit_rect(
+        screen,
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        },
+    ) else {
+        return;
     };
     let scroll = ui
         .completion_idx
@@ -3427,6 +3506,30 @@ fn render_filter_column_popup(frame: &mut Frame, screen: Rect, ui: &UiState) {
     );
 }
 
+/// Keep a popup inside the terminal. Ratatui panics on x >= width.
+fn fit_rect(screen: Rect, mut area: Rect) -> Option<Rect> {
+    if screen.width == 0 || screen.height == 0 {
+        return None;
+    }
+    area.width = area.width.min(screen.width).max(1);
+    area.height = area.height.min(screen.height).max(1);
+    let max_x = screen.x.saturating_add(screen.width.saturating_sub(area.width));
+    let max_y = screen.y.saturating_add(screen.height.saturating_sub(area.height));
+    area.x = area.x.clamp(screen.x, max_x);
+    area.y = area.y.clamp(screen.y, max_y);
+    if area.x.saturating_add(area.width) > screen.x.saturating_add(screen.width) {
+        area.width = screen.x.saturating_add(screen.width).saturating_sub(area.x);
+    }
+    if area.y.saturating_add(area.height) > screen.y.saturating_add(screen.height) {
+        area.height = screen.y.saturating_add(screen.height).saturating_sub(area.y);
+    }
+    if area.width == 0 || area.height == 0 {
+        None
+    } else {
+        Some(area)
+    }
+}
+
 fn render_completion_popup(
     frame: &mut Frame,
     editor_area: Rect,
@@ -3440,10 +3543,13 @@ fn render_completion_popup(
     let height = (ui.completions.len().min(10) as u16)
         .saturating_add(2)
         .min(editor_area.height.saturating_sub(1));
+    let screen = frame.area();
     let width = 48u16
         .min(editor_area.width.saturating_sub(2))
-        .max(24)
-        .min(editor_area.width);
+        .min(screen.width)
+        .max(8)
+        .min(editor_area.width.max(1))
+        .min(screen.width);
 
     // Caret in screen coords. Console chrome = border + tabs + toolbar.
     let (caret_x, caret_y) = if ui.product == ProductMode::Database {
@@ -3475,6 +3581,15 @@ fn render_completion_popup(
     } else {
         return;
     };
+    let caret_x = caret_x.min(
+        editor_area
+            .x
+            .saturating_add(editor_area.width)
+            .saturating_sub(1),
+    );
+    let caret_y = caret_y
+        .min(editor_area.y.saturating_add(editor_area.height).saturating_sub(1))
+        .max(editor_area.y);
 
     let top = editor_area.y;
     let bottom = editor_area.y.saturating_add(editor_area.height);
@@ -3503,11 +3618,16 @@ fn render_completion_popup(
         right.saturating_sub(width).max(editor_area.x)
     };
 
-    let area = Rect {
-        x,
-        y,
-        width,
-        height,
+    let Some(area) = fit_rect(
+        screen,
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        },
+    ) else {
+        return;
     };
     let items: Vec<ListItem> = ui
         .completions
@@ -3556,11 +3676,16 @@ fn render_hover(frame: &mut Frame, editor_area: Rect, hover: &str) {
     let width = editor_area.width.saturating_sub(4).min(70).max(24);
     let wrapped = hover_wrap_lines(hover, (width as usize).saturating_sub(4).max(12));
     let height = (wrapped.len() as u16).saturating_add(2).min(14);
-    let area = Rect {
-        x: editor_area.x + 2,
-        y: editor_area.y + 1,
-        width,
-        height,
+    let Some(area) = fit_rect(
+        frame.area(),
+        Rect {
+            x: editor_area.x + 2,
+            y: editor_area.y + 1,
+            width,
+            height,
+        },
+    ) else {
+        return;
     };
     frame.render_widget(Clear, area);
     let body: Vec<Line> = wrapped
@@ -3694,7 +3819,10 @@ fn render_host_header(frame: &mut Frame, area: Rect, ctx: &RenderCtx<'_>, _code_
             .as_ref()
             .and_then(|id| d.sources.iter().find(|s| &s.id == id))
     });
-    let conn = src.map(|s| s.name.as_str()).unwrap_or("—");
+    let env_mark = src.and_then(|s| env_mark_from_name(&s.name));
+    let conn = src
+        .map(|s| connection_title(&s.name, env_mark))
+        .unwrap_or_else(|| "—".into());
     let accent = src
         .map(|s| parse_accent_color(&s.accent))
         .unwrap_or(theme::accent());
@@ -3702,7 +3830,6 @@ fn render_host_header(frame: &mut Frame, area: Rect, ctx: &RenderCtx<'_>, _code_
         .map(|s| s.read_only || matches!(s.role, ide_db::SourceRole::Viewer))
         .unwrap_or(false);
     let role = src.map(|s| s.role.label()).unwrap_or("");
-    let env_mark = src.and_then(|s| env_mark_from_name(&s.name));
     let busy = ctx.ui.busy_label.as_deref().or_else(|| {
         if ctx.db.map(|d| d.query_running).unwrap_or(false) {
             Some("running…")
@@ -3780,17 +3907,33 @@ fn render_discover_overlay(frame: &mut Frame, screen: Rect, ui: &UiState) {
         screen,
     );
 
-    let entries: &[(&str, &str)] = match ui.focus {
+    let home_entries: &[(&str, &str)] = &[
+        ("Enter", "open connection"),
+        ("A", "add connection"),
+        ("E", "edit connection"),
+        ("W", "workspace palette"),
+        ("Tab", "Workspaces · Recents · Favorites"),
+        ("r", "refresh health"),
+        ("?", "help"),
+        ("Shift-T", "cycle theme"),
+    ];
+    let entries: &[(&str, &str)] = if ui.product == ProductMode::Database
+        && ui.db_surface == DbSurface::Home
+    {
+        home_entries
+    } else {
+        match ui.focus {
         Focus::Results => &[
             ("Ctrl-P", "command palette"),
             ("Ctrl-W", "close SQL tab"),
             ("m", "actions · export · copy · page · hide chart"),
             ("Enter", "inspect · Plan · Chart"),
             ("c", "chart · C kind · V value · L label"),
-            ("w  o", "WHERE · ORDER BY"),
+            ("w  o  t", "WHERE · ORDER · time range"),
+            ("r / F5", "re-run query"),
             ("y  Y", "yank cell · row"),
             ("a", "apply Changes"),
-            ("t", "begin txn · x rollback · X commit"),
+            ("x / X", "rollback · commit txn (begin: palette)"),
             ("S", "sort column ASC/DESC/off"),
             ("> <", "widen / narrow column"),
             ("+", "new SQL tab"),
@@ -3858,25 +4001,36 @@ fn render_discover_overlay(frame: &mut Frame, screen: Rect, ui: &UiState) {
             ("Tab", "cycle focus"),
             ("Shift-T", "cycle theme"),
         ],
+    }
     };
-    let scope = match ui.focus {
+    let scope = if ui.product == ProductMode::Database && ui.db_surface == DbSurface::Home {
+        "Home"
+    } else {
+        match ui.focus {
         Focus::Results => "Results",
         Focus::Editor => "Console",
         Focus::Database => "Explorer",
         Focus::Structure => "Structure",
         _ => "Studio",
+    }
     };
 
-    let width = screen.width.min(44).max(34);
+    let width = screen.width.min(44).min(screen.width.max(1));
     let height = (entries.len() as u16)
         .saturating_add(5)
-        .min(screen.height.saturating_sub(4))
-        .max(8);
-    let area = Rect {
-        x: screen.x + (screen.width.saturating_sub(width)) / 2,
-        y: screen.y + (screen.height.saturating_sub(height)) / 3,
-        width,
-        height,
+        .min(screen.height.saturating_sub(2))
+        .max(6)
+        .min(screen.height.max(1));
+    let Some(area) = fit_rect(
+        screen,
+        Rect {
+            x: screen.x + screen.width.saturating_sub(width) / 2,
+            y: screen.y + screen.height.saturating_sub(height) / 3,
+            width,
+            height,
+        },
+    ) else {
+        return;
     };
     frame.render_widget(Clear, area);
 
@@ -3943,15 +4097,23 @@ fn discover_line(key: &str, desc: &str) -> Line<'static> {
 }
 
 fn render_db_help_overlay(frame: &mut Frame, screen: Rect, surface: DbSurface) {
-    let width = screen.width.min(64).max(40);
-    let height = screen.height.min(18).max(12);
-    let x = screen.x + (screen.width.saturating_sub(width)) / 2;
-    let y = screen.y + (screen.height.saturating_sub(height)) / 4;
-    let area = Rect {
-        x,
-        y,
-        width,
-        height,
+    let width = screen.width.min(64).min(screen.width.max(1));
+    let height = match surface {
+        DbSurface::Home => 8,
+        DbSurface::Studio => 12,
+    }
+    .min(screen.height.saturating_sub(2))
+    .max(1);
+    let Some(area) = fit_rect(
+        screen,
+        Rect {
+            x: screen.x + screen.width.saturating_sub(width) / 2,
+            y: screen.y + screen.height.saturating_sub(height) / 4,
+            width,
+            height,
+        },
+    ) else {
+        return;
     };
     frame.render_widget(Clear, area);
     let title = match surface {
@@ -3961,16 +4123,19 @@ fn render_db_help_overlay(frame: &mut Frame, screen: Rect, surface: DbSurface) {
     let lines: Vec<Line> = match surface {
         DbSurface::Home => vec![
             Line::from(Span::styled(
-                "A add connection",
+                "Enter open · A add · E edit · W palette",
                 theme::style_muted(),
             )),
             Line::from(Span::styled(
-                "W workspaces · pick connection → Studio",
+                "Tab  Workspaces · Recents · Favorites",
                 theme::style_muted(),
             )),
-            Line::from(""),
             Line::from(Span::styled(
-                "? / Esc close",
+                "r refresh health · Shift-T theme",
+                theme::style_muted(),
+            )),
+            Line::from(Span::styled(
+                "Space discover · ? / Esc close",
                 theme::style_faint(),
             )),
         ],
@@ -3984,7 +4149,7 @@ fn render_db_help_overlay(frame: &mut Frame, screen: Rect, surface: DbSurface) {
                 theme::style_muted(),
             )),
             Line::from(Span::styled(
-                "Results: Enter inspect · a / Ctrl-S apply · w/o WHERE/ORDER",
+                "Results: Enter inspect · a / Ctrl-S apply · w/o/t WHERE/ORDER/time",
                 theme::style_muted(),
             )),
             Line::from(Span::styled(
@@ -4173,12 +4338,6 @@ fn render_db_home(frame: &mut Frame, area: Rect, ctx: &RenderCtx<'_>) {
     let sources = ctx.db.map(|d| d.sources.as_slice()).unwrap_or(&[]);
     let active = ctx.db.and_then(|d| d.active_source.as_deref());
     let health = ctx.db.map(|d| &d.connection_health);
-    let n = sources.len();
-    let sel = if n == 0 {
-        0
-    } else {
-        ctx.ui.home_selected.min(n.saturating_sub(1))
-    };
 
     let col = Layout::default()
         .direction(Direction::Vertical)
@@ -4186,7 +4345,7 @@ fn render_db_home(frame: &mut Frame, area: Rect, ctx: &RenderCtx<'_>) {
         .margin(2)
         .split(area);
 
-    // Pane tabs: Connections · Recents · Favorites (#78).
+    // Pane tabs: Workspaces · Recents · Favorites (#78).
     let pane = ctx.ui.home_pane;
     let tab = |label: &str, on: bool| -> Span<'static> {
         if on {
@@ -4203,7 +4362,7 @@ fn render_db_home(frame: &mut Frame, area: Rect, ctx: &RenderCtx<'_>) {
     };
     frame.render_widget(
         Paragraph::new(Line::from(vec![
-            tab("Connections", pane == HomePane::Sources),
+            tab("Workspaces", pane == HomePane::Sources),
             Span::styled(" · ", theme::style_faint()),
             tab("Recents", pane == HomePane::Recents),
             Span::styled(" · ", theme::style_faint()),
@@ -4217,53 +4376,103 @@ fn render_db_home(frame: &mut Frame, area: Rect, ctx: &RenderCtx<'_>) {
     match pane {
         HomePane::Sources => {
             if sources.is_empty() {
+                if let Some(err) = ctx.db.and_then(|d| d.sources_load_error.as_deref()) {
+                    lines.push(Line::from(Span::styled(
+                        format!("  {err}"),
+                        theme::style_err_badge(),
+                    )));
+                }
                 lines.push(Line::from(Span::styled(
-                    "  No connections yet — A to add",
+                    "  No workspaces yet — A to add a connection",
+                    theme::style_faint(),
+                )));
+                lines.push(Line::from(Span::styled(
+                    "  Tip: set Group on a connection to name its workspace",
                     theme::style_faint(),
                 )));
             } else {
-                for (i, src) in sources.iter().enumerate() {
+                let rows = home_source_rows(sources);
+                let sel = if rows.is_empty() {
+                    0
+                } else {
+                    ctx.ui.home_selected.min(rows.len().saturating_sub(1))
+                };
+                for (i, row) in rows.iter().enumerate() {
                     let is_sel = i == sel;
-                    let is_active = active == Some(src.id.as_str());
-                    let mark = if is_active { "●" } else { "○" };
-                    let badge = match health.and_then(|h| h.get(&src.id)) {
-                        Some(ide_db::ConnHealth::Ok { .. }) => " ✓",
-                        Some(ide_db::ConnHealth::Dead(_)) => " ✗",
-                        Some(ide_db::ConnHealth::Stale { .. }) => " ~",
-                        None => "",
-                    };
-                    let where_ = match src.driver {
-                        ide_db::DbDriver::Sqlite => {
-                            if src.file.is_empty() {
-                                "sqlite".into()
-                            } else {
-                                truncate_chars(&src.file, 36)
-                            }
-                        }
-                        _ => {
-                            if src.database.is_empty() {
-                                format!("{}:{}", src.host, src.port)
-                            } else {
-                                format!("{}:{}/{}", src.host, src.port, src.database)
-                            }
-                        }
-                    };
-                    let label = format!(
-                        " {mark}{} {} · {} · {where_}",
-                        badge,
-                        src.name,
-                        src.driver.label()
-                    );
                     let style = if is_sel {
                         Style::default()
                             .fg(theme::text())
                             .add_modifier(Modifier::BOLD | Modifier::REVERSED)
-                    } else if is_active {
-                        theme::style_text().add_modifier(Modifier::BOLD)
                     } else {
                         theme::style_text()
                     };
-                    lines.push(Line::from(Span::styled(label, style)));
+                    match row {
+                        HomeSourceRow::Workspace { title, count, .. } => {
+                            let n = if *count == 1 {
+                                "1 connection".to_string()
+                            } else {
+                                format!("{count} connections")
+                            };
+                            lines.push(Line::from(Span::styled(
+                                format!(" ▾ {title} · {n}"),
+                                if is_sel {
+                                    style
+                                } else {
+                                    theme::style_text().add_modifier(Modifier::BOLD)
+                                },
+                            )));
+                        }
+                        HomeSourceRow::Source { source_idx } => {
+                            let Some(src) = sources.get(*source_idx) else {
+                                continue;
+                            };
+                            let is_active = active == Some(src.id.as_str());
+                            let mark = if is_active { "●" } else { "○" };
+                            let badge = match health.and_then(|h| h.get(&src.id)) {
+                                Some(ide_db::ConnHealth::Ok { .. }) => " ✓",
+                                Some(ide_db::ConnHealth::Dead(_)) => " ✗",
+                                Some(ide_db::ConnHealth::Stale { .. }) => " ~",
+                                None => "",
+                            };
+                            let where_ = match src.driver {
+                                ide_db::DbDriver::Sqlite => {
+                                    if src.file.is_empty() {
+                                        "sqlite".into()
+                                    } else {
+                                        truncate_chars(&src.file, 32)
+                                    }
+                                }
+                                _ => {
+                                    if src.database.is_empty() {
+                                        format!("{}:{}", src.host, src.port)
+                                    } else {
+                                        format!("{}:{}/{}", src.host, src.port, src.database)
+                                    }
+                                }
+                            };
+                            let label = format!(
+                                "    {mark}{} {} · {} · {where_}",
+                                badge,
+                                src.name,
+                                src.driver.label()
+                            );
+                            let row_style = if is_sel {
+                                style
+                            } else if is_active {
+                                theme::style_text().add_modifier(Modifier::BOLD)
+                            } else {
+                                theme::style_text()
+                            };
+                            lines.push(Line::from(Span::styled(label, row_style)));
+                        }
+                    }
+                }
+                if sources.iter().all(|s| s.group.trim().is_empty()) {
+                    lines.push(Line::from(""));
+                    lines.push(Line::from(Span::styled(
+                        "  e edit · set Group to split into named workspaces",
+                        theme::style_faint(),
+                    )));
                 }
             }
         }
@@ -4407,9 +4616,9 @@ fn render_db_home_status(frame: &mut Frame, area: Rect, ctx: &RenderCtx<'_>) {
             &[
                 ("Enter", "open"),
                 ("A", "add"),
-                ("W", "workspaces"),
+                ("E", "edit · Group=workspace"),
+                ("W", "palette"),
                 ("Space", "keys"),
-                ("Ctrl-P", "palette"),
             ],
         );
         Line::from(spans)
@@ -4600,9 +4809,9 @@ fn studio_context_keys(ui: &UiState) -> Vec<(&'static str, &'static str)> {
         Mode::EditCell => return vec![("Enter", "apply"), ("Esc", "cancel")],
         Mode::EditTableFilter => {
             return vec![
-                ("Tab", "accept"),
+                ("Enter", "pick/apply"),
+                ("Tab", "next well"),
                 ("↑↓", "move"),
-                ("Enter", "apply"),
                 ("Esc", "cancel"),
             ];
         }
@@ -4656,7 +4865,7 @@ fn studio_context_keys(ui: &UiState) -> Vec<(&'static str, &'static str)> {
         Focus::Results => vec![
             ("Space", "keys"),
             ("Ctrl+↑↓", "resize"),
-            ("b/s", "db·schema"),
+            ("w/o/t", "where·order·time"),
             ("m", "actions"),
         ],
         Focus::Search => vec![("↑↓", "move"), ("Enter", "open"), ("Esc", "back")],
@@ -4882,6 +5091,35 @@ fn studio_explorer_width(left_w: u16, configured: u16) -> u16 {
 }
 
 /// Infer a quiet env badge from connection name (prod/stg/dev).
+/// Drop a leading PROD/STG/DEV token when the colored chip already says it.
+fn connection_title(name: &str, env: Option<&str>) -> String {
+    let Some(env) = env else {
+        return name.to_string();
+    };
+    let trimmed = name.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let words: &[&str] = match env {
+        "PROD" => &["production", "prod", "live"],
+        "STG" => &["staging", "stage", "stg"],
+        "DEV" => &["sandbox", "local", "dev"],
+        _ => return name.to_string(),
+    };
+    for word in words {
+        if let Some(rest) = lower.strip_prefix(word) {
+            if rest.is_empty()
+                || rest.starts_with([' ', '-', '_', '/'])
+            {
+                let rest: String = trimmed.chars().skip(word.chars().count()).collect();
+                let rest = rest.trim_start_matches([' ', '-', '_', '/']);
+                if !rest.is_empty() {
+                    return rest.to_string();
+                }
+            }
+        }
+    }
+    name.to_string()
+}
+
 fn env_mark_from_name(name: &str) -> Option<&'static str> {
     let n = name.to_ascii_lowercase();
     if n.contains("prod") || n.contains("production") || n.contains("live") {
@@ -6851,6 +7089,12 @@ fn console_toolbar_spans(
             txn.clone(),
             sep.clone(),
             chip(lim_chip.clone()),
+        ],
+        vec![
+            Span::raw(" "),
+            run.clone(),
+            sep.clone(),
+            chip(format!("lim {lim}")),
         ],
         vec![Span::raw(" "), run.clone(), sep.clone(), txn.clone()],
         vec![Span::raw(" "), run],
