@@ -11910,6 +11910,17 @@ fn postgres_health_folder(source_id: &str) -> DbTreeNode {
             admin_query_node(source_id, "health-indexes", "Index health", PG_HEALTH_INDEXES),
             admin_query_node(
                 source_id,
+                "health-statements",
+                "Top SQL (pg_stat_statements)",
+                PG_HEALTH_STATEMENTS,
+            ),
+            admin_action_node(
+                source_id,
+                "reset-pg-stat-statements",
+                "Reset pg_stat_statements…",
+            ),
+            admin_query_node(
+                source_id,
                 "health-databases",
                 "Databases",
                 "SELECT d.datname, pg_catalog.pg_get_userbyid(d.datdba) AS owner,\n\
@@ -11923,6 +11934,86 @@ fn postgres_health_folder(source_id: &str) -> DbTreeNode {
         ],
     )
 }
+
+/// Installed / available extensions + CREATE/DROP actions (#313 / #314).
+fn postgres_extensions_folder(source_id: &str) -> DbTreeNode {
+    admin_group_folder(
+        source_id,
+        "extensions",
+        "Extensions",
+        vec![
+            admin_query_node(
+                source_id,
+                "extensions-installed",
+                "Installed",
+                PG_EXTENSIONS_INSTALLED,
+            ),
+            admin_query_node(
+                source_id,
+                "extensions-available",
+                "Available",
+                PG_EXTENSIONS_AVAILABLE,
+            ),
+            admin_action_node(source_id, "create-extension", "CREATE EXTENSION…"),
+            admin_action_node(source_id, "drop-extension", "DROP EXTENSION…"),
+        ],
+        true,
+    )
+}
+
+/// Native dump/restore CLIs exist for these engines; hide the folder elsewhere.
+pub fn driver_supports_dump_restore(driver: DbDriver) -> bool {
+    matches!(
+        driver,
+        DbDriver::Postgres
+            | DbDriver::Mysql
+            | DbDriver::Sqlite
+            | DbDriver::Mssql
+            | DbDriver::Clickhouse
+            | DbDriver::Duckdb
+    )
+}
+
+/// Schema/data compare needs relational catalogs — hide for Redis/Mongo/ES/cloud stubs.
+pub fn driver_supports_schema_compare(driver: DbDriver) -> bool {
+    matches!(
+        driver,
+        DbDriver::Postgres
+            | DbDriver::Mysql
+            | DbDriver::Sqlite
+            | DbDriver::Mssql
+            | DbDriver::Clickhouse
+            | DbDriver::Duckdb
+    )
+}
+
+pub const PG_EXTENSIONS_INSTALLED: &str = "\
+SELECT e.extname AS name,
+       e.extversion AS version,
+       n.nspname AS schema,
+       coalesce(d.description, '') AS description
+FROM pg_extension e
+JOIN pg_namespace n ON n.oid = e.extnamespace
+LEFT JOIN pg_description d
+  ON d.objoid = e.oid AND d.classoid = 'pg_extension'::regclass
+ORDER BY 1;";
+
+pub const PG_EXTENSIONS_AVAILABLE: &str = "\
+SELECT name, default_version, coalesce(comment, '') AS comment
+FROM pg_available_extensions
+WHERE installed_version IS NULL
+ORDER BY 1;";
+
+/// Requires `CREATE EXTENSION pg_stat_statements` (and shared_preload_libraries).
+pub const PG_HEALTH_STATEMENTS: &str = "\
+SELECT left(query, 120) AS query,
+       calls,
+       round(total_exec_time::numeric, 1) AS total_ms,
+       round(mean_exec_time::numeric, 2) AS mean_ms,
+       rows
+FROM pg_stat_statements
+ORDER BY total_exec_time DESC
+LIMIT 50;";
 
 /// Roles → users cascade under Admin (one row per principal; Enter → privileges).
 fn postgres_roles_folder(source_id: &str) -> DbTreeNode {
@@ -11954,6 +12045,7 @@ fn postgres_roles_folder(source_id: &str) -> DbTreeNode {
                 "Role flags",
                 PG_ROLES_FLAGS,
             ),
+            admin_action_node(source_id, "grant-revoke", "GRANT / REVOKE…"),
         ],
         expanded: true,
     }
@@ -12558,9 +12650,10 @@ fn admin_folder_for(
 ) -> DbTreeNode {
     let mut children = match driver {
         DbDriver::Postgres => {
-            // Health (incl. Databases) · Roles · Maintenance — Settings leaf at end.
+            // Health · Roles · Extensions · Maintenance — Settings leaf at end.
             let mut v = vec![
                 postgres_roles_folder(source_id),
+                postgres_extensions_folder(source_id),
                 postgres_maintenance_folder(source_id),
             ];
             v.insert(0, postgres_health_folder(source_id));
@@ -12751,18 +12844,23 @@ fn admin_folder_for(
         DbDriver::Trino => Vec::new(),
     };
     children.push(connection_folder(source_id));
-    children.push(dump_restore_folder(source_id));
-    children.push(admin_group_folder(
-        source_id,
-        "compare",
-        "Compare",
-        vec![
-            admin_action_node(source_id, "schema-diff", "Schema diff…"),
-            admin_action_node(source_id, "schema-diff-ddl", "Schema diff → DDL…"),
-            admin_action_node(source_id, "data-compare", "Data compare…"),
-        ],
-        false,
-    ));
+    // Capability matrix: only show folders the driver can actually run.
+    if driver_supports_dump_restore(driver) {
+        children.push(dump_restore_folder(source_id));
+    }
+    if driver_supports_schema_compare(driver) {
+        children.push(admin_group_folder(
+            source_id,
+            "compare",
+            "Compare",
+            vec![
+                admin_action_node(source_id, "schema-diff", "Schema diff…"),
+                admin_action_node(source_id, "schema-diff-ddl", "Schema diff → DDL…"),
+                admin_action_node(source_id, "data-compare", "Data compare…"),
+            ],
+            false,
+        ));
+    }
     // Chart / save-result / sync live on Console / Results actions — not Admin.
     children.push(saved_queries_folder(source_id, queries_dir));
     children.push(history_folder(source_id, history, bookmarks));
@@ -15698,6 +15796,18 @@ mod explorer_schema_filter_tests {
         assert_eq!(parsed.name, "orders");
         assert_eq!(parsed.kind, "table");
         assert_eq!(parsed.schema.as_deref(), Some("public"));
+    }
+
+    #[test]
+    fn capability_matrix_hides_dump_on_non_sql_engines() {
+        assert!(driver_supports_dump_restore(DbDriver::Postgres));
+        assert!(driver_supports_schema_compare(DbDriver::Mysql));
+        assert!(!driver_supports_dump_restore(DbDriver::Redis));
+        assert!(!driver_supports_dump_restore(DbDriver::Mongo));
+        assert!(!driver_supports_schema_compare(DbDriver::Elasticsearch));
+        assert!(!driver_supports_dump_restore(DbDriver::Snowflake));
+        assert!(!driver_supports_schema_compare(DbDriver::Bigquery));
+        assert!(!driver_supports_dump_restore(DbDriver::Trino));
     }
 
     #[test]
