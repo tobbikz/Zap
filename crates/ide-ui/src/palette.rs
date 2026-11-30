@@ -10,6 +10,25 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 use std::path::PathBuf;
 
+/// Keep a dialog inside the terminal. ratatui panics if a Clear rect hangs off the edge.
+fn clamp_popup(screen: Rect, mut area: Rect) -> Rect {
+    if screen.width == 0 || screen.height == 0 {
+        return Rect {
+            x: screen.x,
+            y: screen.y,
+            width: 1,
+            height: 1,
+        };
+    }
+    area.width = area.width.min(screen.width).max(1);
+    area.height = area.height.min(screen.height).max(1);
+    let max_x = screen.x + screen.width - area.width;
+    let max_y = screen.y + screen.height - area.height;
+    area.x = area.x.clamp(screen.x, max_x);
+    area.y = area.y.clamp(screen.y, max_y);
+    area
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PaletteMode {
     #[default]
@@ -150,7 +169,7 @@ impl Palette {
             item("Set console database…", "console_database"),
             item("Set console schema…", "console_schema"),
             item("Studio help", "studio_help"),
-            item("Theme: AMOLED mono", "theme_black"),
+            item("Theme: AMOLED mono (default)", "theme_black"),
             item("Theme: AMOLED light mono", "theme_white"),
             item("Theme: Zap", "theme_zap"),
             item("Theme: Dark", "theme_dark"),
@@ -433,6 +452,7 @@ impl Palette {
             item("Filter results (/)", "filter_results"),
             item("Edit WHERE (w)", "edit_table_where"),
             item("Edit ORDER BY (o)", "edit_table_order"),
+            item("Edit time range (t)", "edit_table_time"),
             item("Next page (])", "result_page_next"),
             item("Prev page ([)", "result_page_prev"),
             item("Toggle density (D)", "toggle_results_density"),
@@ -782,6 +802,7 @@ pub fn render_palette(frame: &mut Frame, screen: Rect, palette: &Palette) {
 
     // Solid black — no frosted dither behind Actions / Vacuum picker.
     crate::widgets::paint_scrim_solid(frame, screen);
+    let area = clamp_popup(screen, area);
     frame.render_widget(Clear, area);
 
     let title = match palette.mode {
@@ -1175,6 +1196,7 @@ fn render_path_prompt(
         width,
         height,
     };
+    let area = clamp_popup(screen, area);
     frame.render_widget(Clear, area);
     frame.render_widget(
         Block::default()
@@ -1232,6 +1254,7 @@ pub fn render_open_folder(frame: &mut Frame, screen: Rect, input: &str) {
         width,
         height,
     };
+    let area = clamp_popup(screen, area);
     frame.render_widget(Clear, area);
     frame.render_widget(
         Block::default()
@@ -1313,6 +1336,7 @@ pub fn render_settings_modal(frame: &mut Frame, screen: Rect, draft: &str, curso
         width,
         height,
     };
+    let area = clamp_popup(screen, area);
     frame.render_widget(Clear, area);
     frame.render_widget(
         Block::default()
@@ -1448,6 +1472,7 @@ pub fn render_error_dialog(frame: &mut Frame, screen: Rect, title: &str, message
         height,
     };
 
+    let area = clamp_popup(screen, area);
     frame.render_widget(Clear, area);
     let title_style = Style::default()
         .fg(theme::bg())
@@ -1556,6 +1581,7 @@ pub fn render_changes_preview(frame: &mut Frame, screen: Rect, preview: &str) {
         height,
     };
 
+    let area = clamp_popup(screen, area);
     frame.render_widget(Clear, area);
     let title_style = Style::default()
         .fg(theme::bg())
@@ -1670,6 +1696,7 @@ pub fn render_confirm_dialog(
         height,
     };
 
+    let area = clamp_popup(screen, area);
     frame.render_widget(Clear, area);
     let title_style = Style::default()
         .fg(theme::bg())
@@ -1718,6 +1745,8 @@ pub fn render_confirm_dialog(
         "Runs against the active Studio target. This cannot be undone."
     } else if action_verb == "import" {
         "Adds connections to Zap. Passwords stay in the OS keychain — set them after."
+    } else if action_verb == "kill" {
+        "Ends that backend. Other sessions stay connected."
     } else {
         "Removes the entry from datasources.toml."
     };

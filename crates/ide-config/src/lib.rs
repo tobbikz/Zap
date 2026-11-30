@@ -188,8 +188,9 @@ pub struct ThemeConfig {
 }
 
 fn default_theme_name() -> String {
-    // Zap default: charcoal canvas + arc-blue accent (AMOLED mono still `black`).
-    "zap".into()
+    // Product default: btop amoled-mono (pure black, gray boxes, white selection).
+    // Charcoal + arc-blue stays available as `zap`.
+    "black".into()
 }
 
 impl Default for ThemeConfig {

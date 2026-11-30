@@ -176,9 +176,9 @@ pub fn active() -> OwnedPalette {
     if let Some(a) = ACTIVE.lock().clone() {
         return a;
     }
-    let p = super::builtin_by_id("zap")
+    let p = super::builtin_by_id("black")
+        .or_else(|| super::builtin_by_id("zap"))
         .or_else(|| super::builtin_by_id("dark"))
-        .or_else(|| super::builtin_by_id("black"))
         .expect("builtins");
     let owned = OwnedPalette::from_builtin(p);
     *ACTIVE.lock() = Some(owned.clone());

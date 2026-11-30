@@ -140,10 +140,11 @@ pub fn bigquery_configured(src: &DataSource) -> bool {
     std::env::var("GOOGLE_APPLICATION_CREDENTIALS")
         .map(|p| !p.is_empty() && Path::new(&p).exists())
         .unwrap_or(false)
-        || (!src.database.trim().is_empty()
-            && std::env::var("BIGQUERY_PROJECT")
-                .map(|s| !s.is_empty())
-                .unwrap_or(false))
+        || !src.database.trim().is_empty()
+        || std::env::var("BIGQUERY_PROJECT")
+            .map(|s| !s.is_empty())
+            .unwrap_or(false)
+        || !src.host.trim().is_empty()
 }
 
 pub fn cloud_not_configured_message(driver: DbDriver) -> String {
@@ -196,10 +197,22 @@ async fn bigquery_access_token() -> Result<String> {
 }
 
 /// BigQuery via jobs.query REST; falls back to `bq` CLI.
+fn bq_api_base(src: &DataSource) -> String {
+    let host = src.host.trim().trim_end_matches('/');
+    if host.is_empty() {
+        "https://bigquery.googleapis.com".to_string()
+    } else if host.starts_with("http://") || host.starts_with("https://") {
+        host.to_string()
+    } else {
+        let port = if src.port == 0 { 9050 } else { src.port };
+        format!("http://{host}:{port}")
+    }
+}
+
 pub async fn exec_bigquery(src: &DataSource, sql: &str) -> Result<QueryResult> {
     let project = bq_project(src)?;
     let started = std::time::Instant::now();
-    match exec_bigquery_rest(&project, sql).await {
+    match exec_bigquery_rest(src, &project, sql).await {
         Ok(mut q) => {
             q.elapsed_ms = started.elapsed().as_millis();
             return Ok(q);
@@ -216,10 +229,19 @@ pub async fn exec_bigquery(src: &DataSource, sql: &str) -> Result<QueryResult> {
     }
 }
 
-async fn exec_bigquery_rest(project: &str, sql: &str) -> Result<QueryResult> {
-    let token = bigquery_access_token().await?;
+async fn exec_bigquery_rest(src: &DataSource, project: &str, sql: &str) -> Result<QueryResult> {
+    let base = bq_api_base(src);
+    let local = !base.contains("googleapis.com");
+    let token = match bigquery_access_token().await {
+        Ok(t) => t,
+        Err(e) if local => {
+            tracing::debug!("bigquery emulator token skipped: {e:#}");
+            "emulator".to_string()
+        }
+        Err(e) => return Err(e),
+    };
     let url = format!(
-        "https://bigquery.googleapis.com/bigquery/v2/projects/{}/queries",
+        "{base}/bigquery/v2/projects/{}/queries",
         urlencoding_lite(project)
     );
     let body = serde_json::json!({
@@ -251,7 +273,7 @@ async fn exec_bigquery_rest(project: &str, sql: &str) -> Result<QueryResult> {
             .context("BigQuery: jobComplete=false but no jobReference.jobId")?
             .to_string();
         let poll_url = format!(
-            "https://bigquery.googleapis.com/bigquery/v2/projects/{}/queries/{}",
+            "{base}/bigquery/v2/projects/{}/queries/{}",
             urlencoding_lite(project),
             urlencoding_lite(&job_id),
         );
@@ -397,8 +419,101 @@ async fn exec_bigquery_cli(src: &DataSource, project: &str, sql: &str) -> Result
     Ok(q)
 }
 
-/// Snowflake via `snowsql` CLI (MVP).
+fn snowflake_api_base(src: &DataSource) -> String {
+    let host = src.host.trim().trim_end_matches('/');
+    if host.starts_with("http://") || host.starts_with("https://") {
+        host.to_string()
+    } else {
+        let port = if src.port == 0 { 443 } else { src.port };
+        let scheme = if port == 443 { "https" } else { "http" };
+        format!("{scheme}://{host}:{port}")
+    }
+}
+
+fn json_cell(v: &serde_json::Value) -> String {
+    match v {
+        serde_json::Value::Null => "NULL".into(),
+        serde_json::Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// Snowflake SQL API (`POST /api/v2/statements`). Used when the connection has a host,
+/// including a local emulator. Account-only connections keep using `snowsql`.
+async fn exec_snowflake_sql_api(src: &DataSource, sql: &str) -> Result<QueryResult> {
+    let started = std::time::Instant::now();
+    let url = format!("{}/api/v2/statements", snowflake_api_base(src));
+    let token = {
+        let pass = src.resolved_password();
+        if !pass.is_empty() {
+            pass
+        } else {
+            std::env::var("SNOWFLAKE_TOKEN").unwrap_or_default()
+        }
+    };
+    let client = reqwest::Client::new();
+    let mut req = client
+        .post(&url)
+        .json(&serde_json::json!({ "statement": sql, "timeout": 60 }));
+    if !token.is_empty() {
+        req = req.bearer_auth(token);
+    }
+    let resp = req.send().await.context("snowflake sql api")?;
+    let status = resp.status();
+    let text = resp.text().await.context("snowflake sql api body")?;
+    if !status.is_success() && !status.is_client_error() {
+        bail!("snowflake sql api HTTP {status}: {text}");
+    }
+    let v: serde_json::Value = serde_json::from_str(&text).context("snowflake sql api JSON")?;
+    let sql_state = v.get("sqlState").and_then(|s| s.as_str()).unwrap_or("");
+    let code = v.get("code").and_then(|s| s.as_str()).unwrap_or("");
+    let ok = sql_state == "00000" || code == "090001";
+    if !ok {
+        let msg = v
+            .get("message")
+            .and_then(|m| m.as_str())
+            .unwrap_or(text.as_str());
+        bail!("snowflake: {msg}");
+    }
+    let columns: Vec<String> = v
+        .pointer("/resultSetMetaData/rowType")
+        .and_then(|r| r.as_array())
+        .map(|cols| {
+            cols.iter()
+                .filter_map(|c| c.get("name").and_then(|n| n.as_str()).map(|s| s.to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut rows = Vec::new();
+    if let Some(data) = v.get("data").and_then(|d| d.as_array()) {
+        for row in data {
+            if let Some(cells) = row.as_array() {
+                rows.push(cells.iter().map(json_cell).collect());
+            }
+        }
+    }
+    let mut q = QueryResult::empty();
+    q.elapsed_ms = started.elapsed().as_millis();
+    let no_columns = columns.is_empty();
+    q.columns = if no_columns {
+        vec!["status".into()]
+    } else {
+        columns
+    };
+    q.rows = if rows.is_empty() && no_columns {
+        vec![vec!["OK".into()]]
+    } else {
+        rows
+    };
+    q.original_rows = q.rows.clone();
+    Ok(q)
+}
+
+/// Snowflake via the SQL API when `host` is set, otherwise `snowsql`.
 pub async fn exec_snowflake(src: &DataSource, sql: &str) -> Result<QueryResult> {
+    if !src.host.trim().is_empty() {
+        return exec_snowflake_sql_api(src, sql).await;
+    }
     let account = std::env::var("SNOWFLAKE_ACCOUNT").unwrap_or_default();
     if account.is_empty() && src.host.trim().is_empty() {
         bail!(cloud_not_configured_message(DbDriver::Snowflake));
@@ -541,14 +656,10 @@ fn exec_duckdb_sync(conn: &DuckDbConn, sql: &str) -> Result<QueryResult> {
         "select" | "with" | "show" | "describe" | "desc" | "explain" | "pragma" | "values"
     ) {
         let mut stmt = guard.prepare(sql).context("duckdb prepare")?;
-        let col_count = stmt.column_count();
-        let columns: Vec<String> = (0..col_count)
-            .map(|i| {
-                stmt.column_name(i)
-                    .map(|s| s.to_string())
-                    .unwrap_or_else(|_| "?".into())
-            })
-            .collect();
+        // duckdb-rs panics in column_name() until the statement has been executed.
+        stmt.execute(duckdb::params![]).context("duckdb query")?;
+        let columns = stmt.column_names();
+        let col_count = columns.len();
         let mut rows = stmt.query(duckdb::params![]).context("duckdb query")?;
         let mut out_rows = Vec::new();
         while let Some(row) = rows.next().context("duckdb row")? {
@@ -959,6 +1070,61 @@ pub fn is_redis_read_only(line: &str) -> bool {
     )
 }
 
+async fn mongo_user_collections(m: &MongoConn, db_name: &str) -> Result<Vec<String>> {
+    let names = m
+        .client
+        .database(db_name)
+        .list_collection_names()
+        .await
+        .context("mongo list_collection_names")?;
+    Ok(names
+        .into_iter()
+        .filter(|n| !n.starts_with("system."))
+        .collect())
+}
+
+async fn mongo_count_all(m: &MongoConn, db_name: &str) -> Result<QueryResult> {
+    let db = m.client.database(db_name);
+    let names = mongo_user_collections(m, db_name).await?;
+    let mut rows = Vec::new();
+    for name in names {
+        let n = db
+            .collection::<Document>(&name)
+            .count_documents(mongodb::bson::doc! {})
+            .await
+            .with_context(|| format!("mongo count {name}"))?;
+        rows.push(vec![name, n.to_string()]);
+    }
+    let mut q = QueryResult::empty();
+    q.columns = vec!["collection".into(), "documents".into()];
+    q.rows = rows;
+    q.original_rows = q.rows.clone();
+    Ok(q)
+}
+
+async fn mongo_indexes_all(m: &MongoConn, db_name: &str) -> Result<QueryResult> {
+    use futures_util::StreamExt;
+    let db = m.client.database(db_name);
+    let names = mongo_user_collections(m, db_name).await?;
+    let mut rows = Vec::new();
+    for name in names {
+        let mut cursor = db
+            .collection::<Document>(&name)
+            .list_indexes()
+            .await
+            .with_context(|| format!("mongo list_indexes {name}"))?;
+        while let Some(ix) = cursor.next().await {
+            let ix = ix.context("index doc")?;
+            rows.push(vec![name.clone(), format!("{ix:?}")]);
+        }
+    }
+    let mut q = QueryResult::empty();
+    q.columns = vec!["collection".into(), "index".into()];
+    q.rows = rows;
+    q.original_rows = q.rows.clone();
+    Ok(q)
+}
+
 pub async fn exec_mongo(m: &MongoConn, line: &str, active_db: Option<&str>) -> Result<QueryResult> {
     let line = line.trim();
     if line.is_empty() {
@@ -987,6 +1153,29 @@ pub async fn exec_mongo(m: &MongoConn, line: &str, active_db: Option<&str>) -> R
         q.rows = names.into_iter().map(|n| vec![n]).collect();
         q.original_rows = q.rows.clone();
         return Ok(q);
+    }
+    if lower == "show collections" || lower == "show tables" {
+        let names = m
+            .client
+            .database(db_name)
+            .list_collection_names()
+            .await
+            .context("mongo list_collection_names")?;
+        let mut q = QueryResult::empty();
+        q.columns = vec!["collection".into()];
+        q.rows = names
+            .into_iter()
+            .filter(|n| !n.starts_with("system."))
+            .map(|n| vec![n])
+            .collect();
+        q.original_rows = q.rows.clone();
+        return Ok(q);
+    }
+    if lower == "count" {
+        return mongo_count_all(m, db_name).await;
+    }
+    if lower == "indexes" {
+        return mongo_indexes_all(m, db_name).await;
     }
     if lower.starts_with("find ") {
         let rest = line[5..].trim();

@@ -173,7 +173,7 @@ Windows PowerShell uses square borders and Consolas-safe icons automatically. In
 
 `~/.config/zap/` (Linux) · `%APPDATA%\zap\` (Windows)
 
-Connections, `config.toml` (`theme.name = "dark"`), custom themes in `themes/*.toml`.
+Connections, `config.toml` (`theme.name = "black"`), custom themes in `themes/*.toml`.
 
 ---
 

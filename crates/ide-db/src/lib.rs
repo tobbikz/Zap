@@ -87,7 +87,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum DbDriver {
     #[default]
@@ -103,6 +103,36 @@ pub enum DbDriver {
     Bigquery,
     Elasticsearch,
     Trino,
+}
+
+impl<'de> Deserialize<'de> for DbDriver {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        parse_driver_name(&raw).ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "unknown driver {raw:?} — use postgres, mysql, sqlite, mssql, clickhouse, duckdb, redis, mongo, snowflake, bigquery, elasticsearch, or trino"
+            ))
+        })
+    }
+}
+
+/// Accept `sqlite` / `SQLite` / `Sqlite` and the other labels people write by hand.
+pub fn parse_driver_name(raw: &str) -> Option<DbDriver> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "postgres" | "postgresql" | "pg" => Some(DbDriver::Postgres),
+        "mysql" | "mariadb" => Some(DbDriver::Mysql),
+        "sqlite" | "sqlite3" => Some(DbDriver::Sqlite),
+        "mssql" | "sqlserver" | "sql-server" => Some(DbDriver::Mssql),
+        "clickhouse" | "ch" => Some(DbDriver::Clickhouse),
+        "duckdb" => Some(DbDriver::Duckdb),
+        "redis" => Some(DbDriver::Redis),
+        "mongo" | "mongodb" => Some(DbDriver::Mongo),
+        "snowflake" => Some(DbDriver::Snowflake),
+        "bigquery" | "bq" => Some(DbDriver::Bigquery),
+        "elasticsearch" | "elastic" | "es" => Some(DbDriver::Elasticsearch),
+        "trino" | "presto" => Some(DbDriver::Trino),
+        _ => None,
+    }
 }
 
 impl DbDriver {
@@ -128,13 +158,27 @@ impl DbDriver {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum SourceRole {
     Viewer,
     Editor,
     #[default]
     Admin,
+}
+
+impl<'de> Deserialize<'de> for SourceRole {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "viewer" | "read" | "readonly" | "read-only" => Ok(Self::Viewer),
+            "editor" | "readwrite" | "read-write" => Ok(Self::Editor),
+            "admin" | "dba" => Ok(Self::Admin),
+            _ => Err(serde::de::Error::custom(format!(
+                "unknown role {raw:?} — use viewer, editor, or admin"
+            ))),
+        }
+    }
 }
 
 impl SourceRole {
@@ -324,6 +368,9 @@ impl DataSource {
                 append_pg_ssl_query(&mut url, ssl_mode, &self.ssl_ca);
                 // Attribute pool backends in pg_stat_activity (#288).
                 append_pg_query_param(&mut url, "application_name", "zap");
+                // A dead host must not freeze Admin / catalog search on the default
+                // TCP timeout (minutes). sqlx reads this from the URL.
+                append_pg_query_param(&mut url, "connect_timeout", "3");
                 url
             }
             DbDriver::Mysql => {
@@ -529,13 +576,26 @@ pub fn qualify_table_name(driver: DbDriver, schema: &str, table: &str) -> String
     }
 }
 
-/// Build DataGrip-style table data SQL with optional WHERE / ORDER BY fragments.
+/// Build DataGrip-style table data SQL with optional WHERE / ORDER BY / time-range.
 pub fn build_table_data_sql(
     driver: DbDriver,
     schema: &str,
     table: &str,
     where_clause: &str,
     order_by: &str,
+    limit: usize,
+) -> String {
+    build_table_data_sql_ex(driver, schema, table, where_clause, order_by, "", limit)
+}
+
+/// Like [`build_table_data_sql`] with an optional time-range well.
+pub fn build_table_data_sql_ex(
+    driver: DbDriver,
+    schema: &str,
+    table: &str,
+    where_clause: &str,
+    order_by: &str,
+    time_range: &str,
     limit: usize,
 ) -> String {
     match driver {
@@ -551,7 +611,14 @@ pub fn build_table_data_sql(
         _ => {}
     }
     let qual = qualify_table_name(driver, schema, table);
-    let w = where_clause.trim().trim_end_matches(';').trim();
+    let mut w = where_clause.trim().trim_end_matches(';').trim().to_string();
+    if let Some(pred) = time_range_predicate(driver, time_range, None) {
+        if w.is_empty() {
+            w = pred;
+        } else {
+            w = format!("({w}) AND ({pred})");
+        }
+    }
     let o = order_by.trim().trim_end_matches(';').trim();
     match driver {
         DbDriver::Mssql => {
@@ -563,7 +630,7 @@ pub fn build_table_data_sql(
             };
             if !w.is_empty() {
                 sql.push_str(" WHERE ");
-                sql.push_str(w);
+                sql.push_str(&w);
             }
             if !o.is_empty() {
                 sql.push_str(" ORDER BY ");
@@ -576,7 +643,7 @@ pub fn build_table_data_sql(
             let mut sql = format!("SELECT * FROM {qual}");
             if !w.is_empty() {
                 sql.push_str(" WHERE ");
-                sql.push_str(w);
+                sql.push_str(&w);
             }
             if !o.is_empty() {
                 sql.push_str(" ORDER BY ");
@@ -590,6 +657,104 @@ pub fn build_table_data_sql(
             sql
         }
     }
+}
+
+/// Parse time-range well into a SQL predicate.
+/// Specs: `7d` · `created_at · 7d` · `created_at · today` · `created_at · 2026-11-01..2026-11-27`.
+pub fn time_range_predicate(
+    driver: DbDriver,
+    spec: &str,
+    default_col: Option<&str>,
+) -> Option<String> {
+    let spec = spec.trim();
+    if spec.is_empty() {
+        return None;
+    }
+    let (col_raw, range_raw) = if let Some((a, b)) = spec.split_once('·') {
+        (a.trim(), b.trim())
+    } else if let Some((a, b)) = spec.split_once(" - ") {
+        (a.trim(), b.trim())
+    } else {
+        // Bare preset → needs a column.
+        ("", spec)
+    };
+    let col_name = if col_raw.is_empty() {
+        default_col?.to_string()
+    } else {
+        col_raw.to_string()
+    };
+    if col_name.is_empty() || range_raw.is_empty() {
+        return None;
+    }
+    let col = match driver {
+        DbDriver::Mysql | DbDriver::Clickhouse => format!("`{}`", col_name.replace('`', "``")),
+        DbDriver::Mssql => format!("[{}]", col_name.replace(']', "]]")),
+        _ => format!("\"{}\"", col_name.replace('"', "\"\"")),
+    };
+    let r = range_raw.to_ascii_lowercase().replace(' ', "");
+    // Inclusive date range: from..to
+    if let Some((from, to)) = range_raw.split_once("..") {
+        let from = from.trim();
+        let to = to.trim();
+        if from.is_empty() || to.is_empty() {
+            return None;
+        }
+        return Some(match driver {
+            DbDriver::Mysql => format!("{col} >= '{from}' AND {col} < DATE_ADD('{to}', INTERVAL 1 DAY)"),
+            DbDriver::Mssql => format!("{col} >= '{from}' AND {col} < DATEADD(day, 1, '{to}')"),
+            DbDriver::Sqlite | DbDriver::Duckdb => {
+                format!("{col} >= '{from}' AND {col} < date('{to}', '+1 day')")
+            }
+            _ => format!("{col} >= '{from}'::timestamptz AND {col} < ('{to}'::date + 1)"),
+        });
+    }
+    Some(match r.as_str() {
+        "today" => match driver {
+            DbDriver::Mysql => format!("{col} >= CURDATE()"),
+            DbDriver::Mssql => format!("{col} >= CAST(GETDATE() AS date)"),
+            DbDriver::Sqlite | DbDriver::Duckdb => format!("{col} >= date('now')"),
+            _ => format!("{col} >= date_trunc('day', NOW())"),
+        },
+        "yesterday" => match driver {
+            DbDriver::Mysql => {
+                format!("{col} >= DATE_SUB(CURDATE(), INTERVAL 1 DAY) AND {col} < CURDATE()")
+            }
+            DbDriver::Mssql => format!(
+                "{col} >= CAST(DATEADD(day, -1, GETDATE()) AS date) AND {col} < CAST(GETDATE() AS date)"
+            ),
+            DbDriver::Sqlite | DbDriver::Duckdb => {
+                format!("{col} >= date('now', '-1 day') AND {col} < date('now')")
+            }
+            _ => format!(
+                "{col} >= date_trunc('day', NOW() - INTERVAL '1 day') AND {col} < date_trunc('day', NOW())"
+            ),
+        },
+        "24h" | "1d" => match driver {
+            DbDriver::Mysql => format!("{col} >= NOW() - INTERVAL 24 HOUR"),
+            DbDriver::Mssql => format!("{col} >= DATEADD(hour, -24, GETDATE())"),
+            DbDriver::Sqlite | DbDriver::Duckdb => format!("{col} >= datetime('now', '-1 day')"),
+            _ => format!("{col} >= NOW() - INTERVAL '24 hours'"),
+        },
+        "7d" => match driver {
+            DbDriver::Mysql => format!("{col} >= NOW() - INTERVAL 7 DAY"),
+            DbDriver::Mssql => format!("{col} >= DATEADD(day, -7, GETDATE())"),
+            DbDriver::Sqlite | DbDriver::Duckdb => format!("{col} >= datetime('now', '-7 days')"),
+            _ => format!("{col} >= NOW() - INTERVAL '7 days'"),
+        },
+        "30d" => match driver {
+            DbDriver::Mysql => format!("{col} >= NOW() - INTERVAL 30 DAY"),
+            DbDriver::Mssql => format!("{col} >= DATEADD(day, -30, GETDATE())"),
+            DbDriver::Sqlite | DbDriver::Duckdb => format!("{col} >= datetime('now', '-30 days')"),
+            _ => format!("{col} >= NOW() - INTERVAL '30 days'"),
+        },
+        "90d" => match driver {
+            DbDriver::Mysql => format!("{col} >= NOW() - INTERVAL 90 DAY"),
+            DbDriver::Mssql => format!("{col} >= DATEADD(day, -90, GETDATE())"),
+            DbDriver::Sqlite | DbDriver::Duckdb => format!("{col} >= datetime('now', '-90 days')"),
+            _ => format!("{col} >= NOW() - INTERVAL '90 days'"),
+        },
+        _ => return None,
+    })
 }
 
 fn urlencoding_lite(s: &str) -> String {
@@ -906,6 +1071,8 @@ pub struct SqlTab {
     pub where_clause: String,
     /// DataGrip-style server-side sort for table data tabs.
     pub order_by: String,
+    /// Time-range well: `created_at · 7d` / `today` / `2026-11-01..2026-11-27`.
+    pub time_range: String,
     /// SQL text as of the last successful run (None = never run / generated).
     pub last_run_sql: Option<String>,
     /// Per-tab paging / edit / filter state (#83).
@@ -934,6 +1101,7 @@ impl SqlTab {
             pinned: false,
             where_clause: String::new(),
             order_by: String::new(),
+            time_range: String::new(),
             last_run_sql: Some("SELECT 1;".into()),
             last_page_sql: None,
             result_page: 0,
@@ -1712,6 +1880,8 @@ pub struct DbWorkspace {
     pub last_result: Option<QueryResult>,
     pub last_explain: Option<String>,
     pub status: String,
+    /// Set when `datasources.toml` exists but could not be parsed. Empty Home must say why.
+    pub sources_load_error: Option<String>,
     pub tabs: Vec<SqlTab>,
     pub active_tab: usize,
     /// Structure pane — columns / indexes / grants / DDL for the table.
@@ -1886,6 +2056,7 @@ impl Default for DbWorkspace {
             queries_dir: default_queries_dir(),
             last_result: None,
             status: "no connection".into(),
+            sources_load_error: None,
             pools: HashMap::new(),
             ssh_tunnels: HashMap::new(),
             last_explain: None,
@@ -1950,12 +2121,19 @@ impl DbWorkspace {
         if let Some(path) = sources_path() {
             if path.exists() {
                 if let Ok(text) = std::fs::read_to_string(&path) {
-                    if let Ok(file) = toml::from_str::<SourcesFile>(&text) {
-                        ws.sources = file.sources;
-                        if let Some(id) = file.active_source {
-                            if ws.sources.iter().any(|s| s.id == id) {
-                                ws.active_source = Some(id);
+                    match toml::from_str::<SourcesFile>(&text) {
+                        Ok(file) => {
+                            ws.sources = file.sources;
+                            if let Some(id) = file.active_source {
+                                if ws.sources.iter().any(|s| s.id == id) {
+                                    ws.active_source = Some(id);
+                                }
                             }
+                        }
+                        Err(e) => {
+                            ws.sources_load_error = Some(format!(
+                                "datasources.toml: {e} — fix the file or press A to add a connection"
+                            ));
                         }
                     }
                 }
@@ -2195,7 +2373,7 @@ impl DbWorkspace {
             // Admin-only DDL still gated below for editor role.
             if !src.role.allows_admin() && looks_like_ddl(sql) {
                 bail!(
-                    "RBAC editor on \"{}\" — DDL/admin SQL requires admin role (p → Role)",
+                    "editor \"{}\" — DDL needs the admin role",
                     src.name
                 );
             }
@@ -2237,13 +2415,12 @@ impl DbWorkspace {
         // Distinguish connection flag vs RBAC role — both used to say "viewer".
         if src.read_only {
             bail!(
-                "read-only \"{}\" — Read-only=yes in connection props (p → set Read-only no). Role={} does not override that flag",
-                src.name,
-                src.role.label()
+                "read-only \"{}\" — writes are blocked on this connection",
+                src.name
             );
         }
         bail!(
-            "viewer \"{}\" — only SELECT/SHOW/EXPLAIN/WITH allowed (p → Role editor/admin)",
+            "viewer \"{}\" — only SELECT, SHOW, EXPLAIN, and WITH are allowed",
             src.name
         );
     }
@@ -2276,16 +2453,12 @@ impl DbWorkspace {
         };
         if src.read_only {
             bail!(
-                "read-only \"{}\" — {op} blocked (p → Read-only no). Role={} ignored while flag is on",
-                src.name,
-                src.role.label()
+                "read-only \"{}\" — {op} is blocked on this connection",
+                src.name
             );
         }
         if !src.role.allows_write() {
-            bail!(
-                "viewer \"{}\" — {op} not allowed (p → Role editor/admin)",
-                src.name
-            );
+            bail!("viewer \"{}\" — {op} is not allowed", src.name);
         }
         if !src.role.allows_admin()
             && matches!(
@@ -2299,7 +2472,7 @@ impl DbWorkspace {
                     | "migration apply"
             )
         {
-            bail!("RBAC editor on \"{}\" — {op} requires admin", src.name);
+            bail!("editor \"{}\" — {op} needs the admin role", src.name);
         }
         Ok(())
     }
@@ -2418,6 +2591,7 @@ impl DbWorkspace {
             pinned: false,
             where_clause: String::new(),
             order_by: String::new(),
+            time_range: String::new(),
             last_run_sql: None,
             last_page_sql: None,
             result_page: 0,
@@ -2879,6 +3053,69 @@ impl DbWorkspace {
         }
     }
 
+    /// Rewrite a leading `-- <connection name>` banner when the active source changes.
+    /// Leaves any other first-line comment alone.
+    pub fn sync_connection_banner(&mut self) {
+        let Some(name) = self
+            .active_source
+            .as_ref()
+            .and_then(|id| self.sources.iter().find(|s| &s.id == id))
+            .map(|s| s.name.clone())
+        else {
+            return;
+        };
+        let names: Vec<String> = self.sources.iter().map(|s| s.name.clone()).collect();
+        let Some((first, rest)) = split_first_line(&self.sql) else {
+            return;
+        };
+        let Some(label) = first.trim().strip_prefix("-- ") else {
+            return;
+        };
+        let label = label.trim();
+        if label == name || !names.iter().any(|n| n == label) {
+            return;
+        }
+        self.sql = format!("-- {name}{rest}");
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            tab.sql = self.sql.clone();
+            tab.source_id = self.active_source.clone();
+        }
+    }
+
+    /// Expand the workspace group and the active source so tables are visible after connect.
+    pub async fn reveal_active_source(&mut self) -> Result<()> {
+        let Some(id) = self.active_source.clone() else {
+            return Ok(());
+        };
+        let group = self
+            .sources
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.group.trim().to_string())
+            .unwrap_or_default();
+        if !group.is_empty() {
+            let gid = format!("group::{group}");
+            if let Some(n) = find_node_mut(&mut self.tree, &gid) {
+                n.expanded = true;
+            }
+            self.rebuild_flat();
+        }
+        let Some(flat_idx) = self.flat.iter().position(|e| {
+            matches!(e.kind, DbNodeKind::Source) && e.source_id == id
+        }) else {
+            return Ok(());
+        };
+        self.selected = flat_idx;
+        let node_id = self.flat[flat_idx].id.clone();
+        let expanded = find_node(&self.tree, &node_id)
+            .map(|n| n.expanded)
+            .unwrap_or(false);
+        if !expanded {
+            self.toggle_selected().await?;
+        }
+        Ok(())
+    }
+
     /// Close the active SQL tab (keeps at least one). Returns true if closed.
     pub fn close_active_tab(&mut self) -> bool {
         if self.tabs.len() <= 1 {
@@ -3165,6 +3402,7 @@ impl DbWorkspace {
                 pinned: false,
                 where_clause: String::new(),
                 order_by: String::new(),
+                time_range: String::new(),
                 last_run_sql: None,
                 last_page_sql: None,
                 result_page: 0,
@@ -3286,6 +3524,7 @@ impl DbWorkspace {
                 pinned: false,
                 where_clause: String::new(),
                 order_by: String::new(),
+                time_range: String::new(),
                 last_run_sql: None,
                 last_page_sql: None,
                 result_page: 0,
@@ -3485,6 +3724,7 @@ impl DbWorkspace {
                 pinned: false,
                 where_clause: String::new(),
                 order_by: String::new(),
+                time_range: String::new(),
                 last_run_sql: None,
                 last_page_sql: None,
                 result_page: 0,
@@ -3554,14 +3794,28 @@ impl DbWorkspace {
             .position(|t| t.table_key.as_deref() == Some(table_key.as_str()))
         {
             self.active_tab = idx;
-            let (where_clause, order_by) = self
+            let (where_clause, order_by, time_range) = self
                 .tabs
                 .get(idx)
-                .map(|t| (t.where_clause.clone(), t.order_by.clone()))
+                .map(|t| {
+                    (
+                        t.where_clause.clone(),
+                        t.order_by.clone(),
+                        t.time_range.clone(),
+                    )
+                })
                 .unwrap_or_default();
             let lim = self.select_limit;
             let sql = entry.query_sql.clone().unwrap_or_else(|| {
-                build_table_data_sql(driver, &schema, &table, &where_clause, &order_by, lim)
+                build_table_data_sql_ex(
+                    driver,
+                    &schema,
+                    &table,
+                    &where_clause,
+                    &order_by,
+                    &time_range,
+                    lim,
+                )
             });
             if let Some(tab) = self.tabs.get_mut(idx) {
                 tab.sql = sql.clone();
@@ -3589,6 +3843,7 @@ impl DbWorkspace {
                 pinned: false,
                 where_clause: String::new(),
                 order_by: String::new(),
+                time_range: String::new(),
                 last_run_sql: None,
                 last_page_sql: None,
                 result_page: 0,
@@ -3625,6 +3880,54 @@ impl DbWorkspace {
             .get(self.active_tab)
             .map(|t| t.order_by.as_str())
             .unwrap_or("")
+    }
+
+    pub fn active_table_time_range(&self) -> &str {
+        self.tabs
+            .get(self.active_tab)
+            .map(|t| t.time_range.as_str())
+            .unwrap_or("")
+    }
+
+    /// Prefer `created_at` / `updated_at`, else first timestamp-like Structure column.
+    pub fn guess_time_column(&self) -> Option<String> {
+        let prefer = ["created_at", "updated_at", "inserted_at", "ts", "timestamp", "time"];
+        let from_structure = |cols: &[ColumnInfo]| -> Option<String> {
+            for name in prefer {
+                if cols.iter().any(|c| c.name.eq_ignore_ascii_case(name)) {
+                    return Some(name.to_string());
+                }
+            }
+            cols.iter()
+                .find(|c| {
+                    let t = c.data_type.to_ascii_lowercase();
+                    t.contains("timestamp")
+                        || t.contains("datetime")
+                        || t == "date"
+                        || t.contains("timestamptz")
+                })
+                .map(|c| c.name.clone())
+        };
+        if !self.structure.is_empty() {
+            if let Some(c) = from_structure(&self.structure) {
+                return Some(c);
+            }
+        }
+        if let Some(r) = &self.last_result {
+            for name in prefer {
+                if r.columns.iter().any(|c| c.eq_ignore_ascii_case(name)) {
+                    return Some(name.to_string());
+                }
+            }
+            // Fall back to a column whose name looks temporal.
+            for c in &r.columns {
+                let l = c.to_ascii_lowercase();
+                if l.ends_with("_at") || l.contains("time") || l.contains("date") {
+                    return Some(c.clone());
+                }
+            }
+        }
+        None
     }
 
     /// Column names from the loaded Structure cache — fallback when an empty
@@ -3675,12 +3978,50 @@ impl DbWorkspace {
             .map(|s| s.driver)
             .unwrap_or_default();
         let lim = self.select_limit;
-        let sql = build_table_data_sql(
+        let default_col = self.guess_time_column();
+        // Normalize bare presets (`7d`) → `created_at · 7d` using Structure/result cols.
+        let mut time_spec = tab.time_range.clone();
+        if !time_spec.trim().is_empty()
+            && !time_spec.contains('·')
+            && !time_spec.contains(" - ")
+            && !time_spec.contains('.')
+        {
+            if let Some(col) = default_col.as_deref() {
+                // Only rewrite when it looks like a preset / range, not a column name alone.
+                let bare = time_spec.trim().to_ascii_lowercase();
+                if matches!(
+                    bare.as_str(),
+                    "today" | "yesterday" | "24h" | "1d" | "7d" | "30d" | "90d"
+                ) || bare.contains("..")
+                {
+                    time_spec = format!("{col} · {}", time_spec.trim());
+                    if let Some(t) = self.tabs.get_mut(self.active_tab) {
+                        t.time_range = time_spec.clone();
+                    }
+                }
+            }
+        }
+        // Inject default column into predicate builder when still bare.
+        let mut where_clause = tab.where_clause.clone();
+        if let Some(pred) =
+            time_range_predicate(driver, &time_spec, default_col.as_deref())
+        {
+            // build_table_data_sql_ex also merges — pass empty time and fold here so
+            // bare presets with default_col work.
+            if where_clause.trim().is_empty() {
+                where_clause = pred;
+            } else {
+                where_clause = format!("({}) AND ({pred})", where_clause.trim());
+            }
+            time_spec.clear(); // already folded into WHERE
+        }
+        let sql = build_table_data_sql_ex(
             driver,
             schema,
             table,
-            &tab.where_clause,
+            &where_clause,
             &tab.order_by,
+            &time_spec,
             lim,
         );
         if let Some(t) = self.tabs.get_mut(self.active_tab) {
@@ -3706,6 +4047,14 @@ impl DbWorkspace {
         if let Some(t) = self.tabs.get_mut(self.active_tab) {
             if t.table_key.is_some() {
                 t.order_by = clause.into();
+            }
+        }
+    }
+
+    pub fn set_active_table_time_range(&mut self, clause: impl Into<String>) {
+        if let Some(t) = self.tabs.get_mut(self.active_tab) {
+            if t.table_key.is_some() {
+                t.time_range = clause.into();
             }
         }
     }
@@ -3966,7 +4315,7 @@ impl DbWorkspace {
             StructureLine::item(format!("role     {}", src.role.label())),
             StructureLine::item(format!(
                 "read-only {}",
-                if src.read_only { "yes ⚠ blocks CREATE" } else { "no" }
+                if src.read_only { "yes" } else { "no" }
             )),
         ];
         if src.driver.uses_file_path() {
@@ -3999,11 +4348,14 @@ impl DbWorkspace {
                 src.ssh_user, src.ssh_host, src.ssh_port
             )));
         }
-        lines.push(StructureLine::section("CREATE"));
-        lines.push(StructureLine::ddl(
-            "n New → DB · Schema · Table · View · Matview · Idx · Seq · Ext · Role",
-        ));
-        lines.push(StructureLine::ddl("p / e  edit connection properties"));
+        let locked = src.read_only || matches!(src.role, SourceRole::Viewer);
+        lines.push(StructureLine::section(if locked { "ACCESS" } else { "CREATE" }));
+        if locked {
+            lines.push(StructureLine::ddl("writes blocked"));
+        } else {
+            lines.push(StructureLine::ddl("n New object"));
+            lines.push(StructureLine::ddl("e edit connection"));
+        }
         self.structure_lines = lines;
     }
 
@@ -4152,11 +4504,9 @@ impl DbWorkspace {
         }
         lines.push(StructureLine::section("HINT"));
         lines.push(StructureLine::item(String::from(
-            "Write FROM schema.table — columns appear here",
+            "FROM schema.table shows columns",
         )));
-        lines.push(StructureLine::item(String::from(
-            "Or Enter a table in Explorer",
-        )));
+        lines.push(StructureLine::item(String::from("or open a table")));
         self.structure_lines = lines;
     }
 
@@ -4180,34 +4530,25 @@ impl DbWorkspace {
                 return Err(e);
             }
         };
-        let indexes = self
-            .introspect_indexes(source_id, database, schema, table)
-            .await
-            .unwrap_or_default();
-        let grants = self
-            .introspect_grants(source_id, database, schema, table)
-            .await
-            .unwrap_or_default();
+        // Parallelize independent introspects — sequential round-trips froze Enter on table.
+        let (indexes, grants, fks, triggers, routines, stats) = tokio::join!(
+            self.introspect_indexes(source_id, database, schema, table),
+            self.introspect_grants(source_id, database, schema, table),
+            self.introspect_foreign_keys(source_id, database, schema, table),
+            self.introspect_triggers(source_id, database, schema, table),
+            self.introspect_routines(source_id, database, schema),
+            self.introspect_table_stats(source_id, database, schema, table),
+        );
+        let indexes = indexes.unwrap_or_default();
+        let grants = grants.unwrap_or_default();
+        let fks = fks.unwrap_or_default();
+        let triggers = triggers.unwrap_or_default();
+        let routines = routines.unwrap_or_default();
+        let stats = stats.unwrap_or_default();
         let ddl = self
             .introspect_ddl(source_id, database, schema, table, &cols, &indexes)
             .await
             .unwrap_or_else(|_| String::from("-- DDL unavailable"));
-        let fks = self
-            .introspect_foreign_keys(source_id, database, schema, table)
-            .await
-            .unwrap_or_default();
-        let triggers = self
-            .introspect_triggers(source_id, database, schema, table)
-            .await
-            .unwrap_or_default();
-        let routines = self
-            .introspect_routines(source_id, database, schema)
-            .await
-            .unwrap_or_default();
-        let stats = self
-            .introspect_table_stats(source_id, database, schema, table)
-            .await
-            .unwrap_or_default();
 
         self.structure = cols.clone();
         self.structure_title = if let Some(db) = database {
@@ -4294,34 +4635,8 @@ impl DbWorkspace {
             lines.push(StructureLine::ddl(line.to_string()));
         }
         self.remember_table(source_id, schema, table);
-        // Wave 4/5: ER sketch + canvas for the active schema (best-effort).
-        if let Ok(sketch) = self.er_sketch_for_schema(source_id, database, schema).await {
-            lines.push(StructureLine::section("ER"));
-            let sketch_n = sketch.lines().count();
-            for line in sketch.lines().take(40) {
-                lines.push(StructureLine::ddl(line.to_string()));
-            }
-            if sketch_n > 40 {
-                lines.push(StructureLine::ddl(format!("… +{} more", sketch_n - 40)));
-            }
-            let edges = parse_er_edges(&sketch);
-            let table_names: Vec<String> = self
-                .introspect_tables(source_id, database, schema)
-                .await
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|n| n.table)
-                .collect();
-            let canvas = render_er_canvas(schema, &table_names, &edges);
-            lines.push(StructureLine::section("ER CANVAS"));
-            let canvas_n = canvas.lines().count();
-            for line in canvas.lines().take(60) {
-                lines.push(StructureLine::ddl(line.to_string()));
-            }
-            if canvas_n > 60 {
-                lines.push(StructureLine::ddl(format!("… +{} more", canvas_n - 60)));
-            }
-        }
+        // ER sketch/canvas is palette-only (`er_sketch`) — embedding it here
+        // listed every schema table on every Enter and froze the UI.
         self.structure_lines = lines;
         self.structure_loading = false;
         Ok(())
@@ -5200,6 +5515,7 @@ impl DbWorkspace {
                     }
                 }
                 self.rebuild_flat();
+                self.sync_connection_banner();
             }
             DbNodeKind::Admin => {
                 toggle_expand(&mut self.tree, &entry.id);
@@ -5447,7 +5763,11 @@ impl DbWorkspace {
                 LivePool::CloudStub(DbDriver::Bigquery)
             }
             DbDriver::Elasticsearch | DbDriver::Trino => {
-                LivePool::Http(http_engines::connect_http(&src, local_port)?)
+                let http = http_engines::connect_http(&src, local_port)?;
+                http_engines::ping_http(&http).await.with_context(|| {
+                    format!("connect {} {}", src.driver.label(), src.name)
+                })?;
+                LivePool::Http(http)
             }
         };
         self.pools.insert(key, pool);
@@ -6704,9 +7024,20 @@ impl DbWorkspace {
             }
         }
         // Never attach table meta to a still-headerless result (#43).
+        // SQLite/DuckDB omit `main.` so the parsed schema is empty; still load the PK.
         if !last.columns.is_empty() {
-            let pks = if let (Some(ref sch), Some(ref tbl)) = (&schema, &table) {
-                self.fetch_primary_keys(&source_id, sch, tbl)
+            let pks = if let Some(ref tbl) = table {
+                let sch = schema.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| {
+                    match driver {
+                        DbDriver::Sqlite | DbDriver::Duckdb => "main".into(),
+                        DbDriver::Mysql | DbDriver::Clickhouse => database
+                            .clone()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or_else(|| "public".into()),
+                        _ => "public".into(),
+                    }
+                });
+                self.fetch_primary_keys(&source_id, &sch, tbl)
                     .await
                     .unwrap_or_default()
             } else {
@@ -7201,6 +7532,39 @@ impl DbWorkspace {
         self.active_database = prev_db;
         match result {
             Ok(()) => {
+                // HTTP drivers "connect" by building a client. Confirm the port answers,
+                // or a closed Elasticsearch/Trino looks healthy.
+                let key = Self::pool_key(source_id, None);
+                let http = if let Some(LivePool::Http(h)) = self.pools.get(&key) {
+                    Some((h.driver, h.base.clone(), h.client.clone()))
+                } else {
+                    None
+                };
+                if let Some((driver, base, client)) = http {
+                    let url = if driver == DbDriver::Trino {
+                        format!("{base}/v1/info")
+                    } else {
+                        format!("{base}/")
+                    };
+                    match client.get(&url).send().await {
+                        Ok(resp)
+                            if resp.status().is_success()
+                                || resp.status().as_u16() == 401
+                                || resp.status().as_u16() == 403 => {}
+                        Ok(resp) => {
+                            let e = format!("http health {}", resp.status());
+                            self.connection_health
+                                .insert(source_id.to_string(), ConnHealth::Dead(e.clone()));
+                            bail!(e);
+                        }
+                        Err(e) => {
+                            let e = format!("http health: {e}");
+                            self.connection_health
+                                .insert(source_id.to_string(), ConnHealth::Dead(e.clone()));
+                            bail!(e);
+                        }
+                    }
+                }
                 self.connection_health
                     .insert(source_id.to_string(), ConnHealth::ok_now());
                 self.status = format!("health ok · {source_id}");
@@ -7240,10 +7604,22 @@ impl DbWorkspace {
                 )
             })
             .map(|s| s.id.clone())
-            .take(3)
             .collect();
         for id in ids {
-            let _ = self.refresh_connection_health(&id).await;
+            match tokio::time::timeout(
+                Duration::from_secs(3),
+                self.refresh_connection_health(&id),
+            )
+            .await
+            {
+                Ok(_) => {}
+                Err(_) => {
+                    self.connection_health.insert(
+                        id,
+                        ConnHealth::Dead("health check timed out".into()),
+                    );
+                }
+            }
         }
     }
 
@@ -7409,20 +7785,9 @@ impl DbWorkspace {
         self.ensure_connected(source_id, None).await?;
         self.connection_health
             .insert(source_id.to_string(), ConnHealth::ok_now());
-        // Select source row and expand (loads catalogs) if collapsed.
-        if let Some(idx) = self
-            .flat
-            .iter()
-            .position(|e| matches!(e.kind, DbNodeKind::Source) && e.source_id == source_id)
-        {
-            self.selected = idx;
-            let expanded = find_node(&self.tree, &self.flat[idx].id)
-                .map(|n| n.expanded)
-                .unwrap_or(false);
-            if !expanded {
-                self.toggle_selected().await?;
-            }
-        }
+        self.active_source = Some(source_id.to_string());
+        self.reveal_active_source().await?;
+        self.sync_connection_banner();
         self.status = format!("connected · {name}");
         Ok(())
     }
@@ -8070,6 +8435,10 @@ impl DbWorkspace {
         let limit = limit.clamp(1, 500);
         let needle = needle.trim();
         let mut out = Vec::new();
+        // ensure_connected() switches the active source. A catalog scan must
+        // not leave the user on whichever connection happened to answer last.
+        let keep_source = self.active_source.clone();
+        let keep_db = self.active_database.clone();
         let sources: Vec<(String, Option<String>)> = {
             let mut seen = std::collections::BTreeSet::new();
             let mut list = Vec::new();
@@ -8094,7 +8463,13 @@ impl DbWorkspace {
             if out.len() >= limit {
                 break;
             }
-            if self.ensure_connected(&source_id, database.as_deref()).await.is_err() {
+            // One unreachable source must not stall the scan of the rest.
+            let connected = tokio::time::timeout(
+                Duration::from_secs(3),
+                self.ensure_connected(&source_id, database.as_deref()),
+            )
+            .await;
+            if !matches!(connected, Ok(Ok(()))) {
                 continue;
             }
             let budget = limit.saturating_sub(out.len());
@@ -8106,6 +8481,8 @@ impl DbWorkspace {
                 Err(_) => continue,
             }
         }
+        self.active_source = keep_source;
+        self.active_database = keep_db;
         Ok(out)
     }
 
@@ -12354,24 +12731,15 @@ fn admin_folder_for(
             ),
         ],
         DbDriver::Mongo => vec![
+            admin_query_node(source_id, "dbs", "List databases", "show dbs"),
             admin_query_node(
                 source_id,
-                "dbs",
-                "List databases",
-                "-- expand source to list databases; then: count <coll> · indexes <coll> · find <coll>",
+                "collections",
+                "Collections",
+                "show collections",
             ),
-            admin_query_node(
-                source_id,
-                "count-hint",
-                "count <collection>",
-                "count my_collection",
-            ),
-            admin_query_node(
-                source_id,
-                "indexes-hint",
-                "indexes <collection>",
-                "indexes my_collection",
-            ),
+            admin_query_node(source_id, "counts", "Document counts", "count"),
+            admin_query_node(source_id, "indexes", "Indexes", "indexes"),
         ],
         DbDriver::Snowflake | DbDriver::Bigquery => Vec::new(),
         DbDriver::Elasticsearch => vec![admin_query_node(
@@ -12540,6 +12908,16 @@ fn git_toplevel_for(path: &Path) -> Result<PathBuf> {
     Ok(PathBuf::from(
         String::from_utf8_lossy(&out.stdout).trim().to_string(),
     ))
+}
+
+fn split_first_line(sql: &str) -> Option<(&str, &str)> {
+    if sql.is_empty() {
+        return None;
+    }
+    match sql.find('\n') {
+        Some(i) => Some((&sql[..i], &sql[i..])),
+        None => Some((sql, "")),
+    }
 }
 
 fn pathdiff_queries(root: &Path, queries: &Path) -> String {
@@ -13606,9 +13984,10 @@ impl DbWorkspace {
         let pool = self.pools.get(&key).context("not connected")?;
         match (driver, pool) {
             (DbDriver::Postgres, LivePool::Pg(p)) => {
-                let pid_i64: i64 = pid.parse().context("pid must be integer")?;
+                // pg_terminate_backend(integer) does not accept bigint.
+                let pid_i32: i32 = pid.parse().context("pid must be integer")?;
                 let ok: bool = sqlx::query_scalar("SELECT pg_terminate_backend($1)")
-                    .bind(pid_i64)
+                    .bind(pid_i32)
                     .fetch_one(p)
                     .await?;
                 if !ok {
@@ -13857,6 +14236,7 @@ impl DbWorkspace {
                 pinned: false,
                 where_clause: String::new(),
                 order_by: String::new(),
+                time_range: String::new(),
                 last_run_sql: None,
                 last_page_sql: None,
                 result_page: 0,
@@ -14005,6 +14385,7 @@ impl DbWorkspace {
                 pinned: false,
                 where_clause: String::new(),
                 order_by: String::new(),
+                time_range: String::new(),
                 last_run_sql: None,
                 last_page_sql: None,
                 result_page: 0,
@@ -14161,6 +14542,7 @@ impl DbWorkspace {
                 pinned: false,
                 where_clause: String::new(),
                 order_by: String::new(),
+                time_range: String::new(),
                 last_run_sql: None,
                 last_page_sql: None,
                 result_page: 0,
@@ -16047,13 +16429,51 @@ mod rbac_admin_op_tests {
 
 #[cfg(test)]
 mod close_tab_dirty_tests {
-    use super::{DbWorkspace, SqlTab};
+    use super::{DataSource, DbDriver, DbWorkspace, SourceRole, SqlTab};
 
     fn two_tabs() -> DbWorkspace {
         let mut ws = DbWorkspace::default();
         ws.tabs = vec![SqlTab::query(1), SqlTab::query(2)];
         ws.active_tab = 0;
         ws
+    }
+
+    #[test]
+    fn driver_alias_banner_and_readonly_message() {
+        let src: DataSource = toml::from_str(
+            r#"
+id = "a"
+name = "STG analytics"
+driver = "Sqlite"
+role = "Viewer"
+"#,
+        )
+        .unwrap();
+        assert_eq!(src.driver, DbDriver::Sqlite);
+        assert_eq!(src.role, SourceRole::Viewer);
+        assert!(toml::from_str::<DataSource>(
+            "id = \"a\"\nname = \"n\"\ndriver = \"not-a-db\"\n"
+        )
+        .is_err());
+
+        let mut ws = DbWorkspace::default();
+        ws.sources.push(src);
+        let mut other = ws.sources[0].clone();
+        other.id = "b".into();
+        other.name = "DEV tickets-ro".into();
+        other.read_only = true;
+        ws.sources.push(other);
+        ws.active_source = Some("b".into());
+        ws.sql = "-- STG analytics\nSELECT 1 AS ok;\n".into();
+        ws.sync_connection_banner();
+        assert!(ws.sql.starts_with("-- DEV tickets-ro\n"));
+        ws.sql = "-- my note\nSELECT 1;\n".into();
+        ws.sync_connection_banner();
+        assert!(ws.sql.starts_with("-- my note\n"));
+        let err = ws.guard_writable("b", "UPDATE t SET a = 1").unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("read-only"));
+        assert!(!msg.contains("set Read-only"));
     }
 
     #[test]

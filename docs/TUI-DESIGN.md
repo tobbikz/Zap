@@ -11,9 +11,11 @@ Synthesizes the same four references Hop uses (`product-hop` → uses in Brain),
 
 **Unlike Hop:** Zap does **not** lock to a single AMOLED mono palette. Built-in themes (dark, nord, mocha, …) and custom TOML stay first-class. Roles map onto the *active* palette.
 
-**DataRig dark (default):** palette values follow [DokaDev/datarig](https://github.com/DokaDev/datarig) `DARK` — teal accent `#4FB3A9`, quiet borders `#2E3440`, selection `#2A3B4D`. Results cursor: whole row on `surface_3`, focused cell accent-filled. Column rule under the header uses border ink with an accent segment on the active column. Console Run chip is accent-filled when Console is focused, accent-ink on `surface_2` when idle; tabs use a tinted active fill.
+**AMOLED mono (`black`, default):** same ink as btop `amoled-mono`. Canvas `#000000`, body `#e6e6e6`, box borders `#404040`, titles `#ffffff`, footer keys `#c0c0c0`. Selection is a white bar with black ink (`selected_bg` / `selected_fg`). Square corners. SQL stays in those grays. Query ok/err keep green and red so status stays readable. `bg` = `surface` = wash — no grey panel hierarchy.
 
-**AMOLED mono (`black` / `white`):** pure canvas (`bg` = `surface` = wash), invert selection (body ink on canvas), no grey panel hierarchy. DataRig L1/L2 surfaces apply only to chromatic themes.
+**DataRig dark (`dark`):** palette values follow [DokaDev/datarig](https://github.com/DokaDev/datarig) `DARK` — teal accent `#4FB3A9`, quiet borders `#2E3440`, selection `#2A3B4D`. Results cursor: whole row on `surface_3`, focused cell accent-filled. Column rule under the header uses border ink with an accent segment on the active column. Console Run chip is accent-filled when Console is focused, accent-ink on `surface_2` when idle; tabs use a tinted active fill.
+
+**AMOLED light (`white`):** pure white canvas, invert selection, same mono rules as `black`.
 
 ## Surfaces
 

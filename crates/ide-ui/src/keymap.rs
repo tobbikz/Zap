@@ -221,6 +221,8 @@ pub enum Action {
     EditTableWhere,
     /// Edit ORDER BY bar on table data Results.
     EditTableOrderBy,
+    /// Edit time-range bar on table data Results (`created_at · 7d`).
+    EditTableTimeRange,
     /// Results: open DataGrip-like actions palette (export / copy / page / …).
     OpenResultsActions,
     /// Space discoverability overlay (contextual next keys).
@@ -666,12 +668,13 @@ impl Keymap {
                 (false, false, KeyCode::Char('u')) => Some(Action::Undo),
                 (false, false, KeyCode::Char('w')) => Some(Action::EditTableWhere),
                 (false, false, KeyCode::Char('o')) => Some(Action::EditTableOrderBy),
+                // `t` = time range (begin txn → palette / `txn_begin`; keeps refresh on `r`).
+                (false, false, KeyCode::Char('t')) => Some(Action::EditTableTimeRange),
                 (false, false, KeyCode::Char('d')) => Some(Action::GoToDdl),
                 (false, false, KeyCode::Char('n')) => Some(Action::OpenCreateMenu),
                 (false, false, KeyCode::Char('b')) => Some(Action::OpenConsoleDatabase),
                 (false, false, KeyCode::Char('s')) => Some(Action::OpenConsoleSchema),
-                // Transaction chords: Results shortcuts so they're not palette-only (#28).
-                (false, false, KeyCode::Char('t')) => Some(Action::BeginTransaction),
+                // Rollback / commit stay on Results; begin is palette `txn_begin` (#28).
                 (false, false, KeyCode::Char('x')) => Some(Action::RollbackTransaction),
                 (false, false, KeyCode::Char('X')) | (false, true, KeyCode::Char('X')) => {
                     Some(Action::CommitTransaction)

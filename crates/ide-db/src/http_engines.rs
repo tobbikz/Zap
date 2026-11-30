@@ -17,6 +17,27 @@ pub struct HttpSqlConn {
     pub client: reqwest::Client,
 }
 
+/// The client builds without touching the network. A closed port must fail here,
+/// or Home paints the source as healthy.
+pub async fn ping_http(conn: &HttpSqlConn) -> Result<()> {
+    let url = if conn.driver == DbDriver::Trino {
+        format!("{}/v1/info", conn.base)
+    } else {
+        format!("{}/", conn.base)
+    };
+    match conn.client.get(&url).send().await {
+        Ok(resp)
+            if resp.status().is_success()
+                || resp.status().as_u16() == 401
+                || resp.status().as_u16() == 403 =>
+        {
+            Ok(())
+        }
+        Ok(resp) => bail!("http {}: {}", conn.driver.label(), resp.status()),
+        Err(e) => bail!("http {}: {e}", conn.driver.label()),
+    }
+}
+
 pub fn connect_http(src: &DataSource, local_port: Option<u16>) -> Result<HttpSqlConn> {
     let scheme = if src.tls_required() { "https" } else { "http" };
     let (host, port) = match local_port {
