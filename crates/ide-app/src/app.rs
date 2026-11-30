@@ -2841,6 +2841,10 @@ impl App {
                     Some("schema-diff") => self.start_schema_diff(),
                     Some("schema-diff-ddl") => self.generate_schema_diff_ddl().await?,
                     Some("data-compare") => self.start_data_compare(),
+                    Some("create-extension") => self.open_create_object_modal("create_extension"),
+                    Some("drop-extension") => self.start_drop_extension(),
+                    Some("reset-pg-stat-statements") => self.start_reset_pg_stat_statements(),
+                    Some("grant-revoke") => self.start_grant_revoke_prompt(None),
                     Some("txn-begin") => {
                         let _ = self.db.begin_transaction().await.map(|()| {
                             self.set_status(self.db.status.clone(), false);
@@ -3839,6 +3843,30 @@ impl App {
             }
             return Ok(());
         }
+        if sql == "__reset_pg_stat_statements__" {
+            match self
+                .db
+                .execute_sql_text("SELECT pg_stat_statements_reset();")
+                .await
+            {
+                Ok(()) => self.set_status("pg_stat_statements reset", false),
+                Err(e) => self.set_status(format!("reset: {e:#}"), true),
+            }
+            return Ok(());
+        }
+        if let Some(ext) = sql.strip_prefix("__drop_extension__") {
+            let name = ext.trim();
+            if name.is_empty() {
+                self.set_status("drop extension cancelled", false);
+                return Ok(());
+            }
+            let q = format!("DROP EXTENSION IF EXISTS \"{}\";", name.replace('"', "\"\""));
+            match self.db.execute_sql_text(&q).await {
+                Ok(()) => self.set_status(format!("dropped extension {name}"), false),
+                Err(e) => self.set_status(format!("drop extension: {e:#}"), true),
+            }
+            return Ok(());
+        }
         if let Some(path_s) = sql.strip_prefix("__restore_dump__") {
             let path = PathBuf::from(path_s);
             match self.db.restore_database(&path).await {
@@ -4344,7 +4372,7 @@ impl App {
         self.ui.admin_modal_page = 0;
         self.ui.admin_modal_filter.clear();
         self.set_status(
-            format!("privileges for {principal} · Esc back · r refresh"),
+            format!("privileges for {principal} · g grant · x revoke · Esc · r"),
             false,
         );
         self.run_query().await?;
@@ -4431,6 +4459,102 @@ impl App {
         self.set_status("privilege audit · role · Enter", false);
     }
 
+    fn start_reset_pg_stat_statements(&mut self) {
+        self.ui.confirm_apply_pending = false;
+        self.ui.confirm_delete_source_id = None;
+        self.ui.confirm_run_sql = Some("__reset_pg_stat_statements__".into());
+        self.ui.confirm_run_source_id = None;
+        self.ui.confirm_run_database = None;
+        self.ui.confirm_delete_label = "SELECT pg_stat_statements_reset()".into();
+        self.ui.confirm_dialog_title = " reset statements ".into();
+        self.ui.confirm_action_verb = "run".into();
+        self.ui.mode = Mode::ConfirmDeleteSource;
+        self.set_status("confirm reset pg_stat_statements — Enter run · Esc cancel", true);
+    }
+
+    fn start_drop_extension(&mut self) {
+        self.ui.oauth_paste_pending = false;
+        self.ui.rename_tab_pending = false;
+        self.ui.confirm_run_sql = Some("__drop_extension_prompt__".into());
+        self.ui.prompt_modal_title = " DROP EXTENSION ".into();
+        self.ui.prompt_modal_hint =
+            "  extension name · Enter confirms drop · Esc cancel".into();
+        self.ui.import_csv_input.clear();
+        self.ui.mode = Mode::BrainAsk;
+        self.set_status("drop extension · name · Enter", false);
+    }
+
+    /// Seed a GRANT/REVOKE statement. `seed` overrides the draft when set (from grid).
+    fn start_grant_revoke_prompt(&mut self, seed: Option<String>) {
+        let draft = seed.unwrap_or_else(|| {
+            "GRANT SELECT ON TABLE public.customers TO app_readonly;".into()
+        });
+        self.ui.oauth_paste_pending = false;
+        self.ui.rename_tab_pending = false;
+        self.ui.confirm_run_sql = Some("__grant_revoke__".into());
+        self.ui.prompt_modal_title = " GRANT / REVOKE ".into();
+        self.ui.prompt_modal_hint =
+            "  edit SQL · Enter confirms · Esc cancel · only GRANT/REVOKE allowed".into();
+        self.ui.import_csv_input = draft;
+        self.ui.mode = Mode::BrainAsk;
+        self.set_status("grant/revoke · edit SQL · Enter", false);
+    }
+
+    /// Build GRANT/REVOKE from the privileges grid row under the cursor.
+    fn grant_revoke_seed_from_privileges_row(&self, revoke: bool) -> Option<String> {
+        let result = self.db.last_result.as_ref()?;
+        let row = result.rows.get(result.cursor_row)?;
+        let col = |name: &str| {
+            result
+                .columns
+                .iter()
+                .position(|c| c.eq_ignore_ascii_case(name))
+                .and_then(|i| row.get(i).map(|s| s.trim().to_string()))
+                .filter(|s| !s.is_empty() && s != "—" && !s.eq_ignore_ascii_case("null"))
+        };
+        let principal = self
+            .ui
+            .admin_modal_title
+            .strip_prefix("Privileges · ")
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if principal.is_empty() {
+            return None;
+        }
+        let privs = col("privilege_type").or_else(|| col("privs"))?;
+        if privs.eq_ignore_ascii_case("member") || privs.eq_ignore_ascii_case("inherits") {
+            return None;
+        }
+        let scope = col("scope").unwrap_or_else(|| "table".into());
+        let object = col("object")
+            .or_else(|| col("table_schema"))
+            .unwrap_or_default();
+        let name = col("name")
+            .or_else(|| col("table_name"))
+            .unwrap_or_default();
+        let verb = if revoke { "REVOKE" } else { "GRANT" };
+        let prep = if revoke { "FROM" } else { "TO" };
+        let ident = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
+        let sql = if scope.eq_ignore_ascii_case("schema") {
+            format!(
+                "{verb} {privs} ON SCHEMA {} {prep} {};",
+                ident(&object),
+                ident(&principal)
+            )
+        } else if !object.is_empty() && !name.is_empty() {
+            format!(
+                "{verb} {privs} ON TABLE {}.{} {prep} {};",
+                ident(&object),
+                ident(&name),
+                ident(&principal)
+            )
+        } else {
+            format!("{verb} {privs} ON TABLE public.table {prep} {};", ident(&principal))
+        };
+        Some(sql)
+    }
+
     fn start_brain_ask(&mut self) {
         self.ui.oauth_paste_pending = false;
         self.ui.rename_tab_pending = false;
@@ -4485,6 +4609,61 @@ impl App {
                 }
                 Err(e) => self.set_status(format!("audit: {e:#}"), true),
             }
+            return Ok(());
+        }
+        if self.ui.confirm_run_sql.as_deref() == Some("__drop_extension_prompt__") {
+            self.ui.confirm_run_sql = None;
+            if q.is_empty() {
+                self.set_status("drop extension cancelled", false);
+                return Ok(());
+            }
+            let name = q.split_whitespace().next().unwrap_or("").trim_matches('"');
+            if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                self.set_status("drop extension: invalid name", true);
+                return Ok(());
+            }
+            self.ui.confirm_apply_pending = false;
+            self.ui.confirm_delete_source_id = None;
+            self.ui.confirm_run_sql = Some(format!("__drop_extension__{name}"));
+            self.ui.confirm_run_source_id = None;
+            self.ui.confirm_run_database = None;
+            self.ui.confirm_delete_label = format!("DROP EXTENSION IF EXISTS \"{name}\"");
+            self.ui.confirm_dialog_title = " drop extension ".into();
+            self.ui.confirm_action_verb = "run".into();
+            self.ui.mode = Mode::ConfirmDeleteSource;
+            self.set_status(
+                format!("confirm drop extension {name} — Enter run · Esc cancel"),
+                true,
+            );
+            return Ok(());
+        }
+        if self.ui.confirm_run_sql.as_deref() == Some("__grant_revoke__") {
+            self.ui.confirm_run_sql = None;
+            if q.is_empty() {
+                self.set_status("grant/revoke cancelled", false);
+                return Ok(());
+            }
+            let trimmed = q.trim().trim_end_matches(';').trim();
+            let lower = trimmed.to_ascii_lowercase();
+            if !(lower.starts_with("grant ") || lower.starts_with("revoke ")) {
+                self.set_status("only GRANT or REVOKE statements are allowed", true);
+                return Ok(());
+            }
+            if lower.contains(';') {
+                self.set_status("grant/revoke: one statement only", true);
+                return Ok(());
+            }
+            let sql = format!("{trimmed};");
+            self.ui.confirm_apply_pending = false;
+            self.ui.confirm_delete_source_id = None;
+            self.ui.confirm_run_sql = Some(sql.clone());
+            self.ui.confirm_run_source_id = self.db.active_source.clone();
+            self.ui.confirm_run_database = self.db.active_database.clone();
+            self.ui.confirm_delete_label = sql;
+            self.ui.confirm_dialog_title = " grant / revoke ".into();
+            self.ui.confirm_action_verb = "run".into();
+            self.ui.mode = Mode::ConfirmDeleteSource;
+            self.set_status("confirm GRANT/REVOKE — Enter run · Esc cancel", true);
             return Ok(());
         }
         // OAuth before rename so a leaked rename_tab_pending cannot title a tab with a token (#185).
@@ -11062,6 +11241,22 @@ async fn event_loop(
                                 {
                                     app.sync_admin_modal_result_cursor();
                                     app.kill_session().await?;
+                                    continue;
+                                }
+                                KeyCode::Char('g') | KeyCode::Char('G')
+                                    if app.ui.admin_modal_view.contains("privileges") =>
+                                {
+                                    app.sync_admin_modal_result_cursor();
+                                    let seed = app.grant_revoke_seed_from_privileges_row(false);
+                                    app.start_grant_revoke_prompt(seed);
+                                    continue;
+                                }
+                                KeyCode::Char('x') | KeyCode::Char('X')
+                                    if app.ui.admin_modal_view.contains("privileges") =>
+                                {
+                                    app.sync_admin_modal_result_cursor();
+                                    let seed = app.grant_revoke_seed_from_privileges_row(true);
+                                    app.start_grant_revoke_prompt(seed);
                                     continue;
                                 }
                                 KeyCode::Enter
