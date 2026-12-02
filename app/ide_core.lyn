@@ -1,0 +1,10 @@
+m ide_core
+.f product_name()>S{"Zap"}
+.f product_bin()>S{"zap"}
+.f version()>S{"1.0.0-lyn"}
+.f pane_explorer()>I{0}
+.f pane_structure()>I{1}
+.f pane_console()>I{2}
+.f pane_results()>I{3}
+.f pane_label(p:I)>S{#p{0>"Explorer" 1>"Structure" 2>"Console" 3>"Results" _>"Pane"}}
+.f pane_next(p:I)>I{#p{0>1 1>2 2>3 _>0}}

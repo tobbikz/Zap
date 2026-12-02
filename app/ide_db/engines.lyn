@@ -1,0 +1,246 @@
+m ide_db_engines
+/// Pure Lyn port of archive ide-db/engines helpers (catalog + MSSQL/CH SQL shaping).
+/// Live connect/exec remains zap-host (`db_*`).
+i strutil
+
+.f driver_count()>I{12}
+
+.f driver_name(i:I)>S{
+  #i{
+    0>"postgres"
+    1>"mysql"
+    2>"mssql"
+    3>"sqlite"
+    4>"duckdb"
+    5>"clickhouse"
+    6>"redis"
+    7>"mongo"
+    8>"snowflake"
+    9>"bigquery"
+    10>"elasticsearch"
+    11>"trino"
+    _>"postgres"
+  }
+}
+
+.f driver_label(name:S)>S{
+  d:=strutil.ascii_lower(name)
+  ?(d=="postgres"){^"PostgreSQL"}
+  ?(d=="postgresql"){^"PostgreSQL"}
+  ?(d=="pg"){^"PostgreSQL"}
+  ?(d=="mysql"){^"MySQL"}
+  ?(d=="mariadb"){^"MySQL"}
+  ?(d=="sqlite"){^"SQLite"}
+  ?(d=="sqlite3"){^"SQLite"}
+  ?(d=="mssql"){^"MSSQL"}
+  ?(d=="sqlserver"){^"MSSQL"}
+  ?(d=="clickhouse"){^"ClickHouse"}
+  ?(d=="ch"){^"ClickHouse"}
+  ?(d=="duckdb"){^"DuckDB"}
+  ?(d=="redis"){^"Redis"}
+  ?(d=="mongo"){^"MongoDB"}
+  ?(d=="mongodb"){^"MongoDB"}
+  ?(d=="snowflake"){^"Snowflake"}
+  ?(d=="bigquery"){^"BigQuery"}
+  ?(d=="bq"){^"BigQuery"}
+  ?(d=="elasticsearch"){^"Elasticsearch"}
+  ?(d=="elastic"){^"Elasticsearch"}
+  ?(d=="es"){^"Elasticsearch"}
+  ?(d=="trino"){^"Trino"}
+  ?(d=="presto"){^"Trino"}
+  name
+}
+
+/// Canonical id or "" if unknown.
+.f parse_driver_name(raw:S)>S{
+  d:=strutil.ascii_lower(raw)
+  ?(d=="postgres"){^"postgres"}
+  ?(d=="postgresql"){^"postgres"}
+  ?(d=="pg"){^"postgres"}
+  ?(d=="mysql"){^"mysql"}
+  ?(d=="mariadb"){^"mysql"}
+  ?(d=="sqlite"){^"sqlite"}
+  ?(d=="sqlite3"){^"sqlite"}
+  ?(d=="mssql"){^"mssql"}
+  ?(d=="sqlserver"){^"mssql"}
+  ?(d=="sql-server"){^"mssql"}
+  ?(d=="clickhouse"){^"clickhouse"}
+  ?(d=="ch"){^"clickhouse"}
+  ?(d=="duckdb"){^"duckdb"}
+  ?(d=="redis"){^"redis"}
+  ?(d=="mongo"){^"mongo"}
+  ?(d=="mongodb"){^"mongo"}
+  ?(d=="snowflake"){^"snowflake"}
+  ?(d=="bigquery"){^"bigquery"}
+  ?(d=="bq"){^"bigquery"}
+  ?(d=="elasticsearch"){^"elasticsearch"}
+  ?(d=="elastic"){^"elasticsearch"}
+  ?(d=="es"){^"elasticsearch"}
+  ?(d=="trino"){^"trino"}
+  ?(d=="presto"){^"trino"}
+  ""
+}
+
+.f uses_file_path(driver:S)>B{
+  d:=strutil.ascii_lower(driver)
+  ?(d=="sqlite"){^true}
+  ?(d=="duckdb"){^true}
+  false
+}
+
+.f default_port(driver:S)>I{
+  d:=strutil.ascii_lower(driver)
+  ?(d=="postgres"){^5432}
+  ?(d=="mysql"){^3306}
+  ?(d=="mssql"){^1433}
+  ?(d=="clickhouse"){^8123}
+  ?(d=="redis"){^6379}
+  ?(d=="mongo"){^27017}
+  ?(d=="elasticsearch"){^9200}
+  ?(d=="trino"){^8080}
+  ?(d=="snowflake"){^443}
+  ?(d=="bigquery"){^443}
+  0
+}
+
+.f mssql_qual(schema:S,table:S)>S{
+  // ]] escape for ]
+  s:=strutil.replace_first(schema,"]","]]")
+  // only first — loop light for smoke
+  t:=strutil.replace_first(table,"]","]]")
+  str_concat("[",str_concat(s,str_concat("].[",str_concat(t,"]"))))
+}
+
+.f sql_has_explicit_format(sql:S)>B{
+  // simplified: FORMAT token outside single quotes
+  i:=0
+  n:=str_len(sql)
+  in_s:=0
+  ch:=""
+  @(i<n){
+    ch=strutil.char_at(sql,i)
+    ?(ch=="'"){?(in_s==1){in_s=0}:{in_s=1} i=(i+1)}:{
+      ?(in_s==1){i=(i+1)}:{
+        ?(i+6<=n){
+          word:=str_slice(sql,i,(i+6))
+          ?(strutil.ascii_lower(word)=="format"){
+            before_ok:=0
+            ?(i==0){before_ok=1}:{
+              b:=strutil.char_at(sql,(i-1))
+              ?(strutil.is_ident_char(b)){before_ok=0}:{before_ok=1}
+            }
+            after_ok:=0
+            ?(i+6>=n){after_ok=1}:{
+              a:=strutil.char_at(sql,(i+6))
+              ?(strutil.is_ident_char(a)){after_ok=0}:{after_ok=1}
+            }
+            ?(before_ok==1){?(after_ok==1){^true}}
+          }
+        }
+        i=(i+1)
+      }
+    }
+  }
+  false
+}
+
+.f clickhouse_query_body(sql:S)>S{
+  trimmed:=strutil.trim_end_spaces(strutil.trim_semi(sql))
+  i:=0
+  n:=str_len(trimmed)
+  done:=0
+  @(done==0){
+    ?(i>=n){done=1}:{
+      ?(strutil.char_at(trimmed,i)==" "){i=(i+1)}:{done=1}
+    }
+  }
+  trimmed=str_slice(trimmed,i,n)
+  ?(sql_has_explicit_format(trimmed)){^trimmed}
+  str_concat(trimmed,"\nFORMAT JSONCompact")
+}
+
+.f first_sql_word(sql:S)>S{
+  // skip leading spaces
+  i:=0
+  n:=str_len(sql)
+  done:=0
+  @(done==0){
+    ?(i>=n){done=1}:{
+      ?(strutil.char_at(sql,i)==" "){i=(i+1)}:{done=1}
+    }
+  }
+  j:=i
+  done=0
+  @(done==0){
+    ?(j>=n){done=1}:{
+      ch:=strutil.char_at(sql,j)
+      ?(strutil.is_ident_char(ch)){j=(j+1)}:{done=1}
+    }
+  }
+  strutil.ascii_lower(str_slice(sql,i,j))
+}
+
+.f is_query_like(sql:S)>B{
+  head:=first_sql_word(sql)
+  ?(head=="select"){^true}
+  ?(head=="with"){^true}
+  ?(head=="show"){^true}
+  ?(head=="describe"){^true}
+  ?(head=="desc"){^true}
+  ?(head=="explain"){^true}
+  ?(head=="pragma"){^true}
+  ?(head=="values"){^true}
+  ?(head=="table"){^true}
+  ?(head=="exec"){^true}
+  ?(head=="execute"){^true}
+  low:=strutil.ascii_lower(sql)
+  ?(head=="insert"){?(strutil.contains(low," returning ")){^true} ?(strutil.contains(low," output ")){^true}}
+  ?(head=="update"){?(strutil.contains(low," returning ")){^true} ?(strutil.contains(low," output ")){^true}}
+  ?(head=="delete"){?(strutil.contains(low," returning ")){^true} ?(strutil.contains(low," output ")){^true}}
+  false
+}
+
+.f build_mssql_create_table(schema:S,table:S,cols_csv:S)>S{
+  // cols_csv: name:type:null|…  null=1/0
+  qual:=mssql_qual(schema,table)
+  body:=""
+  i:=0
+  n:=str_len(cols_csv)
+  start:=0
+  line:=""
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(cols_csv,start,n)
+      ?(str_len(line)>0){body=str_concat(body,mssql_col_line(line))}
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(cols_csv,i)=="|"){
+        line=str_slice(cols_csv,start,i)
+        ?(str_len(line)>0){body=str_concat(body,mssql_col_line(line))}
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  // trim trailing comma/newline
+  ?(strutil.ends_with(body,",\n")){body=str_slice(body,0,(str_len(body)-2))}
+  str_concat("CREATE TABLE ",str_concat(qual,str_concat(" (\n",str_concat(body,"\n);"))))
+}
+
+.f mssql_col_line(spec:S)>S{
+  // name:type:null
+  p1:=strutil.index_of(spec,":")
+  ?(p1<=0){^""}
+  name:=str_slice(spec,0,p1)
+  rest:=str_slice(spec,(p1+1),str_len(spec))
+  p2:=strutil.index_of(rest,":")
+  ty:=""
+  nullb:=0
+  ?(p2<0){ty=rest}:{
+    ty=str_slice(rest,0,p2)
+    ?(str_slice(rest,(p2+1),str_len(rest))=="1"){nullb=1}
+  }
+  nn:=" NOT NULL"
+  ?(nullb==1){nn=" NULL"}
+  str_concat("  [",str_concat(name,str_concat("] ",str_concat(ty,str_concat(nn,",\n")))))
+}

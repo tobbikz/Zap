@@ -1,0 +1,13 @@
+m ide_lsp_client
+.f client_name()>S{"rust-analyzer"}
+.f client_root()>S{"/demo/project"}
+.f initialized()>B{false}
+.f start(command:S,root:S)>S{str_concat(str_concat("lsp-client:start ",command),str_concat(" @ ",root))}
+.f hover(path:S,line:I,character:I)>S{str_concat("hover ",str_concat(path,str_concat(":",str_concat(str_int(line),str_concat(":",str_int(character))))))}
+.f goto_definition(path:S,line:I,character:I)>S{str_concat(path,str_concat(":",str_concat(str_int(line),":0")))}
+.f completion_labels()>L[S]{["fn","let","match","pub","struct"]}
+.f inlay_hints_demo()>L[S]{["10:5 -> i32","12:8 -> &str"]}
+.f document_symbols()>L[S]{["main Function 1:0","App Struct 5:0"]}
+.f workspace_symbols(query:S)>L[S]{?(str_len(query)==0){["(no query)"]}:{[str_concat("Symbol:",query)]}}
+.f diagnostic_count()>I{2}
+.f shutdown()>S{"lsp-client:shutdown"}

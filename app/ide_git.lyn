@@ -1,0 +1,139 @@
+m ide_git
+/// Lyn port of archive ide-git — git CLI via zap-host `cli_run_in`.
+
+.f contains(hay:S,needle:S)>B{
+  ?(str_len(needle)==0){^true}
+  n:=str_len(hay)
+  m:=str_len(needle)
+  ?(m>n){^false}
+  i:=0
+  @(i<=(n-m)){
+    ?(str_slice(hay,i,(i+m))==needle){^true}
+    i=(i+1)
+  }
+  false
+}
+
+.f status_modified()>I{0}
+.f status_added()>I{1}
+.f status_deleted()>I{2}
+.f status_renamed()>I{3}
+.f status_untracked()>I{4}
+.f status_conflict()>I{5}
+.f status_staged()>I{6}
+
+.f status_label(s:I)>S{
+  ?(s==0){"M"}
+  ?(s==1){"A"}
+  ?(s==2){"D"}
+  ?(s==3){"R"}
+  ?(s==4){"?"}
+  ?(s==5){"U"}
+  ?(s==6){"S"}
+  "?"
+}
+
+.f classify_remote(url:S)>S{
+  ?(str_len(url)==0){^""}
+  ?(contains(url,"gitlab")){^"gitlab"}
+  ?(contains(url,"github")){^"github"}
+  "origin"
+}
+
+.f discover(cwd:S)>S/io{
+  root:=cli_run_in(cwd,"git","rev-parse\n--show-toplevel")
+  ?(str_len(root)==0){^""}
+  ?(contains(root,"not found")){^""}
+  ?(contains(root,"fatal")){^""}
+  root
+}
+
+.f branch(root:S)>S/io{
+  b:=cli_run_in(root,"git","branch\n--show-current")
+  ?(str_len(b)==0){^"DETACHED"}
+  b
+}
+
+.f remote_url(root:S)>S/io{
+  u:=cli_run_in(root,"git","remote\nget-url\norigin")
+  ?(contains(u,"fatal")){^""}
+  ?(contains(u,"error")){^""}
+  u
+}
+
+.f remote_kind(root:S)>S/io{classify_remote(remote_url(root))}
+
+.f status_porcelain(root:S)>S/io{cli_run_in(root,"git","status\n--porcelain\n-u")}
+
+.f parse_status_line(line:S)>S{
+  ?(str_len(line)<2){^""}
+  xy:=str_slice(line,0,2)
+  path:=str_slice(line,3,str_len(line))
+  lab:="?"
+  ?(str_slice(xy,0,1)=="M"){lab="M"}
+  ?(str_slice(xy,1,2)=="M"){lab="M"}
+  ?(str_slice(xy,0,1)=="A"){lab="A"}
+  ?(str_slice(xy,0,1)=="D"){lab="D"}
+  ?(str_slice(xy,0,1)=="R"){lab="R"}
+  ?(str_slice(xy,0,1)=="?"){lab="?"}
+  ?(str_slice(xy,0,1)=="U"){lab="U"}
+  str_concat(lab,str_concat("  ",path))
+}
+
+.f files_blob(root:S)>S/io{
+  raw:=status_porcelain(root)
+  ?(str_len(raw)==0){^""}
+  out:=""
+  i:=0
+  n:=str_len(raw)
+  start:=0
+  @(i<=n){
+    ?(i==n){
+      ?(start<n){
+        line:=str_slice(raw,start,n)
+        row:=parse_status_line(line)
+        ?(str_len(row)>0){?(str_len(out)>0){out=str_concat(out,"\n")} out=str_concat(out,row)}
+      }
+      i=(n+1)
+    }:{
+      ?(str_slice(raw,i,(i+1))=="\n"){
+        line2:=str_slice(raw,start,i)
+        row2:=parse_status_line(line2)
+        ?(str_len(row2)>0){?(str_len(out)>0){out=str_concat(out,"\n")} out=str_concat(out,row2)}
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f branches_blob(root:S)>S/io{cli_run_in(root,"git","branch\n--format=%(refname:short)")}
+.f log_oneline(root:S)>S/io{cli_run_in(root,"git","log\n-5\n--oneline")}
+.f diff_path(root:S,rel:S,staged:I)>S/io{
+  ?(staged==1){^cli_run_in(root,"git",str_concat("diff\n--cached\n--\n",rel))}
+  cli_run_in(root,"git",str_concat("diff\n--\n",rel))
+}
+.f stage_path(root:S,rel:S)>S/io{cli_run_in(root,"git",str_concat("add\n--\n",rel))}
+.f unstage_path(root:S,rel:S)>S/io{cli_run_in(root,"git",str_concat("restore\n--staged\n--\n",rel))}
+.f commit(root:S,message:S)>S/io{
+  ?(str_len(message)==0){^"git: empty commit message"}
+  cli_run_in(root,"git",str_concat("commit\n-m\n",message))
+}
+.f push(root:S)>S/io{cli_run_in(root,"git","push\n-u\norigin\nHEAD")}
+.f pull(root:S)>S/io{cli_run_in(root,"git","pull")}
+.f checkout(root:S,branch_name:S)>S/io{cli_run_in(root,"git",str_concat("checkout\n",branch_name))}
+.f blame(root:S,path:S)>S/io{cli_run_in(root,"git",str_concat("blame\n--\n",path))}
+
+.f refresh_summary(root:S)>S/io{
+  b:=branch(root)
+  u:=remote_url(root)
+  k:=classify_remote(u)
+  files:=files_blob(root)
+  str_concat(str_concat(str_concat(str_concat("branch=",b),str_concat(" kind=",k)),str_concat("\n",files)),str_concat("\nremote=",u))
+}
+
+.f selected()>I{0}
+.f refresh()>S{"git: use refresh_summary(root)"}
+.f stage_selected()>S{"git: use stage_path"}
+.f unstage_selected()>S{"git: use unstage_path"}

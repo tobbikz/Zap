@@ -1,0 +1,31 @@
+m ide_db_admin_sql
+/// Product Admin SQL catalog — files under `ide_db/admin_sql/*.sql`.
+/// SSOT for Zap Admin queries (not zap-host Rust consts).
+/// Temporary: host still *reads* these files until Explorer Admin is pure Lyn.
+
+i strutil
+
+.f packs_dir()>S{"app/ide_db/admin_sql"}
+
+.f pack_path(name:S)>S{
+  str_concat(packs_dir(),str_concat("/",str_concat(strutil.ascii_lower(name),".sql")))
+}
+
+.f load(name:S)>S/fs{
+  p:=pack_path(name)
+  raw:=read_file(p)
+  ?(str_len(raw)==0){^str_concat("-- missing admin pack ",name)}
+  raw
+}
+
+.f pg_health_overview()>S/fs{load("pg_health_overview")}
+.f mysql_health_overview()>S/fs{load("mysql_health_overview")}
+.f sqlite_health_overview()>S/fs{load("sqlite_health_overview")}
+
+/// Slug dispatcher for palette / future Lyn Admin tree.
+.f by_slug(slug:S)>S/fs{
+  s:=strutil.ascii_lower(slug)
+  ?(s=="health-overview"){^load("pg_health_overview")}
+  ?(s=="mysql-overview"){^load("mysql_health_overview")}
+  load(s)
+}

@@ -1,0 +1,170 @@
+m ide_db_strutil
+/// String helpers in Lyn (no host).
+
+.f contains(hay:S,needle:S)>B{
+  ?(str_len(needle)==0){^true}
+  n:=str_len(hay)
+  m:=str_len(needle)
+  ?(m>n){^false}
+  i:=0
+  @(i<=(n-m)){
+    ?(str_slice(hay,i,(i+m))==needle){^true}
+    i=(i+1)
+  }
+  false
+}
+
+.f starts_with(hay:S,prefix:S)>B{
+  p:=str_len(prefix)
+  ?(p>str_len(hay)){^false}
+  ^(str_slice(hay,0,p)==prefix)
+}
+
+.f ends_with(hay:S,suffix:S)>B{
+  su:=str_len(suffix)
+  n:=str_len(hay)
+  ?(su>n){^false}
+  ^(str_slice(hay,(n-su),n)==suffix)
+}
+
+.f ascii_lower(s:S)>S{
+  up:="ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+  lo:="abcdefghijklmnopqrstuvwxyz"
+  out:=""
+  i:=0
+  n:=str_len(s)
+  c:=""
+  ix:=0
+  @(i<n){
+    c=char_at(s,i)
+    ix=index_of(up,c)
+    ?(ix>=0){out=str_concat(out,char_at(lo,ix))}:{out=str_concat(out,c)}
+    i=(i+1)
+  }
+  out
+}
+
+.f starts_with_ci(hay:S,prefix:S)>B{starts_with(ascii_lower(hay),ascii_lower(prefix))}
+
+.f trim_end_spaces(s:S)>S{
+  n:=str_len(s)
+  @(n>0){
+    ?(char_at(s,(n-1))==" "){n=(n-1)}:{^str_slice(s,0,n)}
+  }
+  str_slice(s,0,n)
+}
+
+.f is_ident_char(c:S)>B{
+  ?(is_alpha(c)){^true}
+  ?(is_digit(c)){^true}
+  false
+}
+
+.f trim_semi(sql:S)>S{
+  n:=str_len(sql)
+  ?(n==0){^""}
+  ?(str_slice(sql,(n-1),n)==";"){^str_slice(sql,0,(n-1))}
+  sql
+}
+
+.f char_at(s:S,i:I)>S{str_slice(s,i,(i+1))}
+
+.f is_digit(c:S)>B{
+  ?(c=="0"){^true}
+  ?(c=="1"){^true}
+  ?(c=="2"){^true}
+  ?(c=="3"){^true}
+  ?(c=="4"){^true}
+  ?(c=="5"){^true}
+  ?(c=="6"){^true}
+  ?(c=="7"){^true}
+  ?(c=="8"){^true}
+  ?(c=="9"){^true}
+  false
+}
+
+.f is_alpha(c:S)>B{contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_",c)}
+
+.f digit_val(c:S)>I{
+  ?(c=="0"){^0}
+  ?(c=="1"){^1}
+  ?(c=="2"){^2}
+  ?(c=="3"){^3}
+  ?(c=="4"){^4}
+  ?(c=="5"){^5}
+  ?(c=="6"){^6}
+  ?(c=="7"){^7}
+  ?(c=="8"){^8}
+  ?(c=="9"){^9}
+  0
+}
+
+.f repeat(ch:S,n:I)>S{
+  out:=""
+  i:=0
+  @(i<n){out=str_concat(out,ch) i=(i+1)}
+  out
+}
+
+.f index_of(hay:S,needle:S)>I{
+  ?(str_len(needle)==0){^0}
+  n:=str_len(hay)
+  m:=str_len(needle)
+  ?(m>n){^(0-1)}
+  i:=0
+  @(i<=(n-m)){
+    ?(str_slice(hay,i,(i+m))==needle){^i}
+    i=(i+1)
+  }
+  (0-1)
+}
+
+.f replace_first(hay:S,needle:S,rep:S)>S{
+  ix:=index_of(hay,needle)
+  ?(ix<0){^hay}
+  m:=str_len(needle)
+  str_concat(str_concat(str_slice(hay,0,ix),rep),str_slice(hay,(ix+m),str_len(hay)))
+}
+
+/// Signed decimal → millunits (×1000). Bad → -1. Trailing junk after digits ignored.
+.f parse_milli(s:S)>I{
+  n:=str_len(s)
+  ?(n==0){^(0-1)}
+  i:=0
+  sign:=1
+  ?(char_at(s,0)=="-"){sign=(0-1) i=1}
+  ?(i<n){?(char_at(s,i)=="+"){i=(i+1)}}
+  ?(i>=n){^(0-1)}
+  whole:=0
+  saw:=0
+  done:=0
+  ch:=""
+  @(done==0){
+    ?(i>=n){done=1}:{
+      ch=char_at(s,i)
+      ?(ch=="."){done=1}:{
+        ?(is_digit(ch)){whole=((whole*10)+digit_val(ch)) saw=1 i=(i+1)}:{done=1}
+      }
+    }
+  }
+  frac:=0
+  scale:=100
+  ?(i<n){
+    ?(char_at(s,i)=="."){
+      i=(i+1)
+      fdone:=0
+      @(fdone==0){
+        ?(i>=n){fdone=1}:{
+          ch=char_at(s,i)
+          ?(is_digit(ch)){
+            ?(scale>0){frac=(frac+(digit_val(ch)*scale)) scale=(scale/10)}
+            saw=1
+            i=(i+1)
+          }:{fdone=1}
+        }
+      }
+    }
+  }
+  ?(saw==0){^(0-1)}
+  (sign*((whole*1000)+frac))
+}

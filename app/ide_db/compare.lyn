@@ -1,0 +1,1038 @@
+m ide_db_compare
+/// Schema / data compare - Lyn engine (tables/cols/indexes/fk/pk/unique/check).
+/// Host: db_sql_db + db_compare_pack_sql + db_store_diff_tsv only.
+i strutil
+
+.f packs_dir()>S{"app/ide_db/compare_sql"}
+.f pack_kinds()>S{"list_tables,columns,indexes,fk,constraints,checks"}
+
+.f seed_schema(driver:S,db:S)>S{
+  d:=driver
+  ?(d=="mysql"){
+    ?(str_len(db)==0){^"db..db"}
+    ^str_concat(db,str_concat("..",db))
+  }
+  ?(d=="sqlite"){^"main..main"}
+  ?(d=="duckdb"){^"main..main"}
+  ?(d=="clickhouse"){
+    ?(str_len(db)==0){^"default..default"}
+    ^str_concat(db,str_concat("..",db))
+  }
+  "public..public"
+}
+
+.f seed_data(driver:S,db:S,schema:S,table:S)>S{
+  ?(str_len(schema)>0){
+    ?(str_len(table)>0){
+      ^str_concat(schema,str_concat(".",str_concat(table,str_concat("..",str_concat(schema,str_concat(".",table))))))
+    }
+  }
+  d:=driver
+  ?(d=="mysql"){
+    ?(str_len(db)==0){^"db.t..db.t"}
+    ^str_concat(db,str_concat(".t..",str_concat(db,".t")))
+  }
+  ?(d=="sqlite"){^"main.t..main.t"}
+  ?(d=="duckdb"){^"main.t..main.t"}
+  "public.t..public.t"
+}
+
+.f line_is_spec(t:S)>B{
+  ?(str_len(t)==0){^false}
+  ?(strutil.starts_with(t,"--")){^false}
+  ?(strutil.starts_with(t,"#")){^false}
+  ?(strutil.contains(t,"..")){^true}
+  ?(strutil.contains(t,"->")){^true}
+  ?(strutil.contains(t," vs ")){^true}
+  false
+}
+
+.f extract_spec(console:S)>S{
+  i:=0
+  n:=str_len(console)
+  start:=0
+  line:=""
+  t:=""
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(console,start,n)
+      t=strutil.trim_end_spaces(line)
+      ?(line_is_spec(t)){^t}
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(console,i)=="\n"){
+        line=str_slice(console,start,i)
+        t=strutil.trim_end_spaces(line)
+        ?(line_is_spec(t)){^t}
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  ""
+}
+
+.f has_line(blob:S,want:S)>B{
+  ?(str_len(want)==0){^false}
+  i:=0
+  n:=str_len(blob)
+  start:=0
+  line:=""
+  @(i<=n){
+    ?(i==n){
+      line=strutil.trim_end_spaces(str_slice(blob,start,n))
+      ?(line==want){^true}
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(blob,i)=="\n"){
+        line=strutil.trim_end_spaces(str_slice(blob,start,i))
+        ?(line==want){^true}
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  false
+}
+
+.f row(change:S,object:S,left:S,right:S)>S{
+  str_concat(change,str_concat("\t",str_concat(object,str_concat("\t",str_concat(left,str_concat("\t",right))))))
+}
+
+.f split_lr(spec:S)>S{
+  ix:=strutil.index_of(spec,"..")
+  ?(ix>=0){^str_concat(str_slice(spec,0,ix),str_concat("\n",str_slice(spec,(ix+2),str_len(spec))))}
+  ix=strutil.index_of(spec,"->")
+  ?(ix>=0){^str_concat(str_slice(spec,0,ix),str_concat("\n",str_slice(spec,(ix+2),str_len(spec))))}
+  ix=strutil.index_of(spec," vs ")
+  ?(ix>=0){^str_concat(str_slice(spec,0,ix),str_concat("\n",str_slice(spec,(ix+4),str_len(spec))))}
+  ""
+}
+
+.f side_db(raw:S,default_db:S)>S{
+  t:=strutil.trim_end_spaces(raw)
+  ix:=strutil.index_of(t,".")
+  ?(ix<0){^default_db}
+  str_slice(t,0,ix)
+}
+
+.f side_schema(raw:S)>S{
+  t:=strutil.trim_end_spaces(raw)
+  ix:=strutil.index_of(t,".")
+  ?(ix<0){^t}
+  str_slice(t,(ix+1),str_len(t))
+}
+
+.f side_label(db:S,schema:S)>S{
+  ?(str_len(db)>0){^str_concat(db,str_concat(".",schema))}
+  schema
+}
+
+.f resolve_schema(driver:S,db:S,schema:S)>S{
+  ?(driver=="mysql"){^db}
+  ?(driver=="clickhouse"){^db}
+  schema
+}
+
+.f fetch_pack(db:S,kind:S,schema:S,table:S,extra:S)>S/io{
+  sql:=db_compare_pack_sql(kind,schema,table,extra)
+  ?(str_len(sql)==0){^""}
+  db_sql_db(db,sql)
+}
+
+.f pipe_to_map(text:S)>S{
+  out:=""
+  i:=0
+  n:=str_len(text)
+  start:=0
+  line:=""
+  p:=0
+  name:=""
+  rest:=""
+  @(i<=n){
+    ?(i==n){
+      line=strutil.trim_end_spaces(str_slice(text,start,n))
+      ?(str_len(line)>0){
+        p=strutil.index_of(line,"|")
+        ?(p>0){
+          name=strutil.trim_end_spaces(str_slice(line,0,p))
+          rest=strutil.trim_end_spaces(str_slice(line,(p+1),str_len(line)))
+          out=str_concat(out,str_concat(name,str_concat("\t",str_concat(rest,"\n"))))
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(text,i)=="\n"){
+        line=strutil.trim_end_spaces(str_slice(text,start,i))
+        ?(str_len(line)>0){
+          p=strutil.index_of(line,"|")
+          ?(p>0){
+            name=strutil.trim_end_spaces(str_slice(line,0,p))
+            rest=strutil.trim_end_spaces(str_slice(line,(p+1),str_len(line)))
+            out=str_concat(out,str_concat(name,str_concat("\t",str_concat(rest,"\n"))))
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f tsv_get(map:S,key:S)>S{
+  pref:=str_concat(key,"\t")
+  i:=0
+  n:=str_len(map)
+  start:=0
+  line:=""
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(map,start,n)
+      ?(strutil.starts_with(line,pref)){^str_slice(line,str_len(pref),str_len(line))}
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(map,i)=="\n"){
+        line=str_slice(map,start,i)
+        ?(strutil.starts_with(line,pref)){^str_slice(line,str_len(pref),str_len(line))}
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  ""
+}
+
+.f col_sig_from_rest(rest:S)>S{
+  p:=strutil.index_of(rest,"|")
+  ?(p<0){^rest}
+  ty:=str_slice(rest,0,p)
+  nul:=str_slice(rest,(p+1),str_len(rest))
+  ?(strutil.starts_with_ci(nul,"YES")){^str_concat(ty,"?")}
+  ty
+}
+
+.f cols_to_map(text:S)>S{
+  out:=""
+  i:=0
+  n:=str_len(text)
+  start:=0
+  line:=""
+  p:=0
+  name:=""
+  rest:=""
+  @(i<=n){
+    ?(i==n){
+      line=strutil.trim_end_spaces(str_slice(text,start,n))
+      ?(str_len(line)>0){
+        p=strutil.index_of(line,"|")
+        ?(p>0){
+          name=strutil.trim_end_spaces(str_slice(line,0,p))
+          rest=str_slice(line,(p+1),str_len(line))
+          out=str_concat(out,str_concat(name,str_concat("\t",str_concat(col_sig_from_rest(rest),"\n"))))
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(text,i)=="\n"){
+        line=strutil.trim_end_spaces(str_slice(text,start,i))
+        ?(str_len(line)>0){
+          p=strutil.index_of(line,"|")
+          ?(p>0){
+            name=strutil.trim_end_spaces(str_slice(line,0,p))
+            rest=str_slice(line,(p+1),str_len(line))
+            out=str_concat(out,str_concat(name,str_concat("\t",str_concat(col_sig_from_rest(rest),"\n"))))
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f norm_type(s:S)>S{
+  t:=strutil.ascii_lower(s)
+  t=strutil.replace_first(t,"character varying","varchar")
+  t=strutil.replace_first(t,"timestamp without time zone","timestamp")
+  t=strutil.replace_first(t,"timestamp with time zone","timestamptz")
+  t
+}
+
+.f diff_lines_only_left(tsv:S,left:S,right:S,kind_prefix:S,left_lab:S)>S/io{
+  out:=tsv
+  i:=0
+  n:=str_len(left)
+  start:=0
+  line:=""
+  @(i<=n){
+    ?(i==n){
+      line=strutil.trim_end_spaces(str_slice(left,start,n))
+      ?(str_len(line)>0){
+        ?(has_line(right,line)){0}:{
+          out=str_concat(out,str_concat(row("-",str_concat(kind_prefix,line),left_lab,""),"\n"))
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(left,i)=="\n"){
+        line=strutil.trim_end_spaces(str_slice(left,start,i))
+        ?(str_len(line)>0){
+          ?(has_line(right,line)){0}:{
+            out=str_concat(out,str_concat(row("-",str_concat(kind_prefix,line),left_lab,""),"\n"))
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f diff_lines_only_right(tsv:S,left:S,right:S,kind_prefix:S,right_lab:S)>S/io{
+  out:=tsv
+  i:=0
+  n:=str_len(right)
+  start:=0
+  line:=""
+  @(i<=n){
+    ?(i==n){
+      line=strutil.trim_end_spaces(str_slice(right,start,n))
+      ?(str_len(line)>0){
+        ?(has_line(left,line)){0}:{
+          out=str_concat(out,str_concat(row("+",str_concat(kind_prefix,line),"",right_lab),"\n"))
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(right,i)=="\n"){
+        line=strutil.trim_end_spaces(str_slice(right,start,i))
+        ?(str_len(line)>0){
+          ?(has_line(left,line)){0}:{
+            out=str_concat(out,str_concat(row("+",str_concat(kind_prefix,line),"",right_lab),"\n"))
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f diff_named_maps(tsv:S,kind:S,lmap:S,rmap:S)>S{
+  out:=tsv
+  i:=0
+  n:=str_len(lmap)
+  start:=0
+  line:=""
+  p:=0
+  name:=""
+  lv:=""
+  rv:=""
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(lmap,start,n)
+      p=strutil.index_of(line,"\t")
+      ?(p>0){
+        name=str_slice(line,0,p)
+        lv=str_slice(line,(p+1),str_len(line))
+        rv=tsv_get(rmap,name)
+        ?(str_len(rv)==0){
+          out=str_concat(out,str_concat(row("-",str_concat(kind,str_concat(" ",name)),lv,""),"\n"))
+        }:{
+          ?(strutil.ascii_lower(lv)==strutil.ascii_lower(rv)){0}:{
+            out=str_concat(out,str_concat(row("~",str_concat(kind,str_concat(" ",name)),lv,rv),"\n"))
+          }
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(lmap,i)=="\n"){
+        line=str_slice(lmap,start,i)
+        p=strutil.index_of(line,"\t")
+        ?(p>0){
+          name=str_slice(line,0,p)
+          lv=str_slice(line,(p+1),str_len(line))
+          rv=tsv_get(rmap,name)
+          ?(str_len(rv)==0){
+            out=str_concat(out,str_concat(row("-",str_concat(kind,str_concat(" ",name)),lv,""),"\n"))
+          }:{
+            ?(strutil.ascii_lower(lv)==strutil.ascii_lower(rv)){0}:{
+              out=str_concat(out,str_concat(row("~",str_concat(kind,str_concat(" ",name)),lv,rv),"\n"))
+            }
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  i=0
+  n=str_len(rmap)
+  start=0
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(rmap,start,n)
+      p=strutil.index_of(line,"\t")
+      ?(p>0){
+        name=str_slice(line,0,p)
+        rv=str_slice(line,(p+1),str_len(line))
+        ?(str_len(tsv_get(lmap,name))==0){
+          out=str_concat(out,str_concat(row("+",str_concat(kind,str_concat(" ",name)),"",rv),"\n"))
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(rmap,i)=="\n"){
+        line=str_slice(rmap,start,i)
+        p=strutil.index_of(line,"\t")
+        ?(p>0){
+          name=str_slice(line,0,p)
+          rv=str_slice(line,(p+1),str_len(line))
+          ?(str_len(tsv_get(lmap,name))==0){
+            out=str_concat(out,str_concat(row("+",str_concat(kind,str_concat(" ",name)),"",rv),"\n"))
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f diff_table_cols(tsv:S,tname:S,lmap:S,rmap:S)>S{
+  out:=tsv
+  i:=0
+  n:=str_len(lmap)
+  start:=0
+  line:=""
+  p:=0
+  name:=""
+  lv:=""
+  rv:=""
+  obj:=""
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(lmap,start,n)
+      p=strutil.index_of(line,"\t")
+      ?(p>0){
+        name=str_slice(line,0,p)
+        lv=str_slice(line,(p+1),str_len(line))
+        obj=str_concat(tname,str_concat(".",name))
+        rv=tsv_get(rmap,name)
+        ?(str_len(rv)==0){
+          out=str_concat(out,str_concat(row("-",obj,lv,""),"\n"))
+        }:{
+          ?(norm_type(lv)==norm_type(rv)){0}:{
+            out=str_concat(out,str_concat(row("~",obj,lv,rv),"\n"))
+          }
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(lmap,i)=="\n"){
+        line=str_slice(lmap,start,i)
+        p=strutil.index_of(line,"\t")
+        ?(p>0){
+          name=str_slice(line,0,p)
+          lv=str_slice(line,(p+1),str_len(line))
+          obj=str_concat(tname,str_concat(".",name))
+          rv=tsv_get(rmap,name)
+          ?(str_len(rv)==0){
+            out=str_concat(out,str_concat(row("-",obj,lv,""),"\n"))
+          }:{
+            ?(norm_type(lv)==norm_type(rv)){0}:{
+              out=str_concat(out,str_concat(row("~",obj,lv,rv),"\n"))
+            }
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  i=0
+  n=str_len(rmap)
+  start=0
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(rmap,start,n)
+      p=strutil.index_of(line,"\t")
+      ?(p>0){
+        name=str_slice(line,0,p)
+        rv=str_slice(line,(p+1),str_len(line))
+        obj=str_concat(tname,str_concat(".",name))
+        ?(str_len(tsv_get(lmap,name))==0){
+          out=str_concat(out,str_concat(row("+",obj,"",rv),"\n"))
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(rmap,i)=="\n"){
+        line=str_slice(rmap,start,i)
+        p=strutil.index_of(line,"\t")
+        ?(p>0){
+          name=str_slice(line,0,p)
+          rv=str_slice(line,(p+1),str_len(line))
+          obj=str_concat(tname,str_concat(".",name))
+          ?(str_len(tsv_get(lmap,name))==0){
+            out=str_concat(out,str_concat(row("+",obj,"",rv),"\n"))
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f diff_shared_table_cols(tsv:S,ldb:S,rdb:S,lschema:S,rschema:S,left_tabs:S,right_tabs:S)>S/io{
+  out:=tsv
+  i:=0
+  n:=str_len(left_tabs)
+  start:=0
+  tname:=""
+  lmap:=""
+  rmap:=""
+  lraw:=""
+  rraw:=""
+  @(i<=n){
+    ?(i==n){
+      tname=strutil.trim_end_spaces(str_slice(left_tabs,start,n))
+      ?(str_len(tname)>0){
+        ?(has_line(right_tabs,tname)){
+          lraw=fetch_pack(ldb,"columns",lschema,tname,"")
+          rraw=fetch_pack(rdb,"columns",rschema,tname,"")
+          lmap=cols_to_map(lraw)
+          rmap=cols_to_map(rraw)
+          out=diff_table_cols(out,tname,lmap,rmap)
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(left_tabs,i)=="\n"){
+        tname=strutil.trim_end_spaces(str_slice(left_tabs,start,i))
+        ?(str_len(tname)>0){
+          ?(has_line(right_tabs,tname)){
+            lraw=fetch_pack(ldb,"columns",lschema,tname,"")
+            rraw=fetch_pack(rdb,"columns",rschema,tname,"")
+            lmap=cols_to_map(lraw)
+            rmap=cols_to_map(rraw)
+            out=diff_table_cols(out,tname,lmap,rmap)
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f run_schema_diff(spec:S)>S/io{
+  parts:=split_lr(spec)
+  ?(str_len(parts)==0){^"err:use left..right (schema or database.schema)"}
+  nl:=strutil.index_of(parts,"\n")
+  ?(nl<0){^"err:both sides required"}
+  left_raw:=strutil.trim_end_spaces(str_slice(parts,0,nl))
+  right_raw:=strutil.trim_end_spaces(str_slice(parts,(nl+1),str_len(parts)))
+  ?(str_len(left_raw)==0){^"err:both sides required"}
+  ?(str_len(right_raw)==0){^"err:both sides required"}
+  defdb:=db_conn_prop("database")
+  driver:=db_driver()
+  ldb:=side_db(left_raw,defdb)
+  rdb:=side_db(right_raw,defdb)
+  lsch0:=side_schema(left_raw)
+  rsch0:=side_schema(right_raw)
+  ?(driver=="mysql"){
+    ?(strutil.index_of(left_raw,".")<0){ldb=lsch0}
+    ?(strutil.index_of(right_raw,".")<0){rdb=rsch0}
+  }
+  ?(driver=="clickhouse"){
+    ?(strutil.index_of(left_raw,".")<0){ldb=lsch0}
+    ?(strutil.index_of(right_raw,".")<0){rdb=rsch0}
+  }
+  lschema:=resolve_schema(driver,ldb,lsch0)
+  rschema:=resolve_schema(driver,rdb,rsch0)
+  llab:=side_label(ldb,lschema)
+  rlab:=side_label(rdb,rschema)
+  ltabs:=fetch_pack(ldb,"list_tables",lschema,"","")
+  ?(strutil.starts_with(ltabs,"err:")){^ltabs}
+  rtabs:=fetch_pack(rdb,"list_tables",rschema,"","")
+  ?(strutil.starts_with(rtabs,"err:")){^rtabs}
+  tsv:=""
+  tsv=diff_lines_only_left(tsv,ltabs,rtabs,"table ",llab)
+  tsv=diff_lines_only_right(tsv,ltabs,rtabs,"table ",rlab)
+  tsv=diff_shared_table_cols(tsv,ldb,rdb,lschema,rschema,ltabs,rtabs)
+  lidx:=pipe_to_map(fetch_pack(ldb,"indexes",lschema,"",""))
+  ridx:=pipe_to_map(fetch_pack(rdb,"indexes",rschema,"",""))
+  tsv=diff_named_maps(tsv,"index",lidx,ridx)
+  lfk:=pipe_to_map(fetch_pack(ldb,"fk",lschema,"",""))
+  rfk:=pipe_to_map(fetch_pack(rdb,"fk",rschema,"",""))
+  tsv=diff_named_maps(tsv,"fk",lfk,rfk)
+  lpk:=pipe_to_map(fetch_pack(ldb,"constraints",lschema,"","PRIMARY KEY"))
+  rpk:=pipe_to_map(fetch_pack(rdb,"constraints",rschema,"","PRIMARY KEY"))
+  tsv=diff_named_maps(tsv,"pk",lpk,rpk)
+  luq:=pipe_to_map(fetch_pack(ldb,"constraints",lschema,"","UNIQUE"))
+  ruq:=pipe_to_map(fetch_pack(rdb,"constraints",rschema,"","UNIQUE"))
+  tsv=diff_named_maps(tsv,"unique",luq,ruq)
+  lck:=pipe_to_map(fetch_pack(ldb,"checks",lschema,"",""))
+  rck:=pipe_to_map(fetch_pack(rdb,"checks",rschema,"",""))
+  tsv=diff_named_maps(tsv,"check",lck,rck)
+  meta:=str_concat("schema-diff ",str_concat(llab,str_concat("..",rlab)))
+  n:=db_store_diff_tsv(meta,tsv)
+  ?(n==0){^str_concat("schema diff · identical · ",str_concat(llab,str_concat("..",rlab)))}
+  str_concat("schema diff · ",str_concat(str_int(n),str_concat(" change(s) · ",str_concat(llab,str_concat("..",rlab)))))
+}
+
+.f table_side_db(raw:S,defdb:S)>S{
+  t:=strutil.trim_end_spaces(raw)
+  a:=strutil.index_of(t,".")
+  ?(a<0){^""}
+  rest:=str_slice(t,(a+1),str_len(t))
+  b:=strutil.index_of(rest,".")
+  ?(b>=0){^str_slice(t,0,a)}
+  defdb
+}
+
+.f table_side_schema(raw:S)>S{
+  t:=strutil.trim_end_spaces(raw)
+  a:=strutil.index_of(t,".")
+  ?(a<0){^""}
+  rest:=str_slice(t,(a+1),str_len(t))
+  b:=strutil.index_of(rest,".")
+  ?(b>=0){^str_slice(rest,0,b)}
+  str_slice(t,0,a)
+}
+
+.f table_side_table(raw:S)>S{
+  t:=strutil.trim_end_spaces(raw)
+  a:=strutil.index_of(t,".")
+  ?(a<0){^""}
+  rest:=str_slice(t,(a+1),str_len(t))
+  b:=strutil.index_of(rest,".")
+  ?(b>=0){^str_slice(rest,(b+1),str_len(rest))}
+  rest
+}
+
+.f table_side_ok(raw:S)>B{
+  t:=strutil.trim_end_spaces(raw)
+  a:=strutil.index_of(t,".")
+  ?(a<=0){^false}
+  rest:=str_slice(t,(a+1),str_len(t))
+  ?(str_len(rest)==0){^false}
+  b:=strutil.index_of(rest,".")
+  ?(b<0){^true}
+  ?(b==0){^false}
+  ?(b>=(str_len(rest)-1)){^false}
+  true
+}
+
+.f table_side_label(db:S,schema:S,table:S)>S{
+  ?(str_len(db)>0){^str_concat(db,str_concat(".",str_concat(schema,str_concat(".",table))))}
+  str_concat(schema,str_concat(".",table))
+}
+
+.f table_qual(driver:S,schema:S,table:S)>S{
+  ?(driver=="mysql"){^str_concat("`",str_concat(schema,str_concat("`.`",str_concat(table,"`"))))}
+  ?(driver=="mssql"){^str_concat("[",str_concat(schema,str_concat("].[",str_concat(table,"]"))))}
+  ?(driver=="sqlite"){^str_concat("\"",str_concat(table,"\""))}
+  ?(driver=="duckdb"){^str_concat("\"",str_concat(table,"\""))}
+  ?(driver=="clickhouse"){^str_concat("`",str_concat(schema,str_concat("`.`",str_concat(table,"`"))))}
+  str_concat("\"",str_concat(schema,str_concat("\".\"",str_concat(table,"\""))))
+}
+
+.f first_digit_line(text:S)>S{
+  i:=0
+  n:=str_len(text)
+  start:=0
+  line:=""
+  j:=0
+  ok:=0
+  @(i<=n){
+    ?(i==n){
+      line=strutil.trim_end_spaces(str_slice(text,start,n))
+      ?(str_len(line)>0){
+        ok=1
+        j=0
+        @(j<str_len(line)){
+          ?(strutil.is_digit(strutil.char_at(line,j))){j=(j+1)}:{ok=0 j=str_len(line)}
+        }
+        ?(ok==1){^line}
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(text,i)=="\n"){
+        line=strutil.trim_end_spaces(str_slice(text,start,i))
+        ?(str_len(line)>0){
+          ok=1
+          j=0
+          @(j<str_len(line)){
+            ?(strutil.is_digit(strutil.char_at(line,j))){j=(j+1)}:{ok=0 j=str_len(line)}
+          }
+          ?(ok==1){^line}
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  "-1"
+}
+
+.f sample_line_ok(line:S)>B{
+  ?(str_len(line)==0){^false}
+  ?(strutil.starts_with(line,"(")){^false}
+  j:=0
+  n:=str_len(line)
+  c:=""
+  @(j<n){
+    c=strutil.char_at(line,j)
+    ?(c=="-"){j=(j+1)}:{
+      ?(c=="+"){j=(j+1)}:{
+        ?(c=="|"){j=(j+1)}:{
+          ?(c==" "){j=(j+1)}:{^true}
+        }
+      }
+    }
+  }
+  false
+}
+
+.f preview80(line:S)>S{
+  ?(str_len(line)>80){^str_concat(str_slice(line,0,80),"...")}
+  line
+}
+
+.f lines_to_map(text:S)>S{
+  out:=""
+  i:=0
+  n:=str_len(text)
+  start:=0
+  line:=""
+  @(i<=n){
+    ?(i==n){
+      line=strutil.trim_end_spaces(str_slice(text,start,n))
+      ?(sample_line_ok(line)){
+        out=str_concat(out,str_concat(line,str_concat("\t",str_concat(preview80(line),"\n"))))
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(text,i)=="\n"){
+        line=strutil.trim_end_spaces(str_slice(text,start,i))
+        ?(sample_line_ok(line)){
+          out=str_concat(out,str_concat(line,str_concat("\t",str_concat(preview80(line),"\n"))))
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f count_map_keys_only_left(left:S,right:S)>I{
+  i:=0
+  n:=str_len(left)
+  start:=0
+  line:=""
+  key:=""
+  tab:=0
+  c:=0
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(left,start,n)
+      tab=strutil.index_of(line,"\t")
+      ?(tab>0){
+        key=str_slice(line,0,tab)
+        ?(tsv_get(right,key)==""){c=(c+1)}
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(left,i)=="\n"){
+        line=str_slice(left,start,i)
+        tab=strutil.index_of(line,"\t")
+        ?(tab>0){
+          key=str_slice(line,0,tab)
+          ?(tsv_get(right,key)==""){c=(c+1)}
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  c
+}
+
+.f append_only_left_rows(out:S,left:S,right:S)>S{
+  i:=0
+  n:=str_len(left)
+  start:=0
+  line:=""
+  key:=""
+  prev:=""
+  tab:=0
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(left,start,n)
+      tab=strutil.index_of(line,"\t")
+      ?(tab>0){
+        key=str_slice(line,0,tab)
+        prev=str_slice(line,(tab+1),str_len(line))
+        ?(tsv_get(right,key)==""){
+          out=str_concat(out,str_concat(row("-",key,prev,""),"\n"))
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(left,i)=="\n"){
+        line=str_slice(left,start,i)
+        tab=strutil.index_of(line,"\t")
+        ?(tab>0){
+          key=str_slice(line,0,tab)
+          prev=str_slice(line,(tab+1),str_len(line))
+          ?(tsv_get(right,key)==""){
+            out=str_concat(out,str_concat(row("-",key,prev,""),"\n"))
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f append_only_right_rows(out:S,left:S,right:S)>S{
+  i:=0
+  n:=str_len(right)
+  start:=0
+  line:=""
+  key:=""
+  prev:=""
+  tab:=0
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(right,start,n)
+      tab=strutil.index_of(line,"\t")
+      ?(tab>0){
+        key=str_slice(line,0,tab)
+        prev=str_slice(line,(tab+1),str_len(line))
+        ?(tsv_get(left,key)==""){
+          out=str_concat(out,str_concat(row("+",key,"",prev),"\n"))
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(right,i)=="\n"){
+        line=str_slice(right,start,i)
+        tab=strutil.index_of(line,"\t")
+        ?(tab>0){
+          key=str_slice(line,0,tab)
+          prev=str_slice(line,(tab+1),str_len(line))
+          ?(tsv_get(left,key)==""){
+            out=str_concat(out,str_concat(row("+",key,"",prev),"\n"))
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f run_data_compare(spec:S)>S/io{
+  parts:=split_lr(spec)
+  ?(str_len(parts)==0){^"err:use left_table..right_table"}
+  nl:=strutil.index_of(parts,"\n")
+  ?(nl<0){^"err:both tables required: left..right"}
+  left_raw:=strutil.trim_end_spaces(str_slice(parts,0,nl))
+  right_raw:=strutil.trim_end_spaces(str_slice(parts,(nl+1),str_len(parts)))
+  ?(str_len(left_raw)==0){^"err:both tables required: left..right"}
+  ?(str_len(right_raw)==0){^"err:both tables required: left..right"}
+  ?(table_side_ok(left_raw)){0}:{^"err:use schema.table or database.schema.table"}
+  ?(table_side_ok(right_raw)){0}:{^"err:use schema.table or database.schema.table"}
+  driver:=db_driver()
+  ?(driver=="redis"){^"err:data-compare: not for redis"}
+  ?(driver=="mongo"){^"err:data-compare: not for mongo"}
+  ?(driver=="elasticsearch"){^"err:data-compare: not for elasticsearch"}
+  defdb:=db_conn_prop("database")
+  ldb:=table_side_db(left_raw,defdb)
+  rdb:=table_side_db(right_raw,defdb)
+  lsch0:=table_side_schema(left_raw)
+  rsch0:=table_side_schema(right_raw)
+  lt:=table_side_table(left_raw)
+  rt:=table_side_table(right_raw)
+  lschema:=lsch0
+  rschema:=rsch0
+  ?(driver=="mysql"){
+    ?(str_len(ldb)==0){ldb=lsch0}
+    ?(str_len(rdb)==0){rdb=rsch0}
+    lschema=ldb
+    rschema=rdb
+  }
+  ?(driver=="clickhouse"){
+    ?(str_len(ldb)==0){ldb=lsch0}
+    ?(str_len(rdb)==0){rdb=rsch0}
+    lschema=ldb
+    rschema=rdb
+  }
+  llab:=table_side_label(ldb,lschema,lt)
+  rlab:=table_side_label(rdb,rschema,rt)
+  lqual:=table_qual(driver,lschema,lt)
+  rqual:=table_qual(driver,rschema,rt)
+  lcount:=first_digit_line(db_sql_db(ldb,str_concat("SELECT COUNT(*) FROM ",lqual)))
+  rcount:=first_digit_line(db_sql_db(rdb,str_concat("SELECT COUNT(*) FROM ",rqual)))
+  lsql:=""
+  rsql:=""
+  ?(driver=="mssql"){
+    lsql=str_concat("SELECT TOP (500) * FROM ",lqual)
+    rsql=str_concat("SELECT TOP (500) * FROM ",rqual)
+  }:{
+    lsql=str_concat("SELECT * FROM ",str_concat(lqual," LIMIT 500"))
+    rsql=str_concat("SELECT * FROM ",str_concat(rqual," LIMIT 500"))
+  }
+  lmap:=lines_to_map(db_sql_db(ldb,lsql))
+  rmap:=lines_to_map(db_sql_db(rdb,rsql))
+  tsv:=""
+  ch:="~"
+  ?(lcount==rcount){ch="="}
+  ?(lcount=="-1"){
+    ?(rcount=="-1"){ch=""}
+  }
+  ?(str_len(ch)>0){
+    tsv=str_concat(tsv,str_concat(row(ch,"COUNT(*)",lcount,rcount),"\n"))
+  }
+  tsv=append_only_left_rows(tsv,lmap,rmap)
+  tsv=append_only_right_rows(tsv,lmap,rmap)
+  diffs:=count_map_keys_only_left(lmap,rmap)
+  diffs=(diffs+count_map_keys_only_left(rmap,lmap))
+  ?(lcount!=rcount){
+    ?(lcount!="-1"){diffs=(diffs+1)}:{?(rcount!="-1"){diffs=(diffs+1)}}
+  }
+  meta:=str_concat("data-compare ",str_concat(llab,str_concat("..",rlab)))
+  stored:=db_store_diff_tsv(meta,tsv)
+  ?(stored<0){stored=0}
+  ?(diffs==0){
+    ^str_concat("data compare · identical · COUNT ",str_concat(lcount,str_concat("/",str_concat(rcount,str_concat(" · sample <=500 · ",str_concat(llab,str_concat("..",rlab)))))))
+  }
+  str_concat("data compare · ",str_concat(str_int(diffs),str_concat(" diff(s) · COUNT ",str_concat(lcount,str_concat("/",str_concat(rcount,str_concat(" · sample <=500 · ",str_concat(llab,str_concat("..",rlab)))))))))
+}
+
+.f ddl_row_line(change:S,object:S,left:S,right:S)>S{
+  ?(change=="+"){
+    ?(strutil.starts_with(object,"table ")){
+      ^str_concat("-- CREATE TABLE ",str_concat(str_slice(object,6,str_len(object))," ( ... ); -- only on right\n"))
+    }
+    ?(strutil.starts_with(object,"index ")){^str_concat("-- ADD ",str_concat(object,str_concat(": ",str_concat(right,"\n"))))}
+    ?(strutil.starts_with(object,"fk ")){^str_concat("-- ADD ",str_concat(object,str_concat(": ",str_concat(right,"\n"))))}
+    ?(strutil.starts_with(object,"pk ")){^str_concat("-- ADD ",str_concat(object,str_concat(": ",str_concat(right,"\n"))))}
+    ?(strutil.starts_with(object,"unique ")){^str_concat("-- ADD ",str_concat(object,str_concat(": ",str_concat(right,"\n"))))}
+    ?(strutil.starts_with(object,"check ")){^str_concat("-- ADD ",str_concat(object,str_concat(": ",str_concat(right,"\n"))))}
+    ^str_concat("-- ALTER TABLE ... ADD COLUMN ",str_concat(object,str_concat(" ",str_concat(right,";\n"))))
+  }
+  ?(change=="-"){
+    ?(strutil.starts_with(object,"table ")){
+      ^str_concat("-- DROP TABLE ",str_concat(str_slice(object,6,str_len(object)),"; -- only on left\n"))
+    }
+    ?(strutil.starts_with(object,"index ")){^str_concat("-- DROP ",str_concat(object,str_concat(": ",str_concat(left,"\n"))))}
+    ?(strutil.starts_with(object,"fk ")){^str_concat("-- DROP ",str_concat(object,str_concat(": ",str_concat(left,"\n"))))}
+    ?(strutil.starts_with(object,"pk ")){^str_concat("-- DROP ",str_concat(object,str_concat(": ",str_concat(left,"\n"))))}
+    ?(strutil.starts_with(object,"unique ")){^str_concat("-- DROP ",str_concat(object,str_concat(": ",str_concat(left,"\n"))))}
+    ?(strutil.starts_with(object,"check ")){^str_concat("-- DROP ",str_concat(object,str_concat(": ",str_concat(left,"\n"))))}
+    ^str_concat("-- ALTER TABLE ... DROP COLUMN ",str_concat(object,str_concat("; -- was ",str_concat(left,"\n"))))
+  }
+  ?(change=="~"){
+    ^str_concat("-- ALTER TABLE ... ALTER COLUMN ",str_concat(object,str_concat(" · ",str_concat(left,str_concat(" -> ",str_concat(right,";\n"))))))
+  }
+  ""
+}
+
+.f schema_diff_ddl_from_grid()>S/io{
+  out:="-- schema-diff -> DDL (review before run; indexes/FKs not covered)\n"
+  n:=db_result_rows()
+  ?(n==0){^str_concat(out,"-- no changes in last schema-diff result\n")}
+  i:=0
+  line:=""
+  rest:=""
+  rest2:=""
+  c0:=""
+  c1:=""
+  c2:=""
+  c3:=""
+  t1:=0
+  t2:=0
+  t3:=0
+  @(i<n){
+    line=db_result_row_tsv(i)
+    t1=strutil.index_of(line,"\t")
+    ?(t1>0){
+      c0=str_slice(line,0,t1)
+      rest=str_slice(line,(t1+1),str_len(line))
+      t2=strutil.index_of(rest,"\t")
+      ?(t2>0){
+        c1=str_slice(rest,0,t2)
+        rest2=str_slice(rest,(t2+1),str_len(rest))
+        t3=strutil.index_of(rest2,"\t")
+        ?(t3>=0){
+          c2=str_slice(rest2,0,t3)
+          c3=str_slice(rest2,(t3+1),str_len(rest2))
+          out=str_concat(out,ddl_row_line(c0,c1,c2,c3))
+        }
+      }
+    }
+    i=(i+1)
+  }
+  out
+}
+
+.f schema_diff_action()>S/io{
+  c:=sql_console()
+  spec:=extract_spec(c)
+  seed:=seed_schema(db_driver(),db_tree_active_db())
+  ?(str_len(spec)==0){
+    sql_set_console(str_concat("-- schema-diff - edit left..right then re-run Admin - Schema diff\n-- forms: schema..schema | database.schema..database.schema\n",str_concat(seed,"\n")))
+    sql_set_status("schema-diff - seed in Console - re-run to execute")
+    ^"prompt"
+  }
+  msg:=run_schema_diff(spec)
+  ?(strutil.starts_with(msg,"err:")){
+    sql_set_status(str_concat("schema-diff - ",str_slice(msg,4,str_len(msg))))
+    ^"err"
+  }
+  sql_set_console(str_concat("-- schema diff ",str_concat(spec,str_concat("\n-- ",str_concat(msg,"\n")))))
+  sql_set_status(msg)
+  "ok"
+}
+
+.f schema_diff_ddl_action()>S/io{
+  ddl:=schema_diff_ddl_from_grid()
+  sql_set_console(ddl)
+  sql_set_status("schema-diff - DDL in Console")
+  "prompt"
+}
+
+.f data_compare_action()>S/io{
+  c:=sql_console()
+  spec:=extract_spec(c)
+  seed:=seed_data(db_driver(),db_tree_active_db(),"","")
+  ?(str_len(spec)==0){
+    sql_set_console(str_concat("-- data-compare - edit left..right then re-run\n-- forms: schema.table..schema.table | db.schema.table..\n",str_concat(seed,"\n")))
+    sql_set_status("data-compare - seed in Console - re-run to execute")
+    ^"prompt"
+  }
+  msg:=run_data_compare(spec)
+  ?(strutil.starts_with(msg,"err:")){
+    sql_set_status(str_concat("data-compare - ",str_slice(msg,4,str_len(msg))))
+    ^"err"
+  }
+  sql_set_console(str_concat("-- data compare ",str_concat(spec,str_concat("\n-- ",str_concat(msg,"\n")))))
+  sql_set_status(msg)
+  "ok"
+}

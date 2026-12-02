@@ -1,0 +1,25 @@
+m engines
+.f driver_count()>I{12}
+.f driver_name(i:I)>S{#i{0>"postgres" 1>"mysql" 2>"mssql" 3>"sqlite" 4>"duckdb" 5>"clickhouse" 6>"redis" 7>"mongo" 8>"snowflake" 9>"bigquery" 10>"elasticsearch" 11>"trino" _>"postgres"}}
+.f workspace_title()>S/io{
+  n:=db_source_count()
+  str_concat("Sources · ",str_int(n))
+}
+.f source_label(slot:I)>S/io{
+  row:=db_source_at(slot)
+  ?(row==""){"—"}:{row}
+}
+.f source_driver(slot:I)>I/io{?(slot==0){d:=db_driver() ?(d=="MySQL"){1}:{?(d=="SQLite"){3}:{0}}}:{0}}
+.f table_count()>I{1}
+.f table_name(i:I)>S{#i{0>"users" _>"users"}}
+.f column_count()>I{3}
+.f column_line(i:I)>S{#i{0>"id Int PK" 1>"email Str" 2>"active Int" _>"?"}}
+.f default_sql()>S{"SELECT 1"}
+.f result_meta(lim:I,compact:I,page:I)>S/io{
+  dens:="comfortable"
+  ?(compact==1){dens="compact"}
+  str_concat(str_concat(db_meta(),str_concat(" · ",dens)),str_concat(str_concat(" · page ",str_int(page)),str_concat(" · lim ",str_int(lim))))
+}
+.f result_row(i:I)>S/io{db_line(i)}
+.f explain_text()>S{"EXPLAIN via F5 · dialect follows active driver"}
+.f run_select(sql:S)>I/io{db_exec(sql)}

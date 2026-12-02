@@ -1,0 +1,328 @@
+m ide_db_result_chart
+/// Pure Lyn port of archive ide-db/result_chart.
+/// Column cells as `|`-separated strings (NULL/non-numeric skipped; grid row idx kept).
+i strutil
+i draw_glyphs
+
+.f chart_kinds()>L[S]{["bar","line","pie"]}
+
+.f bar_t(v:I,min_v:I,max_v:I)>I{
+  span:=(max_v-min_v)
+  ?(span==0){^50}
+  ?(min_v>=0){
+    ?(max_v==0){^0}
+    ^((v*100)/max_v)
+  }
+  ?(max_v<=0){
+    ?(min_v==0){^0}
+    ^(((v-min_v)*100)/(0-min_v))
+  }
+  ((v-min_v)*100)/span
+}
+
+.f clamp_limit(limit:I)>I{
+  ?(limit<4){^4}
+  ?(limit>40){^40}
+  limit
+}
+
+.f read_int(s:S)>I{
+  n:=str_len(s)
+  ?(n==0){^0}
+  i:=0
+  sign:=1
+  ?(strutil.char_at(s,0)=="-"){sign=(0-1) i=1}
+  v:=0
+  ch:=""
+  @(i<n){
+    ch=strutil.char_at(s,i)
+    ?(strutil.is_digit(ch)){v=((v*10)+strutil.digit_val(ch)) i=(i+1)}:{i=n}
+  }
+  (sign*v)
+}
+
+/// Returns "count|min|max" millunits, or "".
+.f scan_minmax(cells:S)>S{
+  i:=0
+  n:=str_len(cells)
+  start:=0
+  count:=0
+  min_v:=0
+  max_v:=0
+  cell:=""
+  mil:=0
+  @(i<=n){
+    ?(i==n){
+      cell=str_slice(cells,start,n)
+      ?(cell=="NULL"){}:{
+        mil=strutil.parse_milli(cell)
+        ?(mil==(0-1)){}:{
+          ?(count==0){min_v=mil max_v=mil}:{
+            ?(mil<min_v){min_v=mil}
+            ?(mil>max_v){max_v=mil}
+          }
+          count=(count+1)
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(cells,i)=="|"){
+        cell=str_slice(cells,start,i)
+        ?(cell=="NULL"){}:{
+          mil=strutil.parse_milli(cell)
+          ?(mil==(0-1)){}:{
+            ?(count==0){min_v=mil max_v=mil}:{
+              ?(mil<min_v){min_v=mil}
+              ?(mil>max_v){max_v=mil}
+            }
+            count=(count+1)
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  ?(count==0){^""}
+  str_concat(str_concat(str_int(count),"|"),str_concat(str_concat(str_int(min_v),"|"),str_int(max_v)))
+}
+
+.f spark_walk(cells:S,width:I)>S{
+  mm:=scan_minmax(cells)
+  ?(str_len(mm)==0){^strutil.repeat(draw_glyphs.spark_floor(),width)}
+  p1:=strutil.index_of(mm,"|")
+  rest:=str_slice(mm,(p1+1),str_len(mm))
+  p2:=strutil.index_of(rest,"|")
+  min_v:=read_int(str_slice(rest,0,p2))
+  max_v:=read_int(str_slice(rest,(p2+1),str_len(rest)))
+  out:=""
+  i:=0
+  n:=str_len(cells)
+  start:=0
+  taken:=0
+  cell:=""
+  mil:=0
+  bt:=0
+  w:=width
+  ?(w<1){w=1}
+  @(i<=n){
+    ?(taken>=w){i=(n+1)}:{
+      ?(i==n){
+        cell=str_slice(cells,start,n)
+        ?(cell=="NULL"){}:{
+          mil=strutil.parse_milli(cell)
+          ?(mil==(0-1)){}:{
+            bt=bar_t(mil,min_v,max_v)
+            out=str_concat(out,draw_glyphs.spark_at(bt))
+            taken=(taken+1)
+          }
+        }
+        i=(n+1)
+      }:{
+        ?(strutil.char_at(cells,i)=="|"){
+          cell=str_slice(cells,start,i)
+          ?(cell=="NULL"){}:{
+            mil=strutil.parse_milli(cell)
+            ?(mil==(0-1)){}:{
+              bt=bar_t(mil,min_v,max_v)
+              out=str_concat(out,draw_glyphs.spark_at(bt))
+              taken=(taken+1)
+            }
+          }
+          start=(i+1)
+          i=(i+1)
+        }:{i=(i+1)}
+      }
+    }
+  }
+  out
+}
+
+.f chart_kind_cells(kind:S,col:S,cells:S,limit:I)>S{
+  lim:=clamp_limit(limit)
+  mm:=scan_minmax(cells)
+  ?(str_len(mm)==0){^""}
+  p1:=strutil.index_of(mm,"|")
+  rest:=str_slice(mm,(p1+1),str_len(mm))
+  p2:=strutil.index_of(rest,"|")
+  count:=read_int(str_slice(mm,0,p1))
+  min_v:=read_int(str_slice(rest,0,p2))
+  max_v:=read_int(str_slice(rest,(p2+1),str_len(rest)))
+  hdr:=str_concat(col,str_concat("  n=",str_concat(str_int(count),str_concat("  ",str_concat(str_int((min_v/1000)),str_concat("…",str_concat(str_int((max_v/1000)),"\n")))))))
+  ?(kind=="line"){^str_concat(hdr,str_concat(spark_walk(cells,48),"\n"))}
+  out:=""
+  i:=0
+  n:=str_len(cells)
+  start:=0
+  ri:=0
+  shown:=0
+  cell:=""
+  mil:=0
+  pct:=0
+  wn:=0
+  bt:=0
+  bn:=0
+  bar:=""
+  pad:=""
+  sum_abs:=0
+  ?(kind=="pie"){
+    @(i<=n){
+      ?(i==n){
+        cell=str_slice(cells,start,n)
+        ?(cell=="NULL"){}:{
+          mil=strutil.parse_milli(cell)
+          ?(mil==(0-1)){}:{
+            ?(mil<0){sum_abs=(sum_abs+(0-mil))}:{sum_abs=(sum_abs+mil)}
+          }
+        }
+        i=(n+1)
+      }:{
+        ?(strutil.char_at(cells,i)=="|"){
+          cell=str_slice(cells,start,i)
+          ?(cell=="NULL"){}:{
+            mil=strutil.parse_milli(cell)
+            ?(mil==(0-1)){}:{
+              ?(mil<0){sum_abs=(sum_abs+(0-mil))}:{sum_abs=(sum_abs+mil)}
+            }
+          }
+          start=(i+1)
+          i=(i+1)
+        }:{i=(i+1)}
+      }
+    }
+    ?(sum_abs==0){^str_concat(hdr," (pie: |sum|≈0 — cannot chart)\n")}
+    out=hdr
+    i=0
+    start=0
+    ri=0
+    shown=0
+    @(i<=n){
+      ?(shown>=lim){i=(n+1)}:{
+        ?(i==n){
+          cell=str_slice(cells,start,n)
+          ?(cell=="NULL"){}:{
+            mil=strutil.parse_milli(cell)
+            ?(mil==(0-1)){}:{
+              ?(mil<0){pct=(((0-mil)*100)/sum_abs)}:{pct=((mil*100)/sum_abs)}
+              wn=(pct/5)
+              ?(wn<0){wn=0}
+              ?(wn>20){wn=20}
+              out=str_concat(out,str_concat("#",str_concat(str_int(ri),str_concat(" ",str_concat(str_int(pct),str_concat("% ",str_concat(strutil.repeat(draw_glyphs.pie_wedge(),wn),"\n")))))))
+              shown=(shown+1)
+            }
+          }
+          i=(n+1)
+        }:{
+          ?(strutil.char_at(cells,i)=="|"){
+            cell=str_slice(cells,start,i)
+            ?(cell=="NULL"){}:{
+              mil=strutil.parse_milli(cell)
+              ?(mil==(0-1)){}:{
+                ?(mil<0){pct=(((0-mil)*100)/sum_abs)}:{pct=((mil*100)/sum_abs)}
+                wn=(pct/5)
+                ?(wn<0){wn=0}
+                ?(wn>20){wn=20}
+                out=str_concat(out,str_concat("#",str_concat(str_int(ri),str_concat(" ",str_concat(str_int(pct),str_concat("% ",str_concat(strutil.repeat(draw_glyphs.pie_wedge(),wn),"\n")))))))
+                shown=(shown+1)
+              }
+            }
+            ri=(ri+1)
+            start=(i+1)
+            i=(i+1)
+          }:{i=(i+1)}
+        }
+      }
+    }
+    ?(count>lim){out=str_concat(out,str_concat("… +",str_concat(str_int((count-lim))," more  [ ] rows\n")))}
+    ^out
+  }
+  // bar
+  out=str_concat(hdr,str_concat(spark_walk(cells,48),"\n"))
+  i=0
+  start=0
+  ri=0
+  shown=0
+  @(i<=n){
+    ?(shown>=lim){i=(n+1)}:{
+      ?(i==n){
+        cell=str_slice(cells,start,n)
+        ?(cell=="NULL"){}:{
+          mil=strutil.parse_milli(cell)
+          ?(mil==(0-1)){}:{
+            bt=bar_t(mil,min_v,max_v)
+            bn=((bt*24)/100)
+            bar=strutil.repeat(draw_glyphs.bar(),bn)
+            pad=strutil.repeat(" ",(24-bn))
+            out=str_concat(out,str_concat("#",str_concat(str_int(ri),str_concat(" ",str_concat(bar,str_concat(pad,str_concat("  ",str_concat(str_int((mil/1000)),"\n"))))))))
+            shown=(shown+1)
+          }
+        }
+        i=(n+1)
+      }:{
+        ?(strutil.char_at(cells,i)=="|"){
+          cell=str_slice(cells,start,i)
+          ?(cell=="NULL"){}:{
+            mil=strutil.parse_milli(cell)
+            ?(mil==(0-1)){}:{
+              bt=bar_t(mil,min_v,max_v)
+              bn=((bt*24)/100)
+              bar=strutil.repeat(draw_glyphs.bar(),bn)
+              pad=strutil.repeat(" ",(24-bn))
+              out=str_concat(out,str_concat("#",str_concat(str_int(ri),str_concat(" ",str_concat(bar,str_concat(pad,str_concat("  ",str_concat(str_int((mil/1000)),"\n"))))))))
+              shown=(shown+1)
+            }
+          }
+          ri=(ri+1)
+          start=(i+1)
+          i=(i+1)
+        }:{i=(i+1)}
+      }
+    }
+  }
+  ?(count>lim){out=str_concat(out,str_concat("… +",str_concat(str_int((count-lim))," more  [ ] rows\n")))}
+  out
+}
+
+.f chart_result(col:S,cells:S)>S{chart_kind_cells("bar",col,cells,12)}
+.f chart_result_n(col:S,cells:S,limit:I)>S{chart_kind_cells("bar",col,cells,limit)}
+.f chart_kind(kind:S,col:S,cells:S)>S{chart_kind_cells(kind,col,cells,12)}
+.f latency_sparkline(ms_csv:S,width:I)>S{spark_walk(ms_csv,width)}
+.f selection_stats(cells:S)>S{
+  mm:=scan_minmax(cells)
+  ?(str_len(mm)==0){^"n=0"}
+  p1:=strutil.index_of(mm,"|")
+  rest:=str_slice(mm,(p1+1),str_len(mm))
+  p2:=strutil.index_of(rest,"|")
+  count:=read_int(str_slice(mm,0,p1))
+  min_v:=read_int(str_slice(rest,0,p2))
+  max_v:=read_int(str_slice(rest,(p2+1),str_len(rest)))
+  sum:=0
+  i:=0
+  n:=str_len(cells)
+  start:=0
+  cell:=""
+  mil:=0
+  @(i<=n){
+    ?(i==n){
+      cell=str_slice(cells,start,n)
+      ?(cell=="NULL"){}:{
+        mil=strutil.parse_milli(cell)
+        ?(mil==(0-1)){}:{sum=(sum+mil)}
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(cells,i)=="|"){
+        cell=str_slice(cells,start,i)
+        ?(cell=="NULL"){}:{
+          mil=strutil.parse_milli(cell)
+          ?(mil==(0-1)){}:{sum=(sum+mil)}
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  avg:=0
+  ?(count>0){avg=(sum/count)}
+  str_concat("n=",str_concat(str_int(count),str_concat(" sum=",str_concat(str_int(sum),str_concat(" avg=",str_concat(str_int(avg),str_concat(" min=",str_concat(str_int(min_v),str_concat(" max=",str_int(max_v))))))))))
+}

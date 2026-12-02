@@ -1,0 +1,44 @@
+m ide_search
+/// Lyn port of archive ide-search — project text search via `ide_search_rg`.
+
+.f search_project(root:S,query:S,max_hits:I)>S/io{
+  ?(str_len(query)==0){^""}
+  ide_search_rg(root,query,max_hits)
+}
+
+.f hit_count(blob:S)>I{
+  ?(str_len(blob)==0){^0}
+  n:=1
+  i:=0
+  len:=str_len(blob)
+  @(i<len){?(str_slice(blob,i,(i+1))=="\n"){n=(n+1)} i=(i+1)}
+  n
+}
+
+.f move_up(selected:I)>I{?(selected>0){(selected-1)}:{0}}
+.f move_down(selected:I,hit_len:I)>I{?((selected+1)<hit_len){(selected+1)}:{selected}}
+
+.f line_at(blob:S,want:I)>S{
+  i:=0
+  n:=str_len(blob)
+  start:=0
+  idx:=0
+  @(i<=n){
+    ?(i==n){
+      ?(idx==want){^str_slice(blob,start,n)}
+      i=(n+1)
+    }:{
+      ?(str_slice(blob,i,(i+1))=="\n"){
+        ?(idx==want){^str_slice(blob,start,i)}
+        idx=(idx+1)
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  ""
+}
+
+.f selected_hit(blob:S,selected:I)>S{line_at(blob,selected)}
+.f querying(query:S)>B{?(str_len(query)>0){true}:{false}}
+.f format_hit(path:S,line:I,text:S)>S{str_concat(str_concat(path,str_concat(":",str_int(line))),str_concat(": ",text))}

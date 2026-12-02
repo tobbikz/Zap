@@ -1,0 +1,201 @@
+m ide_db_er_canvas
+/// Pure Lyn port of archive ide-db/er_canvas (box + edge list).
+/// tables_csv: `a,b` · edges lines: `from|col|to|tocol`
+i strutil
+
+.f canvas_width()>I{64}
+.f canvas_height()>I{16}
+.f demo_edges()>S{"orders|user_id|users|id\nitems|order_id|orders|id"}
+
+.f pad_row(content:S,inner_w:I)>S{
+  w:=str_len(content)
+  ?(w>=inner_w){^str_slice(content,0,inner_w)}
+  str_concat(content,strutil.repeat(" ",(inner_w-w)))
+}
+
+.f max_i(a:I,b:I)>I{
+  ?(a>b){^a}
+  b
+}
+
+.f format_edge_line(line:S)>S{
+  p1:=strutil.index_of(line,"|")
+  ?(p1<=0){^""}
+  t:=str_slice(line,0,p1)
+  rest:=str_slice(line,(p1+1),str_len(line))
+  p2:=strutil.index_of(rest,"|")
+  ?(p2<=0){^""}
+  c:=str_slice(rest,0,p2)
+  rest2:=str_slice(rest,(p2+1),str_len(rest))
+  p3:=strutil.index_of(rest2,"|")
+  ?(p3<=0){^""}
+  rt:=str_slice(rest2,0,p3)
+  rc:=str_slice(rest2,(p3+1),str_len(rest2))
+  out:="  "
+  out=str_concat(out,t)
+  out=str_concat(out,".")
+  out=str_concat(out,c)
+  out=str_concat(out," ──N:1──► ")
+  out=str_concat(out,rt)
+  out=str_concat(out,".")
+  out=str_concat(out,rc)
+  out=str_concat(out,"  (FK)\n")
+  out
+}
+
+.f render_table_box(t:S,edges_blob:S)>S{
+  cols:=""
+  maxw:=max_i(str_len(t),18)
+  maxw=max_i(maxw,str_len(" (no outbound FK)"))
+  i:=0
+  n:=str_len(edges_blob)
+  start:=0
+  line:=""
+  p1:=0
+  p2:=0
+  p3:=0
+  c:=""
+  rest:=""
+  rest2:=""
+  row:=""
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(edges_blob,start,n)
+      ?(str_len(line)>0){
+        p1=strutil.index_of(line,"|")
+        ?(p1>0){
+          ?(str_slice(line,0,p1)==t){
+            rest=str_slice(line,(p1+1),str_len(line))
+            p2=strutil.index_of(rest,"|")
+            ?(p2>0){
+              c=str_slice(rest,0,p2)
+              rest2=str_slice(rest,(p2+1),str_len(rest))
+              p3=strutil.index_of(rest2,"|")
+              ?(p3>0){
+                row=str_concat(" ",c)
+                row=str_concat(row," → ")
+                row=str_concat(row,str_slice(rest2,0,p3))
+                row=str_concat(row,".")
+                row=str_concat(row,str_slice(rest2,(p3+1),str_len(rest2)))
+                ?(str_len(row)>maxw){maxw=str_len(row)}
+                ?(str_len(cols)==0){cols=row}:{cols=str_concat(cols,str_concat("\n",row))}
+              }
+            }
+          }
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(edges_blob,i)=="\n"){
+        line=str_slice(edges_blob,start,i)
+        ?(str_len(line)>0){
+          p1=strutil.index_of(line,"|")
+          ?(p1>0){
+            ?(str_slice(line,0,p1)==t){
+              rest=str_slice(line,(p1+1),str_len(line))
+              p2=strutil.index_of(rest,"|")
+              ?(p2>0){
+                c=str_slice(rest,0,p2)
+                rest2=str_slice(rest,(p2+1),str_len(rest))
+                p3=strutil.index_of(rest2,"|")
+                ?(p3>0){
+                  row=str_concat(" ",c)
+                  row=str_concat(row," → ")
+                  row=str_concat(row,str_slice(rest2,0,p3))
+                  row=str_concat(row,".")
+                  row=str_concat(row,str_slice(rest2,(p3+1),str_len(rest2)))
+                  ?(str_len(row)>maxw){maxw=str_len(row)}
+                  ?(str_len(cols)==0){cols=row}:{cols=str_concat(cols,str_concat("\n",row))}
+                }
+              }
+            }
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  inner:=(maxw+1)
+  bar:=strutil.repeat("─",inner)
+  out:=str_concat("┌",str_concat(bar,"┐\n"))
+  out=str_concat(out,str_concat("│",str_concat(pad_row(str_concat(" ",t),inner),"│\n")))
+  out=str_concat(out,str_concat("├",str_concat(bar,"┤\n")))
+  ?(str_len(cols)==0){
+    out=str_concat(out,str_concat("│",str_concat(pad_row(" (no outbound FK)",inner),"│\n")))
+  }:{
+    ci:=0
+    cn:=str_len(cols)
+    cs:=0
+    crow:=""
+    @(ci<=cn){
+      ?(ci==cn){
+        crow=str_slice(cols,cs,cn)
+        ?(str_len(crow)>0){out=str_concat(out,str_concat("│",str_concat(pad_row(crow,inner),"│\n")))}
+        ci=(cn+1)
+      }:{
+        ?(strutil.char_at(cols,ci)=="\n"){
+          crow=str_slice(cols,cs,ci)
+          ?(str_len(crow)>0){out=str_concat(out,str_concat("│",str_concat(pad_row(crow,inner),"│\n")))}
+          cs=(ci+1)
+          ci=(ci+1)
+        }:{ci=(ci+1)}
+      }
+    }
+  }
+  out=str_concat(out,str_concat("└",str_concat(bar,"┘\n\n")))
+  out
+}
+
+.f render_er_canvas(schema:S,tables_csv:S,edges_blob:S)>S{
+  ?(str_len(tables_csv)==0){
+    ?(str_len(edges_blob)==0){
+      inner:=22
+      bar:=strutil.repeat("─",inner)
+      empty:=pad_row(" (no tables)",inner)
+      ^str_concat("┌",str_concat(bar,str_concat("┐\n│",str_concat(empty,str_concat("│\n└",str_concat(bar,"┘\n"))))))
+    }
+  }
+  out:=str_concat("══ ER canvas · ",str_concat(schema," ══\n\n"))
+  ?(str_len(edges_blob)==0){out=str_concat(out,"(no foreign keys — showing tables)\n\n")}
+  ti:=0
+  tn:=str_len(tables_csv)
+  tstart:=0
+  tname:=""
+  @(ti<=tn){
+    ?(ti==tn){
+      tname=str_slice(tables_csv,tstart,tn)
+      ?(str_len(tname)>0){out=str_concat(out,render_table_box(tname,edges_blob))}
+      ti=(tn+1)
+    }:{
+      ?(strutil.char_at(tables_csv,ti)==","){
+        tname=str_slice(tables_csv,tstart,ti)
+        ?(str_len(tname)>0){out=str_concat(out,render_table_box(tname,edges_blob))}
+        tstart=(ti+1)
+        ti=(ti+1)
+      }:{ti=(ti+1)}
+    }
+  }
+  ?(str_len(edges_blob)>0){
+    out=str_concat(out,"Edges (FK · cardinality N:1 child→parent):\n")
+    i:=0
+    start:=0
+    n:=str_len(edges_blob)
+    line:=""
+    @(i<=n){
+      ?(i==n){
+        line=str_slice(edges_blob,start,n)
+        ?(str_len(line)>0){out=str_concat(out,format_edge_line(line))}
+        i=(n+1)
+      }:{
+        ?(strutil.char_at(edges_blob,i)=="\n"){
+          line=str_slice(edges_blob,start,i)
+          ?(str_len(line)>0){out=str_concat(out,format_edge_line(line))}
+          start=(i+1)
+          i=(i+1)
+        }:{i=(i+1)}
+      }
+    }
+  }
+  out
+}

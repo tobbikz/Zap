@@ -1,0 +1,151 @@
+m ide_config
+/// Lyn port of archive ide-config — reads `~/.config/zap/config.toml` via host.
+
+.f contains(hay:S,needle:S)>B{
+  ?(str_len(needle)==0){^true}
+  n:=str_len(hay)
+  m:=str_len(needle)
+  ?(m>n){^false}
+  i:=0
+  @(i<=(n-m)){?(str_slice(hay,i,(i+m))==needle){^true} i=(i+1)}
+  false
+}
+
+.f toml_string_after(raw:S,key:S)>S{
+  needle:=str_concat(key," = \"")
+  n:=str_len(raw)
+  m:=str_len(needle)
+  i:=0
+  @(i<=(n-m)){
+    ?(str_slice(raw,i,(i+m))==needle){
+      j:=(i+m)
+      @(j<n){
+        ?(str_slice(raw,j,(j+1))=="\""){^str_slice(raw,(i+m),j)}
+        j=(j+1)
+      }
+      i=n
+    }:{i=(i+1)}
+  }
+  ""
+}
+
+.f parse_uint(s:S,fallback:I)>I{
+  ?(str_len(s)==0){^fallback}
+  v:=0
+  i:=0
+  n:=str_len(s)
+  @(i<n){
+    c:=str_slice(s,i,(i+1))
+    ?(c=="0"){v=(v*10)}:{
+      ?(c=="1"){v=((v*10)+1)}:{
+        ?(c=="2"){v=((v*10)+2)}:{
+          ?(c=="3"){v=((v*10)+3)}:{
+            ?(c=="4"){v=((v*10)+4)}:{
+              ?(c=="5"){v=((v*10)+5)}:{
+                ?(c=="6"){v=((v*10)+6)}:{
+                  ?(c=="7"){v=((v*10)+7)}:{
+                    ?(c=="8"){v=((v*10)+8)}:{
+                      ?(c=="9"){v=((v*10)+9)}:{^fallback}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    i=(i+1)
+  }
+  v
+}
+
+.f toml_int_after(raw:S,key:S,fallback:I)>I{
+  needle:=str_concat(key," = ")
+  n:=str_len(raw)
+  m:=str_len(needle)
+  i:=0
+  @(i<=(n-m)){
+    ?(str_slice(raw,i,(i+m))==needle){
+      j:=(i+m)
+      start:=j
+      done:=0
+      @(done==0){
+        ?(j>=n){done=1}:{
+          c:=str_slice(raw,j,(j+1))
+          ?(c=="\n"){done=1}:{?(c==" "){done=1}:{?(c=="\r"){done=1}:{j=(j+1)}}}
+        }
+      }
+      ^parse_uint(str_slice(raw,start,j),fallback)
+    }
+    i=(i+1)
+  }
+  fallback
+}
+
+.f config_path()>S/io{zap_config_path("config.toml")}
+
+.f load_raw()>S/io{zap_read_config("config.toml")}
+
+.f load()>S/io{
+  raw:=load_raw()
+  ?(str_len(raw)==0){^"config:defaults"}
+  "config:loaded"
+}
+
+.f save()>S{"config:save via write_file + blob_to_toml later"}
+
+.f theme_name()>S/io{
+  raw:=load_raw()
+  t:=toml_string_after(raw,"name")
+  ?(str_len(t)==0){^"black"}
+  t
+}
+
+.f icon_pref()>S/io{
+  raw:=load_raw()
+  ?(contains(raw,"icons = \"nerd\"")){^"nerd"}
+  ?(contains(raw,"icons = \"safe\"")){^"safe"}
+  ?(contains(raw,"icons = \"ascii\"")){^"ascii"}
+  "auto"
+}
+
+.f query_timeout_secs()>I/io{toml_int_after(load_raw(),"query_timeout_secs",120)}
+.f explorer_width()>I/io{toml_int_after(load_raw(),"explorer_width",36)}
+.f studio_left_width()>I/io{toml_int_after(load_raw(),"studio_left_width",60)}
+.f results_pct()>I/io{toml_int_after(load_raw(),"results_pct",40)}
+.f select_limit()>I/io{toml_int_after(load_raw(),"select_limit",50)}
+
+.f nvim_binary()>S/io{toml_string_after(load_raw(),"nvim_binary")}
+.f nvim_appname()>S/io{toml_string_after(load_raw(),"nvim_appname")}
+
+.f recent_projects_blob()>S/io{
+  raw:=load_raw()
+  ?(contains(raw,"recent_projects")){^"(see config.toml recent_projects)"}
+  ""
+}
+
+.f remember_project(path:S)>S{str_concat("config:remember-project ",path)}
+.f remember_file(path:S)>S{str_concat("config:remember-file ",path)}
+.f forget_project(path:S)>S{str_concat("config:forget-project ",path)}
+
+.f server_for_language(language_id:S)>S{
+  ?(language_id=="rust"){^"rust-analyzer"}
+  ?(language_id=="python"){^"pyright-langserver"}
+  ?(language_id=="typescript"){^"typescript-language-server"}
+  ?(language_id=="javascript"){^"typescript-language-server"}
+  ?(language_id=="go"){^"gopls"}
+  ?(language_id=="c"){^"clangd"}
+  ?(language_id=="cpp"){^"clangd"}
+  ?(language_id=="lua"){^"lua-language-server"}
+  ""
+}
+
+.f load_corrupt()>B/io{
+  raw:=load_raw()
+  ?(str_len(raw)==0){^false}
+  ?(contains(raw,"[")){^false}
+  false
+}
+
+.f keymap_demo()>S{"save → Ctrl-S\npalette → Space\nterminal → Ctrl-`\ngit → Ctrl-Shift-G"}

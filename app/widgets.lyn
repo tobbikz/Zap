@@ -1,0 +1,28 @@
+m widgets
+.f rule(cols:I)>S{
+  s:=""
+  i:=0
+  @(i<cols){s=str_concat(s,"-") i=(i+1)}
+  s
+}
+.f hline()>S{rule(72)}
+.f put_line(x:I,y:I,s:S)>U/tui{tui_put(x,y,s)}
+.f modal_box(title:S,body:S,rows:I)>U/tui{
+  tui_clear()
+  tui_put(0,0,"ZAP · modal")
+  tui_put(0,1,hline())
+  top:=4
+  tui_put(6,top,"╭────────────────────────────────────────╮")
+  tui_put(6,(top+1),str_concat("│ ",title))
+  tui_put(6,(top+2),"├────────────────────────────────────────┤")
+  tui_put(6,(top+3),str_concat("│ ",body))
+  tui_put(6,(top+4),"│                                        │")
+  tui_put(6,(top+5),"│ Esc / Enter  dismiss                   │")
+  tui_put(6,(top+6),"╰────────────────────────────────────────╯")
+  tui_put(0,(rows-1),"footer · keyboard-first DBA studio")
+}
+.f accent_rail()>S{"▎"}
+.f soft_select(label:S,on:I)>S{?(on==1){str_concat("▎ ",label)}:{str_concat("  ",label)}}
+.f tab_bar(active:I)>S{#active{0>"[▸Explorer]  Structure  Console  Results" 1>" Explorer  [▸Structure]  Console  Results" 2>" Explorer   Structure  [▸Console]  Results" _>" Explorer   Structure   Console  [▸Results]"}}
+.f completion_row(label:S,on:I)>S{?(on==1){str_concat("▸ ",label)}:{str_concat("  ",label)}}
+.f scrim_note()>S{"░ palette / help sit above studio chrome"}

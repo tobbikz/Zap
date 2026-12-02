@@ -1,0 +1,127 @@
+m ide_buffer
+/// Lyn port of archive ide-buffer core (string-backed lines; rope stays host-side later).
+
+.f empty_title()>S{"[No Name]"}
+
+.f title(path:S)>S{
+  ?(str_len(path)==0){^"[No Name]"}
+  n:=str_len(path)
+  i:=(n-1)
+  @(i>=0){
+    ?(str_slice(path,i,(i+1))=="/"){^str_slice(path,(i+1),n)}
+    ?(i==0){^path}
+    i=(i-1)
+  }
+  path
+}
+
+.f line_count(text:S)>I{
+  ?(str_len(text)==0){^1}
+  n:=1
+  i:=0
+  len:=str_len(text)
+  @(i<len){?(str_slice(text,i,(i+1))=="\n"){n=(n+1)} i=(i+1)}
+  n
+}
+
+.f line(text:S,row:I)>S{
+  ?(row<0){^""}
+  i:=0
+  n:=str_len(text)
+  start:=0
+  idx:=0
+  @(i<=n){
+    ?(i==n){
+      ?(idx==row){^str_slice(text,start,n)}
+      i=(n+1)
+    }:{
+      ?(str_slice(text,i,(i+1))=="\n"){
+        ?(idx==row){^str_slice(text,start,i)}
+        idx=(idx+1)
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  ""
+}
+
+.f line_len(text:S,row:I)>I{str_len(line(text,row))}
+
+.f from_text(text:S)>I{str_len(text)}
+
+.f insert_at_line(text:S,row:I,col:I,chunk:S)>S{
+  cur:=line(text,row)
+  ?(col<0){col=0}
+  ?(col>str_len(cur)){col=str_len(cur)}
+  left:=str_slice(cur,0,col)
+  right:=str_slice(cur,col,str_len(cur))
+  new_line:=str_concat(left,str_concat(chunk,right))
+  out:=""
+  lc:=line_count(text)
+  r:=0
+  @(r<lc){
+    ?(r>0){out=str_concat(out,"\n")}
+    ?(r==row){out=str_concat(out,new_line)}:{out=str_concat(out,line(text,r))}
+    r=(r+1)
+  }
+  out
+}
+
+.f delete_range_line(text:S,row:I,col:I,n_del:I)>S{
+  cur:=line(text,row)
+  ?(col<0){col=0}
+  ?(n_del<0){n_del=0}
+  end:=(col+n_del)
+  ?(end>str_len(cur)){end=str_len(cur)}
+  left:=str_slice(cur,0,col)
+  right:=str_slice(cur,end,str_len(cur))
+  new_line:=str_concat(left,right)
+  out:=""
+  lc:=line_count(text)
+  r:=0
+  @(r<lc){
+    ?(r>0){out=str_concat(out,"\n")}
+    ?(r==row){out=str_concat(out,new_line)}:{out=str_concat(out,line(text,r))}
+    r=(r+1)
+  }
+  out
+}
+
+.f language_from_path(path:S)>S{
+  n:=str_len(path)
+  i:=(n-1)
+  dot:=(0-1)
+  @(i>=0){
+    c:=str_slice(path,i,(i+1))
+    ?(c=="."){dot=i i=(0-1)}:{?(c=="/"){i=(0-1)}:{i=(i-1)}}
+  }
+  ?(dot<0){^"plain"}
+  ext:=str_slice(path,(dot+1),n)
+  ?(ext=="rs"){^"rust"}
+  ?(ext=="py"){^"python"}
+  ?(ext=="ts"){^"typescript"}
+  ?(ext=="tsx"){^"typescript"}
+  ?(ext=="js"){^"javascript"}
+  ?(ext=="go"){^"go"}
+  ?(ext=="lyn"){^"lyn"}
+  ?(ext=="toml"){^"toml"}
+  ?(ext=="md"){^"markdown"}
+  ?(ext=="sql"){^"sql"}
+  "plain"
+}
+
+.f open_path(path:S)>S/io,fs{
+  raw:=read_file(path)
+  str_concat(str_concat("buffer:open ",path),str_concat("\n",raw))
+}
+
+.f dirty()>B{false}
+.f modified()>B{false}
+.f set_count()>I{1}
+.f active_index()>I{0}
+.f close_active()>S{"buffer:close"}
+.f next_buffer()>S{"buffer:next"}
+.f prev_buffer()>S{"buffer:prev"}
+.f cursor_row()>I{0}
+.f cursor_col()>I{0}

@@ -1,0 +1,132 @@
+m ide_db_oauth
+/// Pure Lyn port of archive ide-db/oauth — URL builders + token blob.
+i strutil
+i alt_engines
+
+.f oauth_path()>S{"~/.config/zap/oauth.toml"}
+
+.f env_key(driver:S)>S{
+  d:=strutil.ascii_lower(driver)
+  ?(d=="bigquery"){^"BIGQUERY_ACCESS_TOKEN"}
+  ?(d=="snowflake"){^"SNOWFLAKE_PASSWORD"}
+  "TUI_IDE_OAUTH_TOKEN"
+}
+
+.f bigquery_authorize_url(client_id:S,redirect_uri:S)>S{
+  ?(str_len(client_id)==0){^""}
+  redir:=redirect_uri
+  ?(str_len(redir)==0){redir="http://localhost"}
+  scope:="https://www.googleapis.com/auth/bigquery"
+  out:="https://accounts.google.com/o/oauth2/v2/auth?response_type=token&client_id="
+  out=str_concat(out,alt_engines.urlencode_lite(client_id))
+  out=str_concat(out,"&redirect_uri=")
+  out=str_concat(out,alt_engines.urlencode_lite(redir))
+  out=str_concat(out,"&scope=")
+  out=str_concat(out,alt_engines.urlencode_lite(scope))
+  out=str_concat(out,"&prompt=consent")
+  out
+}
+
+.f authorize_url(driver:S,client_id:S)>S{
+  d:=strutil.ascii_lower(driver)
+  ?(d=="bigquery"){^bigquery_authorize_url(client_id,"")}
+  ?(d=="snowflake"){^"https://app.snowflake.com/"}
+  ""
+}
+
+.f open_browser_cmd(url:S)>S{
+  ?(str_len(url)==0){^""}
+  str_concat("xdg-open ",url)
+}
+
+.f token_set(blob:S,driver:S,token:S)>S{
+  ?(str_len(token)==0){^blob}
+  key:=env_key(driver)
+  // remove existing key=
+  base:=blob
+  // rebuild without key
+  out:=""
+  i:=0
+  n:=str_len(base)
+  start:=0
+  line:=""
+  eq:=0
+  k:=""
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(base,start,n)
+      ?(str_len(line)>0){
+        eq=strutil.index_of(line,"=")
+        ?(eq>0){
+          k=str_slice(line,0,eq)
+          ?(k!=key){
+            ?(str_len(out)==0){out=line}:{out=str_concat(out,str_concat("\n",line))}
+          }
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(base,i)=="\n"){
+        line=str_slice(base,start,i)
+        ?(str_len(line)>0){
+          eq=strutil.index_of(line,"=")
+          ?(eq>0){
+            k=str_slice(line,0,eq)
+            ?(k!=key){
+              ?(str_len(out)==0){out=line}:{out=str_concat(out,str_concat("\n",line))}
+            }
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  line=str_concat(key,str_concat("=",token))
+  ?(str_len(out)==0){^line}
+  str_concat(out,str_concat("\n",line))
+}
+
+.f has_token(blob:S,driver:S)>B{
+  key:=env_key(driver)
+  strutil.contains(blob,str_concat(key,"="))
+}
+
+.f apply_pasted_token(driver:S,token:S,blob:S)>S{
+  ?(str_len(token)==0){^blob}
+  token_set(blob,driver,token)
+}
+
+.f blob_to_toml(blob:S)>S{
+  out:="[tokens]\n"
+  i:=0
+  n:=str_len(blob)
+  start:=0
+  line:=""
+  eq:=0
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(blob,start,n)
+      ?(str_len(line)>0){
+        eq=strutil.index_of(line,"=")
+        ?(eq>0){
+          out=str_concat(out,str_concat(str_slice(line,0,eq),str_concat(" = \"",str_concat(str_slice(line,(eq+1),str_len(line)),"\"\n"))))
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(blob,i)=="\n"){
+        line=str_slice(blob,start,i)
+        ?(str_len(line)>0){
+          eq=strutil.index_of(line,"=")
+          ?(eq>0){
+            out=str_concat(out,str_concat(str_slice(line,0,eq),str_concat(" = \"",str_concat(str_slice(line,(eq+1),str_len(line)),"\"\n"))))
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}

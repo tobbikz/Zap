@@ -1,0 +1,285 @@
+m ide_db_alt_engines
+/// Pure Lyn port of archive ide-db/alt_engines helpers (Redis/Mongo/DuckDB/cloud).
+/// Live sockets stay in zap-host.
+i strutil
+
+.f urlencode_lite(s:S)>S{
+  out:=""
+  i:=0
+  n:=str_len(s)
+  c:=""
+  @(i<n){
+    c=strutil.char_at(s,i)
+    ?(strutil.is_alpha(c)){out=str_concat(out,c)}:{
+      ?(strutil.is_digit(c)){out=str_concat(out,c)}:{
+        ?(c=="-"){out=str_concat(out,c)}:{
+          ?(c=="_"){out=str_concat(out,c)}:{
+            ?(c=="."){out=str_concat(out,c)}:{
+              ?(c=="~"){out=str_concat(out,c)}:{
+                ?(c==" "){out=str_concat(out,"%20")}:{
+                  ?(c=="@"){out=str_concat(out,"%40")}:{
+                    ?(c==":"){out=str_concat(out,"%3A")}:{
+                      ?(c=="/"){out=str_concat(out,"%2F")}:{
+                        ?(c=="?"){out=str_concat(out,"%3F")}:{
+                          ?(c=="#"){out=str_concat(out,"%23")}:{
+                            ?(c=="&"){out=str_concat(out,"%26")}:{
+                              ?(c=="="){out=str_concat(out,"%3D")}:{
+                                ?(c=="+"){out=str_concat(out,"%2B")}:{out=str_concat(out,c)}
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    i=(i+1)
+  }
+  out
+}
+
+.f connect_duckdb(path:S)>S{
+  ?(str_len(path)==0){^"duckdb::memory:"}
+  ?(path==":memory:"){^"duckdb::memory:"}
+  str_concat("duckdb:",path)
+}
+
+.f redis_url(host:S,port:I,db_index:I,user:S,password:S,tls:I)>S{
+  h:=host
+  ?(str_len(h)==0){h="127.0.0.1"}
+  p:=port
+  ?(p==0){p=6379}
+  scheme:="redis"
+  ?(tls==1){scheme="rediss"}
+  auth:=""
+  ?(str_len(user)>0){
+    auth=str_concat(urlencode_lite(user),str_concat(":",str_concat(urlencode_lite(password),"@")))
+  }:{
+    ?(str_len(password)>0){auth=str_concat(":",str_concat(urlencode_lite(password),"@"))}
+  }
+  str_concat(scheme,str_concat("://",str_concat(auth,str_concat(h,str_concat(":",str_concat(str_int(p),str_concat("/",str_int(db_index))))))))
+}
+
+.f connect_redis(host:S)>S{redis_url(host,6379,0,"","",0)}
+
+.f connect_mongo(uri:S)>S{str_concat("mongo:",uri)}
+
+.f mongo_url(host:S,port:I,database:S,user:S,password:S,tls:I)>S{
+  h:=host
+  ?(str_len(h)==0){h="127.0.0.1"}
+  p:=port
+  ?(p==0){p=27017}
+  scheme:="mongodb"
+  ?(tls==1){scheme="mongodb+srv"}
+  auth:=""
+  ?(str_len(user)>0){
+    auth=str_concat(urlencode_lite(user),str_concat(":",str_concat(urlencode_lite(password),"@")))
+  }
+  db:=database
+  ?(str_len(db)==0){db="admin"}
+  str_concat(scheme,str_concat("://",str_concat(auth,str_concat(h,str_concat(":",str_concat(str_int(p),str_concat("/",db)))))))
+}
+
+.f snowflake_configured(host:S,user:S)>B{
+  ?(str_len(host)==0){^false}
+  ?(str_len(user)==0){^false}
+  true
+}
+
+.f bigquery_configured(database:S,host:S)>B{
+  ?(str_len(database)>0){^true}
+  ?(str_len(host)>0){^true}
+  false
+}
+
+.f cloud_not_configured_message(driver:S)>S{
+  d:=strutil.ascii_lower(driver)
+  ?(d=="snowflake"){^"Snowflake: set SNOWFLAKE_ACCOUNT (+ host/user) and install `snowsql`; password via form / SNOWFLAKE_PASSWORD / env:VAR. Explorer: SHOW warehouses·databases·schemas·tables"}
+  ?(d=="bigquery"){^"BigQuery: database=project + BIGQUERY_ACCESS_TOKEN (or `gcloud auth print-access-token`); optional GOOGLE_APPLICATION_CREDENTIALS / `bq`. Explorer: datasets + recent jobs"}
+  "cloud driver not configured"
+}
+
+/// Parse Redis CLI args → newline-separated tokens (honors quotes).
+.f parse_redis_args(line:S)>S{
+  out:=""
+  cur:=""
+  i:=0
+  n:=str_len(line)
+  in_single:=0
+  in_double:=0
+  c:=""
+  n1:=""
+  @(i<n){
+    c=strutil.char_at(line,i)
+    ?(c=="'"){
+      ?(in_double==0){?(in_single==1){in_single=0}:{in_single=1} i=(i+1)}:{cur=str_concat(cur,c) i=(i+1)}
+    }:{
+      ?(c=="\""){
+        ?(in_single==0){?(in_double==1){in_double=0}:{in_double=1} i=(i+1)}:{cur=str_concat(cur,c) i=(i+1)}
+      }:{
+        ?(c=="\\"){
+          ?(in_single==1){
+            ?(i+1<n){cur=str_concat(cur,strutil.char_at(line,(i+1))) i=(i+2)}:{i=(i+1)}
+          }:{
+            ?(in_double==1){
+              ?(i+1<n){cur=str_concat(cur,strutil.char_at(line,(i+1))) i=(i+2)}:{i=(i+1)}
+            }:{cur=str_concat(cur,c) i=(i+1)}
+          }
+        }:{
+          ?(c==" "){
+            ?(in_single==0){
+              ?(in_double==0){
+                ?(str_len(cur)>0){
+                  ?(str_len(out)==0){out=cur}:{out=str_concat(out,str_concat("\n",cur))}
+                  cur=""
+                }
+                i=(i+1)
+              }:{cur=str_concat(cur,c) i=(i+1)}
+            }:{cur=str_concat(cur,c) i=(i+1)}
+          }:{
+            // other whitespace
+            ?(c=="\t"){
+              ?(in_single==0){
+                ?(in_double==0){
+                  ?(str_len(cur)>0){
+                    ?(str_len(out)==0){out=cur}:{out=str_concat(out,str_concat("\n",cur))}
+                    cur=""
+                  }
+                  i=(i+1)
+                }:{cur=str_concat(cur,c) i=(i+1)}
+              }:{cur=str_concat(cur,c) i=(i+1)}
+            }:{cur=str_concat(cur,c) i=(i+1)}
+          }
+        }
+      }
+    }
+  }
+  ?(str_len(cur)>0){
+    ?(str_len(out)==0){out=cur}:{out=str_concat(out,str_concat("\n",cur))}
+  }
+  out
+}
+
+.f redis_cmd_head(line:S)>S{
+  args:=parse_redis_args(line)
+  ?(str_len(args)==0){^""}
+  ix:=strutil.index_of(args,"\n")
+  head:=""
+  ?(ix<0){head=args}:{head=str_slice(args,0,ix)}
+  strutil.ascii_lower(head)
+}
+
+.f is_redis_read_only(line:S)>B{
+  h:=strutil.ascii_lower(redis_cmd_head(line))
+  // compare upper via lower
+  ?(h=="get"){^true}
+  ?(h=="keys"){^true}
+  ?(h=="scan"){^true}
+  ?(h=="ping"){^true}
+  ?(h=="type"){^true}
+  ?(h=="ttl"){^true}
+  ?(h=="dbsize"){^true}
+  ?(h=="info"){^true}
+  ?(h=="hgetall"){^true}
+  ?(h=="lrange"){^true}
+  ?(h=="smembers"){^true}
+  ?(h=="zrange"){^true}
+  false
+}
+
+.f first_word_lower(line:S)>S{
+  // trim start
+  i:=0
+  n:=str_len(line)
+  done:=0
+  @(done==0){
+    ?(i>=n){done=1}:{
+      c:=strutil.char_at(line,i)
+      ?(c==" "){i=(i+1)}:{?(c=="\t"){i=(i+1)}:{done=1}}
+    }
+  }
+  j:=i
+  done=0
+  @(done==0){
+    ?(j>=n){done=1}:{
+      c2:=strutil.char_at(line,j)
+      ?(c2==" "){done=1}:{?(c2=="\t"){done=1}:{j=(j+1)}}
+    }
+  }
+  strutil.ascii_lower(str_slice(line,i,j))
+}
+
+.f is_mongo_read_only(line:S)>B{
+  h:=first_word_lower(line)
+  ?(h=="find"){^true}
+  ?(h=="count"){^true}
+  ?(h=="ping"){^true}
+  ?(h=="indexes"){^true}
+  ?(h=="show"){^true}
+  false
+}
+
+.f is_es_read_only(line:S)>B{
+  // trim start manually
+  i:=0
+  n:=str_len(line)
+  done:=0
+  @(done==0){
+    ?(i>=n){done=1}:{
+      ?(strutil.char_at(line,i)==" "){i=(i+1)}:{done=1}
+    }
+  }
+  t:=str_slice(line,i,n)
+  low:=strutil.ascii_lower(t)
+  ?(strutil.starts_with(low,"get ")){^true}
+  ?(strutil.starts_with(low,"head ")){^true}
+  ?(strutil.starts_with(low,"post ")){
+    rest:=str_slice(t,5,str_len(t))
+    // trim start rest
+    r:=0
+    rn:=str_len(rest)
+    rd:=0
+    @(rd==0){?(r>=rn){rd=1}:{?(strutil.char_at(rest,r)==" "){r=(r+1)}:{rd=1}}}
+    rest=str_slice(rest,r,rn)
+    ^(strutil.contains(strutil.ascii_lower(rest),"_search"))
+  }
+  ?(strutil.starts_with(t,"{")){^true}
+  ?(strutil.contains(t," ")){^false}
+  true
+}
+
+.f duckdb_tables(source_id:S)>S{str_concat(str_concat(source_id,"/main.t\n"),str_concat(source_id,"/main.events"))}
+.f redis_key_nodes(source_id:S)>S{str_concat(str_concat(source_id,"/user:*\n"),str_concat(source_id,"/session:*"))}
+.f mongo_databases(source_id:S)>S{str_concat(str_concat(source_id,"/admin\n"),str_concat(source_id,"/app"))}
+
+/// Live session exec via native CLIs (bar D). argv_blob = newline-separated tokens.
+.f redis_exec(argv_blob:S)>S/io{cli_run("redis-cli",argv_blob)}
+.f redis_exec_line(line:S)>S/io{cli_run("redis-cli",parse_redis_args(line))}
+.f mongo_exec(argv_blob:S)>S/io{cli_run("mongosh",argv_blob)}
+.f mongo_eval(js:S)>S/io{cli_run("mongosh",str_concat("--quiet\n--eval\n",js))}
+.f duckdb_exec(db_path:S,sql:S)>S/io{
+  path:=db_path
+  ?(str_len(path)==0){path=":memory:"}
+  cli_run("duckdb",str_concat(path,str_concat("\n-c\n",sql)))
+}
+.f clickhouse_exec(sql:S)>S/io{cli_run("clickhouse-client",str_concat("--query\n",sql))}
+.f mssql_exec(sql:S)>S/io{cli_run("sqlcmd",str_concat("-Q\n",sql))}
+.f session_ping(driver:S)>S/io{
+  d:=strutil.ascii_lower(driver)
+  ?(d=="redis"){^cli_run("redis-cli","PING")}
+  ?(d=="mongo"){^cli_run("mongosh","--quiet\n--eval\ndb.runCommand({ping:1})")}
+  ?(d=="mongodb"){^cli_run("mongosh","--quiet\n--eval\ndb.runCommand({ping:1})")}
+  ?(d=="duckdb"){^cli_run("duckdb",":memory:\n-c\nSELECT 1")}
+  ?(d=="clickhouse"){^cli_run("clickhouse-client","--query\nSELECT 1")}
+  ?(d=="mssql"){^cli_run("sqlcmd","-Q\nSELECT 1")}
+  ?(d=="snowflake"){^cli_run("snowsql","-q\nSELECT 1\n-o\noutput_format=tsv\n-o\nfriendly=false")}
+  ?(d=="bigquery"){^cli_run("bq","query\n--nouse_legacy_sql\n--format=csv\nSELECT 1")}
+  ?(d=="bq"){^cli_run("bq","query\n--nouse_legacy_sql\n--format=csv\nSELECT 1")}
+  str_concat("session_ping: unsupported ",driver)
+}

@@ -1,0 +1,5 @@
+m ide_db_explorer
+/// Explorer catalog SQL — packs under `ide_db/explorer_sql/*.sql`.
+/// Host loads packs for schema/relation/column listing.
+
+.f packs_dir()>S{"app/ide_db/explorer_sql"}
