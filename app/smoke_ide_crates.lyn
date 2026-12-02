@@ -1,0 +1,45 @@
+m smoke_ide_crates
+i ide_git
+i ide_fs
+i ide_search
+i ide_buffer
+i ide_config
+i ide_plugins
+i ide_sessions
+i ide_term
+i ide_syntax
+i ide_nvim
+i ide_agents
+i ide_lsp
+i ide_dap
+i ide_db.alt_engines
+
+f main()>U/io,fs{
+  root:=ide_git.discover("/home/iks/Projects/zap")
+  ?(str_len(root)==0){root=ide_git.discover(".")}
+  print(str_concat("git_root=",root))
+  ?(str_len(root)>0){
+    print(str_concat("git_branch=",ide_git.branch(root)))
+    print(str_concat("git_kind=",ide_git.remote_kind(root)))
+  }
+  files:=ide_fs.list_workspace_files("/home/iks/Projects/zap")
+  print(str_concat("fs_bytes=",str_int(str_len(files))))
+  hits:=ide_search.search_project("/home/iks/Projects/zap/app","PARITY",20)
+  print(str_concat("search_bytes=",str_int(str_len(hits))))
+  print(str_concat("buf_lines=",str_int(ide_buffer.line_count("a\nb\nc"))))
+  print(str_concat("buf_lang=",ide_buffer.language_from_path("app/app.lyn")))
+  print(str_concat("cfg=",ide_config.load()))
+  print(str_concat("theme=",ide_config.theme_name()))
+  print(str_concat("plugins=",ide_plugins.load()))
+  print(str_concat("plug_run=",ide_plugins.run("example.echo","/tmp","/tmp/x",1)))
+  print(str_concat("sessions=",ide_sessions.load()))
+  print(str_concat("shell=",ide_term.default_shell()))
+  print(str_concat("term=",ide_term.spawn_pane("/tmp",80,24)))
+  print(str_concat("syn=",ide_syntax.highlight_line("SELECT * FROM t")))
+  print(str_concat("redis_ping=",ide_db.alt_engines.session_ping("redis")))
+  print(str_concat("nvim=",ide_nvim.which_nvim()))
+  print(str_concat("agents=",ide_agents.load()))
+  print(str_concat("lsp=",ide_lsp.probe("rust")))
+  print(str_concat("dap=",ide_dap.resolve_adapter("")))
+  print("ide_crates_smoke_ok")
+}

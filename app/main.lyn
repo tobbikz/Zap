@@ -1,0 +1,7 @@
+m main
+/// Compat note: Studio entry is `app/app.lyn` so dotted `ide_db.*` imports resolve.
+/// `cargo run -p zap` already defaults there. This shim only prints the path.
+i ide_core
+f main()>U/io{
+  print(str_concat(ide_core.product_name(), " entry → app/app.lyn (cargo run -p zap)"))
+}

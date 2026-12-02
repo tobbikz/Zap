@@ -1,0 +1,16 @@
+m ide_db_studio
+/// Studio product face — paging/SQL shaping in Lyn; session/exec still host.
+/// Host owns mutable console/grid/txn state until those move here.
+i query_paging
+i cli_tools
+i explain_format
+i dump_restore
+
+.f page_size_default()>I{query_paging.result_page_size()}
+.f next_limit(cur:I)>I{query_paging.next_select_limit_preset(cur)}
+.f page_sql(sql:S,page:I,size:I)>S{query_paging.paginate_select_sql(sql,page,size)}
+.f dump_tool(driver:S)>S{cli_tools.dump_cli_for_driver(driver)}
+.f restore_tool(driver:S)>S{cli_tools.restore_cli_for_driver(driver)}
+.f supports_dump(driver:S)>B{cli_tools.driver_supports_dump_restore(driver)}
+.f dump()>S/io,fs{dump_restore.dump_active()}
+.f restore()>S/io,fs{dump_restore.restore_active()}

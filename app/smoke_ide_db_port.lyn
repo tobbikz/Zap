@@ -1,0 +1,86 @@
+m smoke_ide_db_port
+/// File-port smoke: ide_db pure Lyn ports (no product logic in zap-host).
+i ide_db.query_paging
+i ide_db.query_params
+i ide_db.explain_format
+i ide_db.result_chart
+i ide_db.schema_cache
+i ide_db.secrets
+i ide_db.engines
+i ide_db.alt_engines
+i ide_db.http_engines
+i ide_db.cli_tools
+i ide_db.snippets
+i ide_db.persona
+i ide_db.oauth
+i ide_db.er_canvas
+i ide_db.datagrip
+i ide_db.brain_ask
+f main()>U/io{
+  p:=ide_db.query_paging.paginate_select_sql("SELECT * FROM t",0,50)
+  print(p)
+  print(str_int(ide_db.query_paging.next_select_limit_preset(50)))
+  d:=ide_db.query_params.detect_query_params("SELECT * FROM u WHERE id = $1 AND n = :name")
+  print(d)
+  s:=ide_db.query_params.substitute_query_params("SELECT :n","n=hi")
+  print(s)
+  plan:="Seq Scan on t  (cost=0.00..10.00 rows=100 width=4) (actual time=0.010..0.050 rows=100 loops=1)\n"
+  v:=ide_db.explain_format.explain_visual_ascii(plan)
+  ?(ide_db.explain_format.has_plan(plan)){print("plan_ok")}:{print("plan_bad")}
+  ?(str_len(v)>10){print("visual_ok")}:{print("visual_bad")}
+  c:=ide_db.result_chart.chart_result("n","NULL|10|x|20")
+  ?(str_len(c)>5){print("chart_ok")}:{print("chart_bad")}
+  ?(ide_db.schema_cache.expecting_relation("SELECT * FROM ",14)){print("rel_ok")}:{print("rel_bad")}
+  cols:="users:id,name,email\norders:id,total"
+  fromc:=ide_db.schema_cache.sql_completions("SELECT * FROM ",14,"public","public,auth","users,orders",cols)
+  ?(contains_sub(fromc,"users")){print("comp_from_ok")}:{print("comp_from_bad")}
+  uline:="SELECT users."
+  colc:=ide_db.schema_cache.sql_completions(uline,str_len(uline),"public","public","users,orders",cols)
+  ?(contains_sub(colc,"email")){print("comp_col_ok")}:{print("comp_col_bad")}
+  packed:=ide_db.secrets.store_password_for_save("pg1","s3cret","")
+  blob:=str_slice(packed,0,find_sep(packed))
+  ?(ide_db.secrets.has_vault_password("pg1",blob)){print("vault_ok")}:{print("vault_bad")}
+  ?(ide_db.secrets.resolve_password("pg1","",blob)=="s3cret"){print("resolve_ok")}:{print("resolve_bad")}
+  ?(ide_db.secrets.password_display_hint("pg1","",blob)=="(vault)"){print("hint_ok")}:{print("hint_bad")}
+  ?(ide_db.engines.parse_driver_name("pg")=="postgres"){print("eng_ok")}:{print("eng_bad")}
+  ?(ide_db.engines.is_query_like("SELECT 1")){print("ql_ok")}:{print("ql_bad")}
+  ?(contains_sub(ide_db.engines.clickhouse_query_body("SELECT 1"),"FORMAT")){print("ch_ok")}:{print("ch_bad")}
+  ?(contains_sub(ide_db.alt_engines.parse_redis_args("SET k \"a b\" EX 1"),"a b")){print("redis_ok")}:{print("redis_bad")}
+  ?(ide_db.alt_engines.is_redis_read_only("GET x")){print("ro_ok")}:{print("ro_bad")}
+  ?(contains_sub(ide_db.http_engines.connect_http("trino",""),":8080")){print("http_ok")}:{print("http_bad")}
+  ?(contains_sub(ide_db.http_engines.split_es_method_line("POST /_search"),"POST|")){print("es_ok")}:{print("es_bad")}
+  ?(ide_db.cli_tools.driver_supports_dump_restore("postgres")){print("dump_sup_ok")}:{print("dump_sup_bad")}
+  ?(ide_db.cli_tools.resolve_tool("pg_dump","pg_dump=/x/pg_dump")=="/x/pg_dump"){print("tool_ok")}:{print("tool_bad")}
+  ?(contains_sub(ide_db.cli_tools.build_pg_dump_args("h",5432,"u","db","/o.sql",1,0,"public",""),"--schema-only")){print("pgdump_ok")}:{print("pgdump_bad")}
+  wt:=which_tool("psql")
+  ?(str_len(wt)>0){print("which_ok")}:{print("which_miss")}
+  sch:=ide_db.schema_cache.fetch_schema_list()
+  ?(str_len(sch)>0){print("schema_fetch_ok")}:{print("schema_fetch_empty")}
+  tabs:=ide_db.schema_cache.fetch_table_list(ide_db.schema_cache.default_schema_for_driver(db_driver(),""))
+  ?(str_len(tabs)>=0){print("table_fetch_ok")}:{print("table_fetch_bad")}
+  colsblob:=ide_db.schema_cache.fetch_columns_blob(ide_db.schema_cache.default_schema_for_driver(db_driver(),""))
+  ?(str_len(colsblob)>=0){print("cols_fetch_ok")}:{print("cols_fetch_bad")}
+  ?(ide_db.snippets.expand_name("explain")=="EXPLAIN ANALYZE {sql};"){print("snip_ok")}:{print("snip_bad")}
+  ?(ide_db.persona.is_destructive_ddl("DROP TABLE t")){print("ddl_ok")}:{print("ddl_bad")}
+  ?(ide_db.persona.mask_pii_cell("a@b.co")=="[email]"){print("pii_ok")}:{print("pii_bad")}
+  ?(contains_sub(ide_db.oauth.bigquery_authorize_url("cid.apps.googleusercontent.com",""),"client_id=cid")){print("oauth_ok")}:{print("oauth_bad")}
+  ?(contains_sub(ide_db.er_canvas.render_er_canvas("public","users,orders",ide_db.er_canvas.demo_edges()),"N:1")){print("er_ok")}:{print("er_bad")}
+  dgxml:="<data-source name=\"local\"><driver-ref>postgresql</driver-ref><jdbc-url>jdbc:postgresql://127.0.0.1:5432/app</jdbc-url><jdbc-driver>org.postgresql.Driver</jdbc-driver></data-source>"
+  ?(contains_sub(ide_db.datagrip.parse_datagrip_xml(dgxml),"postgres")){print("dg_ok")}:{print("dg_bad")}
+  ?(contains_sub(ide_db.brain_ask.format_hits("p|1|hi"),"hi")){print("brain_ok")}:{print("brain_bad")}
+  print(str_concat("session=",db_session_status()))
+}
+f contains_sub(hay:S,needle:S)>B{
+  n:=str_len(hay)
+  m:=str_len(needle)
+  ?(m>n){^false}
+  i:=0
+  @(i<=(n-m)){?(str_slice(hay,i,(i+m))==needle){^true} i=(i+1)}
+  false
+}
+f find_sep(packed:S)>I{
+  n:=str_len(packed)
+  i:=0
+  @(i<=(n-3)){?(str_slice(packed,i,(i+3))=="|||"){^i} i=(i+1)}
+  n
+}

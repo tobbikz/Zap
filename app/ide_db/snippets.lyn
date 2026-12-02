@@ -1,0 +1,86 @@
+m ide_db_snippets
+/// Pure Lyn port of archive ide-db/snippets — built-in catalog + expand.
+i strutil
+
+.f snippets_dir()>S{"~/.config/zap/snippets"}
+
+/// One snippet per line: `name|||body`
+.f builtin_catalog()>S{
+  "select_limit|||SELECT * FROM $0 LIMIT 100;\nselect_star|||SELECT * FROM {table} LIMIT 50;\nexplain|||EXPLAIN ANALYZE {sql};\n"
+}
+
+.f example_snippet_body()>S{"-- snippet: select_limit\nSELECT * FROM $0 LIMIT 100;\n"}
+
+.f list_snippet_names(catalog:S)>S{
+  out:=""
+  i:=0
+  n:=str_len(catalog)
+  start:=0
+  line:=""
+  bar:=0
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(catalog,start,n)
+      ?(str_len(line)>0){
+        bar=strutil.index_of(line,"|||")
+        ?(bar>0){
+          ?(str_len(out)==0){out=str_slice(line,0,bar)}:{out=str_concat(out,str_concat("\n",str_slice(line,0,bar)))}
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(catalog,i)=="\n"){
+        line=str_slice(catalog,start,i)
+        ?(str_len(line)>0){
+          bar=strutil.index_of(line,"|||")
+          ?(bar>0){
+            ?(str_len(out)==0){out=str_slice(line,0,bar)}:{out=str_concat(out,str_concat("\n",str_slice(line,0,bar)))}
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f expand(name:S,catalog:S)>S{
+  cat:=catalog
+  ?(str_len(cat)==0){cat=builtin_catalog()}
+  i:=0
+  n:=str_len(cat)
+  start:=0
+  line:=""
+  bar:=0
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(cat,start,n)
+      ?(str_len(line)>0){
+        bar=strutil.index_of(line,"|||")
+        ?(bar>0){
+          ?(str_slice(line,0,bar)==name){^str_slice(line,(bar+3),str_len(line))}
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(cat,i)=="\n"){
+        line=str_slice(cat,start,i)
+        ?(str_len(line)>0){
+          bar=strutil.index_of(line,"|||")
+          ?(bar>0){
+            ?(str_slice(line,0,bar)==name){^str_slice(line,(bar+3),str_len(line))}
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  ""
+}
+
+.f list_snippets()>S{list_snippet_names(builtin_catalog())}
+.f snippet_count()>I{3}
+.f expand_name(name:S)>S{expand(name,builtin_catalog())}
+.f ensure_example_snippet()>S{example_snippet_body()}

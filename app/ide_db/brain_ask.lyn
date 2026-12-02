@@ -1,0 +1,82 @@
+m ide_db_brain_ask
+/// Pure Lyn face for archive ide-db/brain_ask — SQL/CLI shape; exec = host.
+i strutil
+
+.f available()>B{false}
+.f status()>S{"brain_ask: wire BRAIN_CLI / BRAIN_DSN via host; helpers below are pure"}
+
+.f consult_sql(query:S)>S{
+  // parameterized shape for host bind
+  str_concat("SELECT chunk_text, path, score FROM brain.consult('",str_concat(query,"'::text, 12) ORDER BY score DESC NULLS LAST"))
+}
+
+.f format_hit(path:S,score:S,text:S)>S{
+  ?(str_len(path)==0){^text}
+  str_concat("[",str_concat(path,str_concat(" · ",str_concat(score,str_concat("]\n",text)))))
+}
+
+.f format_hits(blob:S)>S{
+  // blob lines: path|score|text  (text may not contain |)
+  ?(str_len(blob)==0){^"(no hits from brain.consult)"}
+  out:=""
+  i:=0
+  n:=str_len(blob)
+  start:=0
+  line:=""
+  p1:=0
+  p2:=0
+  first:=1
+  path:=""
+  rest:=""
+  score:=""
+  text:=""
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(blob,start,n)
+      ?(str_len(line)>0){
+        p1=strutil.index_of(line,"|")
+        ?(p1>=0){
+          rest=str_slice(line,(p1+1),str_len(line))
+          p2=strutil.index_of(rest,"|")
+          ?(p2>=0){
+            path=str_slice(line,0,p1)
+            score=str_slice(rest,0,p2)
+            text=str_slice(rest,(p2+1),str_len(rest))
+            ?(first==0){out=str_concat(out,"\n\n---\n\n")}
+            out=str_concat(out,format_hit(path,score,text))
+            first=0
+          }
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(blob,i)=="\n"){
+        line=str_slice(blob,start,i)
+        ?(str_len(line)>0){
+          p1=strutil.index_of(line,"|")
+          ?(p1>=0){
+            rest=str_slice(line,(p1+1),str_len(line))
+            p2=strutil.index_of(rest,"|")
+            ?(p2>=0){
+              path=str_slice(line,0,p1)
+              score=str_slice(rest,0,p2)
+              text=str_slice(rest,(p2+1),str_len(rest))
+              ?(first==0){out=str_concat(out,"\n\n---\n\n")}
+              out=str_concat(out,format_hit(path,score,text))
+              first=0
+            }
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  ?(str_len(out)==0){^"(no hits from brain.consult)"}
+  out
+}
+
+.f brain_ask_stub(query:S)>S{
+  ?(str_len(query)==0){^"brain: empty query"}
+  str_concat("-- asked: ",str_concat(query,"\n(host: brain ask / brain.consult)"))
+}

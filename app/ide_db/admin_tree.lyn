@@ -1,0 +1,6 @@
+m ide_db_admin_tree
+/// Admin Explorer layout SSOT — `ide_db/admin_tree.toml` + `admin_sql/*.sql`.
+/// Host loader only; product edits happen in the toml / .sql packs.
+
+.f tree_path()>S{"app/ide_db/admin_tree.toml"}
+.f packs_dir()>S{"app/ide_db/admin_sql"}

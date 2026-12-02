@@ -1,0 +1,52 @@
+m ide_db_query_paging
+/// Pure Lyn port of archive ide-db/query_paging.
+i strutil
+
+.f result_page_size()>I{50}
+.f max_fetch_rows()>I{5000}
+.f select_limit_presets()>L[I]{[50,100,200,500,0]}
+
+.f has_limit_clause(sql:S)>B{
+  ?(strutil.contains(sql," limit ")){^true}
+  ?(strutil.contains(sql," LIMIT ")){^true}
+  ?(strutil.contains(sql,"\nlimit ")){^true}
+  ?(strutil.contains(sql,"\nLIMIT ")){^true}
+  false
+}
+
+.f is_paged_query(sql:S)>B{
+  ?(strutil.starts_with(sql,"SELECT")){^true}
+  ?(strutil.starts_with(sql,"select")){^true}
+  ?(strutil.starts_with(sql,"WITH")){^true}
+  ?(strutil.starts_with(sql,"with")){^true}
+  ?(strutil.contains(sql,"\nSELECT")){^true}
+  ?(strutil.contains(sql,"\nselect")){^true}
+  false
+}
+
+.f next_select_limit_preset(current:I)>I{
+  ?(current==50){^100}
+  ?(current==100){^200}
+  ?(current==200){^500}
+  ?(current==500){^0}
+  ?(current==0){^50}
+  50
+}
+
+.f paginate_select_sql(sql:S,page:I,page_size:I)>S{
+  trimmed:=strutil.trim_semi(sql)
+  ?(str_len(trimmed)==0){^sql}
+  ?(page_size==0){
+    ?(is_paged_query(trimmed)){
+      ?(has_limit_clause(trimmed)){^sql}
+      ^str_concat(trimmed,str_concat(" LIMIT ",str_int(max_fetch_rows())))
+    }
+    ^sql
+  }
+  ?(is_paged_query(trimmed)){
+    ?(has_limit_clause(trimmed)){^sql}
+    off:=(page*page_size)
+    ^str_concat(trimmed,str_concat(" LIMIT ",str_concat(str_int(page_size),str_concat(" OFFSET ",str_int(off)))))
+  }
+  sql
+}

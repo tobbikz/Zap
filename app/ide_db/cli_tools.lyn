@@ -1,0 +1,229 @@
+m ide_db_cli_tools
+/// Pure Lyn port of archive ide-db/cli_tools + dump/restore arg builders.
+/// Spawning binaries stays in zap-host; here: resolve candidates + argv shapes.
+i strutil
+i engines
+
+.f known_tools()>S{"pg_dump\npg_restore\npsql\nmysqldump\nmysql\nsqlite3\nmongodump\nredis-cli"}
+
+.f missing_tool_hint(tool:S)>S{
+  str_concat(tool," not found — install postgresql-client / mysql-client, or set database.tool_paths in ~/.config/zap/config.toml")
+}
+
+/// Newline-separated candidate absolute paths (unix-first).
+.f candidate_paths(tool:S)>S{
+  t:=tool
+  out:=str_concat("/usr/bin/",t)
+  out=str_concat(out,str_concat("\n",str_concat("/usr/local/bin/",t)))
+  out=str_concat(out,str_concat("\n",str_concat("/opt/homebrew/bin/",t)))
+  out=str_concat(out,str_concat("\n",str_concat("/usr/pgsql-16/bin/",t)))
+  out=str_concat(out,str_concat("\n",str_concat("/usr/pgsql-15/bin/",t)))
+  out=str_concat(out,str_concat("\n",str_concat("/usr/pgsql-14/bin/",t)))
+  out
+}
+
+/// overrides_blob lines: `tool=/abs/path`. Empty override → first candidate.
+.f override_get(overrides_blob:S,tool:S)>S{
+  i:=0
+  n:=str_len(overrides_blob)
+  start:=0
+  line:=""
+  eq:=0
+  key:=""
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(overrides_blob,start,n)
+      ?(str_len(line)>0){
+        eq=strutil.index_of(line,"=")
+        ?(eq>0){
+          key=str_slice(line,0,eq)
+          ?(key==tool){^str_slice(line,(eq+1),str_len(line))}
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(overrides_blob,i)=="\n"){
+        line=str_slice(overrides_blob,start,i)
+        ?(str_len(line)>0){
+          eq=strutil.index_of(line,"=")
+          ?(eq>0){
+            key=str_slice(line,0,eq)
+            ?(key==tool){^str_slice(line,(eq+1),str_len(line))}
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  ""
+}
+
+.f first_line(blob:S)>S{
+  ix:=strutil.index_of(blob,"\n")
+  ?(ix<0){^blob}
+  str_slice(blob,0,ix)
+}
+
+/// Prefer override, else first candidate (existence check = host).
+.f resolve_tool(tool:S,overrides_blob:S)>S{
+  o:=override_get(overrides_blob,tool)
+  ?(str_len(o)>0){^o}
+  first_line(candidate_paths(tool))
+}
+
+.f which_on_path(tool:S)>S{resolve_tool(tool,"")}
+
+.f dump_cli_for_driver(driver:S)>S{
+  d:=engines.parse_driver_name(driver)
+  ?(d=="postgres"){^"pg_dump"}
+  ?(d=="mysql"){^"mysqldump"}
+  ?(d=="sqlite"){^"sqlite3"}
+  ?(d=="duckdb"){^""}
+  ?(d=="mssql"){^""}
+  ?(d=="clickhouse"){^""}
+  ""
+}
+
+.f restore_cli_for_driver(driver:S)>S{
+  d:=engines.parse_driver_name(driver)
+  ?(d=="postgres"){^"psql"}
+  ?(d=="mysql"){^"mysql"}
+  ?(d=="sqlite"){^"sqlite3"}
+  ""
+}
+
+.f driver_supports_dump_restore(driver:S)>B{
+  d:=engines.parse_driver_name(driver)
+  ?(d=="postgres"){^true}
+  ?(d=="mysql"){^true}
+  ?(d=="sqlite"){^true}
+  ?(d=="mssql"){^true}
+  ?(d=="clickhouse"){^true}
+  ?(d=="duckdb"){^true}
+  false
+}
+
+.f driver_supports_schema_compare(driver:S)>B{driver_supports_dump_restore(driver)}
+
+.f dump_outfile_name(db:S,stamp:S,schema_tag:S)>S{
+  ?(str_len(schema_tag)==0){^str_concat(db,str_concat("-",str_concat(stamp,".sql")))}
+  str_concat(schema_tag,str_concat(db,str_concat("-",str_concat(stamp,".sql"))))
+}
+
+/// Newline argv for pg_dump (no binary). tables_csv: `schema.table,…` schemas_csv: `s1,s2`.
+.f build_pg_dump_args(host:S,port:I,user:S,db:S,out_path:S,schema_only:I,data_only:I,schemas_csv:S,tables_csv:S)>S{
+  p:=port
+  ?(p==0){p=5432}
+  out:="-h"
+  out=str_concat(out,str_concat("\n",host))
+  out=str_concat(out,"\n-p")
+  out=str_concat(out,str_concat("\n",str_int(p)))
+  out=str_concat(out,"\n-U")
+  out=str_concat(out,str_concat("\n",user))
+  out=str_concat(out,"\n-d")
+  out=str_concat(out,str_concat("\n",db))
+  out=str_concat(out,"\n-f")
+  out=str_concat(out,str_concat("\n",out_path))
+  out=str_concat(out,"\n--no-owner\n--no-acl")
+  ?(schema_only==1){out=str_concat(out,"\n--schema-only")}
+  ?(data_only==1){out=str_concat(out,"\n--data-only")}
+  i:=0
+  n:=str_len(schemas_csv)
+  start:=0
+  item:=""
+  @(i<=n){
+    ?(i==n){
+      item=str_slice(schemas_csv,start,n)
+      ?(str_len(item)>0){out=str_concat(out,str_concat("\n-n\n",item))}
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(schemas_csv,i)==","){
+        item=str_slice(schemas_csv,start,i)
+        ?(str_len(item)>0){out=str_concat(out,str_concat("\n-n\n",item))}
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  i=0
+  n=str_len(tables_csv)
+  start=0
+  @(i<=n){
+    ?(i==n){
+      item=str_slice(tables_csv,start,n)
+      ?(str_len(item)>0){out=str_concat(out,str_concat("\n-t\n",item))}
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(tables_csv,i)==","){
+        item=str_slice(tables_csv,start,i)
+        ?(str_len(item)>0){out=str_concat(out,str_concat("\n-t\n",item))}
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f build_mysqldump_args(host:S,port:I,user:S,db:S,schema_only:I,data_only:I,tables_csv:S)>S{
+  p:=port
+  ?(p==0){p=3306}
+  out:="-h"
+  out=str_concat(out,str_concat("\n",host))
+  out=str_concat(out,"\n-P")
+  out=str_concat(out,str_concat("\n",str_int(p)))
+  out=str_concat(out,"\n-u")
+  out=str_concat(out,str_concat("\n",user))
+  ?(schema_only==1){out=str_concat(out,"\n--no-data")}
+  ?(data_only==1){out=str_concat(out,"\n--no-create-info")}
+  out=str_concat(out,str_concat("\n",db))
+  i:=0
+  n:=str_len(tables_csv)
+  start:=0
+  item:=""
+  dot:=0
+  @(i<=n){
+    ?(i==n){
+      item=str_slice(tables_csv,start,n)
+      ?(str_len(item)>0){
+        dot=strutil.index_of(item,".")
+        ?(dot>=0){item=str_slice(item,(dot+1),str_len(item))}
+        out=str_concat(out,str_concat("\n",item))
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(tables_csv,i)==","){
+        item=str_slice(tables_csv,start,i)
+        ?(str_len(item)>0){
+          dot=strutil.index_of(item,".")
+          ?(dot>=0){item=str_slice(item,(dot+1),str_len(item))}
+          out=str_concat(out,str_concat("\n",item))
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f build_psql_restore_args(host:S,port:I,user:S,db:S,dump_path:S)>S{
+  p:=port
+  ?(p==0){p=5432}
+  out:="-h"
+  out=str_concat(out,str_concat("\n",host))
+  out=str_concat(out,"\n-p")
+  out=str_concat(out,str_concat("\n",str_int(p)))
+  out=str_concat(out,"\n-U")
+  out=str_concat(out,str_concat("\n",user))
+  out=str_concat(out,"\n-d")
+  out=str_concat(out,str_concat("\n",db))
+  out=str_concat(out,"\n-v\nON_ERROR_STOP=1\n-f")
+  out=str_concat(out,str_concat("\n",dump_path))
+  out
+}
+
+.f build_sqlite_dump_args(db_file:S)>S{str_concat(db_file,"\n.dump")}
+
+.f build_sqlite_restore_args(db_file:S)>S{db_file}

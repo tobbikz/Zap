@@ -1,0 +1,9 @@
+m ide_app_main
+i ide_core
+i ide_app.app
+.f boot_banner()>S{str_concat(str_concat(ide_core.product_name()," "),ide_core.version())}
+.f run()>U/io,tui{
+  print(boot_banner())
+  frames:=ide_app.app.run_scripted(20)
+  print(str_concat("zap: session ok frames=",str_int(frames)))
+}

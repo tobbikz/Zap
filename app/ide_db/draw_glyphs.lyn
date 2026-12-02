@@ -1,0 +1,24 @@
+m ide_db_draw_glyphs
+/// Chart glyphs (pure Lyn). Rich blocks on by default.
+
+.f rich_blocks()>B{true}
+.f set_rich_blocks(on:B)>B{on}
+.f bar()>S{"█"}
+.f shade()>S{"░"}
+.f spark_floor()>S{"▁"}
+.f pie_wedge()>S{"●"}
+
+/// t in 0..100 → spark glyph.
+.f spark_at(t:I)>S{
+  u:=t
+  ?(u<0){u=0}
+  ?(u>100){u=100}
+  ?(u<7){^"▁"}
+  ?(u<19){^"▂"}
+  ?(u<32){^"▃"}
+  ?(u<44){^"▄"}
+  ?(u<57){^"▅"}
+  ?(u<69){^"▆"}
+  ?(u<82){^"▇"}
+  "█"
+}

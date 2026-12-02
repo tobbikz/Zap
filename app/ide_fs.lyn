@@ -1,0 +1,122 @@
+m ide_fs
+/// Lyn port of archive ide-fs — workspace listing via `fs_list_dir`.
+
+.f strip_extended_prefix(path:S)>S{path}
+
+.f join_path(root:S,name:S)>S{
+  ?(str_len(root)==0){^name}
+  last:=str_slice(root,(str_len(root)-1),str_len(root))
+  ?(last=="/"){^str_concat(root,name)}
+  str_concat(root,str_concat("/",name))
+}
+
+.f list_dir_blob(root:S)>S/io{fs_list_dir(root)}
+
+.f list_workspace_files(root:S)>S/io{
+  blob:=fs_list_dir(root)
+  out:=""
+  i:=0
+  n:=str_len(blob)
+  start:=0
+  @(i<=n){
+    ?(i==n){
+      ?(start<n){
+        line:=str_slice(blob,start,n)
+        ?(str_len(line)>=3){
+          kind:=str_slice(line,0,1)
+          name:=str_slice(line,2,str_len(line))
+          ?(kind=="F"){
+            ?(str_len(out)>0){out=str_concat(out,"\n")}
+            out=str_concat(out,join_path(root,name))
+          }
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(str_slice(blob,i,(i+1))=="\n"){
+        line2:=str_slice(blob,start,i)
+        ?(str_len(line2)>=3){
+          kind2:=str_slice(line2,0,1)
+          name2:=str_slice(line2,2,str_len(line2))
+          ?(kind2=="F"){
+            ?(str_len(out)>0){out=str_concat(out,"\n")}
+            out=str_concat(out,join_path(root,name2))
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f flat_entries(root:S)>S/io{
+  blob:=fs_list_dir(root)
+  out:=""
+  i:=0
+  n:=str_len(blob)
+  start:=0
+  @(i<=n){
+    ?(i==n){
+      ?(start<n){
+        line:=str_slice(blob,start,n)
+        ?(str_len(line)>=3){
+          kind:=str_slice(line,0,1)
+          name:=str_slice(line,2,str_len(line))
+          row:=name
+          ?(kind=="D"){row=str_concat(name,"/")}
+          ?(str_len(out)>0){out=str_concat(out,"\n")}
+          out=str_concat(out,row)
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(str_slice(blob,i,(i+1))=="\n"){
+        line2:=str_slice(blob,start,i)
+        ?(str_len(line2)>=3){
+          kind2:=str_slice(line2,0,1)
+          name2:=str_slice(line2,2,str_len(line2))
+          row2:=name2
+          ?(kind2=="D"){row2=str_concat(name2,"/")}
+          ?(str_len(out)>0){out=str_concat(out,"\n")}
+          out=str_concat(out,row2)
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f open_workspace(root:S)>S/io{
+  blob:=fs_list_dir(root)
+  ?(str_slice(blob,0,10)=="fs_list_dir"){^str_concat("fs:error ",blob)}
+  str_concat("fs:open ",root)
+}
+
+.f root_name(root:S)>S{
+  n:=str_len(root)
+  ?(n==0){^"."}
+  i:=(n-1)
+  @(i>=0){
+    ?(str_slice(root,i,(i+1))=="/"){^str_slice(root,(i+1),n)}
+    ?(i==0){^root}
+    i=(i-1)
+  }
+  root
+}
+
+.f is_dir_entry(name:S)>B{
+  ?(str_len(name)==0){^false}
+  last:=str_slice(name,(str_len(name)-1),str_len(name))
+  ?(last=="/"){^true}
+  false
+}
+
+.f move_up(sel:I)>I{?(sel>0){(sel-1)}:{0}}
+.f move_down(sel:I,len:I)>I{?((sel+1)<len){(sel+1)}:{sel}}
+.f selected()>I{0}
+.f entry_depth(_row:I)>I{0}
+.f toggle_expand(name:S)>S{str_concat("fs:toggle ",name)}

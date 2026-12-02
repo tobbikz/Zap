@@ -1,0 +1,57 @@
+m ide_nvim
+/// Lyn port of archive ide-nvim — PATH/config probe + session stubs (embed later).
+
+i ide_config
+
+.f hay_has(hay:S,needle:S)>B{
+  ?(str_len(needle)==0){^true}
+  n:=str_len(hay)
+  m:=str_len(needle)
+  ?(m>n){^false}
+  i:=0
+  @(i<=(n-m)){?(str_slice(hay,i,(i+m))==needle){^true} i=(i+1)}
+  false
+}
+
+.f which_nvim()>S/io{
+  cfg:=ide_config.nvim_binary()
+  ?(str_len(cfg)>0){^cfg}
+  w:=which_tool("nvim")
+  ?(str_len(w)>0){^w}
+  "/usr/bin/nvim"
+}
+
+.f is_host_chord(code:S,mods:S)>B{?(code=="tab"){?(mods=="ctrl"){true}:{false}}:{false}}
+.f key_to_nvim(code:S,mods:S)>S{?(mods==""){code}:{str_concat("<",str_concat(mods,str_concat("-",str_concat(code,">"))))}}
+
+.f session_start(cwd:S,cols:I,rows:I)>S/io{
+  bin:=which_nvim()
+  str_concat("nvim:started bin=",str_concat(bin,str_concat(" cwd=",str_concat(cwd,str_concat(" cols=",str_concat(str_int(cols),str_concat(" rows=",str_int(rows))))))))
+}
+
+.f session_mode()>S{"n"}
+.f session_mode_live()>S{"n"}
+
+.f is_astronvim()>B/io{
+  app0:=ide_config.nvim_appname()
+  ?(str_len(app0)==0){
+    out0:=cli_run("sh","-c\ntest -f \"$HOME/.config/nvim/lua/astronvim/init.lua\" && echo yes || echo no")
+    ^hay_has(out0,"yes")
+  }
+  probe:=str_concat("test -f \"$HOME/.config/",str_concat(app0,"/lua/astronvim/init.lua\" && echo yes || echo no"))
+  out:=cli_run("sh",str_concat("-c\n",probe))
+  hay_has(out,"yes")
+}
+
+.f code_help_text()>S{"Zap Code · Neovim embed — host chords stay with Zap"}
+.f dirty_buf_count()>I{0}
+.f diagnostic_error_count()>I{0}
+.f diagnostic_warn_count()>I{0}
+.f list_buf_names()>L[S]{["[No Name]"]}
+.f snapshot_mode()>S{"n"}
+.f snapshot_size()>L[I]{[80,24]}
+.f input_keys(keys:S)>S{str_concat("nvim:input ",keys)}
+.f open_file(path:S)>S{str_concat("nvim:open ",path)}
+.f open_file_at(path:S,line:I,col:I)>S{str_concat("nvim:open ",str_concat(path,str_concat(":",str_concat(str_int(line),str_concat(":",str_int(col))))))}
+.f write_all()>S{"nvim:write_all ok"}
+.f quit()>S{"nvim:quit"}

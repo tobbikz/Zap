@@ -1,0 +1,14 @@
+[package]
+name = "zap"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Zap Database Studio — Lyn app + Zap host kit"
+
+[[bin]]
+name = "zap"
+path = "src/main.rs"
+
+[dependencies]
+lyn = { workspace = true }
+zap-host = { workspace = true }

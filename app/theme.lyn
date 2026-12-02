@@ -1,0 +1,12 @@
+m theme
+.f theme_count()>I{7}
+.f theme_name(i:I)>S{#i{0>"black" 1>"dark" 2>"nord" 3>"mocha" 4>"tokyo" 5>"dracula" 6>"white" _>"black"}}
+.f theme_next(i:I)>I{
+  n:=(i+1)
+  ?(n>=7){0}:{n}
+}
+.f masthead(_theme:I)>S{"Zap"}
+.f footer_db_home()>S{"Enter open · A add · P palette · Space discover · ? help · Tab workspaces"}
+.f footer_studio(pane:I)>S{#pane{0>"Enter open · / filter · F type · z collapse · [ ] source · Tab" 1>"Structure · Enter open · e edit · Tab" 2>"F5 run · Tab complete · ; snippet · E explain · P palette" _>"c chart · n/b page · / WHERE · o ORDER · x/X export · a actions · l lim"}}
+.f density_label(compact:I)>S{?(compact==1){"compact"}:{"comfortable"}}
+.f completions_chrome()>S{"▾ completions · ↑↓ · Enter insert · Esc clear · Tab refresh"}

@@ -1,0 +1,25 @@
+m ide_term
+/// Lyn port of archive ide-term — shell probe + command spawn via host CLI.
+
+.f default_shell()>S/io{
+  ?(str_len(which_tool("zsh"))>0){^"/bin/zsh"}
+  ?(str_len(which_tool("bash"))>0){^"/bin/bash"}
+  "/bin/sh"
+}
+
+.f spawn_pane(cwd:S,n_cols:I,n_rows:I)>S{
+  str_concat(str_concat("term:spawn ",cwd),str_concat(" ",str_concat(str_int(n_cols),str_concat("x",str_int(n_rows)))))
+}
+
+.f spawn_command(cwd:S,program:S)>S/io{
+  out:=cli_run_in(cwd,"sh",str_concat("-c\n",program))
+  str_concat(str_concat("term:cmd ",program),str_concat("\n",out))
+}
+
+.f cols()>I{80}
+.f rows()>I{24}
+.f scroll()>I{0}
+.f write_input(text:S)>S{str_concat("term:write ",text)}
+.f resize(n_cols:I,n_rows:I)>S{str_concat("term:resize ",str_concat(str_int(n_cols),str_concat("x",str_int(n_rows))))}
+.f snapshot_demo()>S{"$ echo zap\nzap\n$ "}
+.f kill()>S{"term:kill"}

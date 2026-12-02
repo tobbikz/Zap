@@ -1,0 +1,151 @@
+m ide_db_dump_restore
+/// Dump / restore - product logic in Lyn; host only provides cli_run_env + write_file.
+i cli_tools
+i strutil
+
+.f dump_out_path()>S/io{
+  db_cache_file(str_concat(db_conn_name(),"-dump.sql"))
+}
+
+.f active_db_name()>S/io{
+  d:=db_tree_active_db()
+  ?(str_len(d)>0){^d}
+  db_conn_prop("database")
+}
+
+.f pg_env()>S/io{
+  pw:=db_conn_prop("password")
+  ?(str_len(pw)==0){^""}
+  str_concat("PGPASSWORD=",pw)
+}
+
+.f mysql_env()>S/io{
+  pw:=db_conn_prop("password")
+  ?(str_len(pw)==0){^""}
+  str_concat("MYSQL_PWD=",pw)
+}
+
+.f is_err(out:S)>B{
+  ?(strutil.starts_with(out,"err:")){^true}
+  false
+}
+
+.f port_or(default:S)>S/io{
+  p:=db_conn_prop("port")
+  ?(str_len(p)==0){^default}
+  p
+}
+
+.f pg_dump_argv(host:S,port:S,user:S,db:S,out_path:S)>S{
+  str_concat("-h\n",str_concat(host,str_concat("\n-p\n",str_concat(port,str_concat("\n-U\n",str_concat(user,str_concat("\n-d\n",str_concat(db,str_concat("\n-f\n",out_path)))))))))
+}
+
+.f mysqldump_argv(host:S,port:S,user:S,db:S)>S{
+  str_concat("-h\n",str_concat(host,str_concat("\n-P\n",str_concat(port,str_concat("\n-u\n",str_concat(user,str_concat("\n",db)))))))
+}
+
+.f psql_restore_argv(host:S,port:S,user:S,db:S,dump_path:S)>S{
+  str_concat("-h\n",str_concat(host,str_concat("\n-p\n",str_concat(port,str_concat("\n-U\n",str_concat(user,str_concat("\n-d\n",str_concat(str_concat(db,"\n-v\nON_ERROR_STOP=1\n-f\n"),dump_path))))))))
+}
+
+.f dump_active()>S/io,fs{
+  d:=db_driver()
+  outp:=dump_out_path()
+  dbn:=active_db_name()
+  host:=db_conn_prop("host")
+  user:=db_conn_prop("user")
+  argv:=""
+  r:=""
+  dbfile:=""
+  q:=""
+  ?(d=="postgres"){
+    ?(str_len(which_tool("pg_dump"))==0){^"pg_dump not found - install postgresql-client"}
+    argv=pg_dump_argv(host,port_or("5432"),user,dbn,outp)
+    r=cli_run_env("","pg_dump",argv,pg_env())
+    ?(is_err(r)){^str_concat("dump failed: ",str_slice(r,4,str_len(r)))}
+    sql_set_status(str_concat("dumped ",outp))
+    ^outp
+  }
+  ?(d=="mysql"){
+    ?(str_len(which_tool("mysqldump"))==0){^"mysqldump not found - install mysql-client"}
+    argv=mysqldump_argv(host,port_or("3306"),user,dbn)
+    r=cli_run_env("","mysqldump",argv,mysql_env())
+    ?(is_err(r)){^str_concat("dump failed: ",str_slice(r,4,str_len(r)))}
+    write_file(outp,r)
+    sql_set_status(str_concat("dumped ",outp))
+    ^outp
+  }
+  ?(d=="sqlite"){
+    ?(str_len(which_tool("sqlite3"))==0){^"sqlite3 not found"}
+    dbfile=db_conn_prop("database")
+    ?(str_len(dbfile)==0){dbfile=host}
+    argv=cli_tools.build_sqlite_dump_args(dbfile)
+    r=cli_run_env("","sqlite3",argv,"")
+    ?(is_err(r)){^str_concat("dump failed: ",str_slice(r,4,str_len(r)))}
+    write_file(outp,r)
+    sql_set_status(str_concat("dumped ",outp))
+    ^outp
+  }
+  ?(d=="duckdb"){
+    ?(str_len(which_tool("duckdb"))==0){^"duckdb CLI not found"}
+    dbfile=db_conn_prop("database")
+    ?(str_len(dbfile)==0){dbfile=":memory:"}
+    r=cli_run_env("","duckdb",str_concat(dbfile,"\n-c\n.dump"),"")
+    ?(is_err(r)){^str_concat("dump failed: ",str_slice(r,4,str_len(r)))}
+    write_file(outp,r)
+    sql_set_status(str_concat("dumped ",outp))
+    ^outp
+  }
+  ?(d=="clickhouse"){
+    ?(str_len(which_tool("clickhouse-client"))==0){^"clickhouse-client not found"}
+    q=str_concat("SHOW CREATE DATABASE `",str_concat(dbn,"`"))
+    argv=str_concat("--host\n",str_concat(host,str_concat("\n--port\n",str_concat(port_or("9000"),str_concat("\n--query\n",q)))))
+    r=cli_run_env("","clickhouse-client",argv,"")
+    ?(is_err(r)){^str_concat("dump failed: ",str_slice(r,4,str_len(r)))}
+    write_file(outp,r)
+    sql_set_status(str_concat("dumped ",outp))
+    ^outp
+  }
+  str_concat("dump unsupported for ",d)
+}
+
+.f restore_active()>S/io,fs{
+  d:=db_driver()
+  outp:=dump_out_path()
+  body:=read_file(outp)
+  ?(str_len(body)==0){^str_concat("no dump at ",str_concat(outp," - run Dump first"))}
+  dbn:=active_db_name()
+  host:=db_conn_prop("host")
+  user:=db_conn_prop("user")
+  argv:=""
+  r:=""
+  sh:=""
+  dbfile:=""
+  ?(d=="postgres"){
+    ?(str_len(which_tool("psql"))==0){^"psql not found - install postgresql-client"}
+    argv=psql_restore_argv(host,port_or("5432"),user,dbn,outp)
+    r=cli_run_env("","psql",argv,pg_env())
+    ?(is_err(r)){^str_concat("restore failed: ",str_slice(r,4,str_len(r)))}
+    sql_set_status(str_concat("restored ",outp))
+    ^"ok"
+  }
+  ?(d=="mysql"){
+    ?(str_len(which_tool("mysql"))==0){^"mysql not found - install mysql-client"}
+    sh=str_concat("mysql -h ",str_concat(host,str_concat(" -P ",str_concat(port_or("3306"),str_concat(" -u ",str_concat(user,str_concat(" --database=",str_concat(dbn,str_concat(" < ",outp)))))))))
+    r=cli_run_env("","sh",str_concat("-c\n",sh),mysql_env())
+    ?(is_err(r)){^str_concat("restore failed: ",str_slice(r,4,str_len(r)))}
+    sql_set_status(str_concat("restored ",outp))
+    ^"ok"
+  }
+  ?(d=="sqlite"){
+    ?(str_len(which_tool("sqlite3"))==0){^"sqlite3 not found"}
+    dbfile=db_conn_prop("database")
+    ?(str_len(dbfile)==0){dbfile=host}
+    sh=str_concat("sqlite3 ",str_concat(dbfile,str_concat(" < ",outp)))
+    r=cli_run_env("","sh",str_concat("-c\n",sh),"")
+    ?(is_err(r)){^str_concat("restore failed: ",str_slice(r,4,str_len(r)))}
+    sql_set_status(str_concat("restored ",outp))
+    ^"ok"
+  }
+  str_concat("restore unsupported for ",d)
+}

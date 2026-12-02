@@ -1,0 +1,229 @@
+m ide_db_datagrip
+/// Pure Lyn port of archive ide-db/datagrip — XML block parse + JDBC map.
+i strutil
+i engines
+
+.f is_jetbrains_product_dir(name:S)>B{
+  ?(strutil.starts_with(name,"DataGrip")){^true}
+  ?(strutil.starts_with(name,"IntelliJIdea")){^true}
+  ?(strutil.starts_with(name,"IdeaIC")){^true}
+  ?(strutil.starts_with(name,"PyCharm")){^true}
+  ?(strutil.starts_with(name,"Rider")){^true}
+  ?(strutil.starts_with(name,"WebStorm")){^true}
+  ?(strutil.starts_with(name,"PhpStorm")){^true}
+  ?(strutil.starts_with(name,"GoLand")){^true}
+  ?(strutil.starts_with(name,"RubyMine")){^true}
+  ?(strutil.starts_with(name,"CLion")){^true}
+  false
+}
+
+.f jetbrains_config_root()>S{"~/.config/JetBrains"}
+
+.f map_driver(driver_ref:S,jdbc_driver:S,jdbc_url:S)>S{
+  blob:=strutil.ascii_lower(str_concat(driver_ref,str_concat(" ",str_concat(jdbc_driver,str_concat(" ",jdbc_url)))))
+  ?(strutil.contains(blob,"postgres")){^"postgres"}
+  ?(strutil.contains(blob,"mariadb")){^"mysql"}
+  ?(strutil.contains(blob,"mysql")){^"mysql"}
+  ?(strutil.contains(blob,"sqlserver")){^"mssql"}
+  ?(strutil.contains(blob,"mssql")){^"mssql"}
+  ?(strutil.contains(blob,"jtds")){^"mssql"}
+  ?(strutil.contains(blob,"sqlite")){^"sqlite"}
+  ?(strutil.contains(blob,"clickhouse")){^"clickhouse"}
+  ?(strutil.contains(blob,"duckdb")){^"duckdb"}
+  ?(strutil.contains(blob,"redis")){^"redis"}
+  ?(strutil.contains(blob,"mongo")){^"mongo"}
+  ?(strutil.contains(blob,"snowflake")){^"snowflake"}
+  ?(strutil.contains(blob,"bigquery")){^"bigquery"}
+  ?(strutil.contains(blob,"elastic")){^"elasticsearch"}
+  ?(strutil.contains(blob,"opensearch")){^"elasticsearch"}
+  ?(strutil.contains(blob,"trino")){^"trino"}
+  ?(strutil.contains(blob,"presto")){^"trino"}
+  ""
+}
+
+.f attr_in_open(block:S,attr:S)>S{
+  // name="value" in opening tag
+  needle:=str_concat(attr,"=\"")
+  ix:=strutil.index_of(block,needle)
+  ?(ix<0){^""}
+  start:=(ix+str_len(needle))
+  end:=start
+  n:=str_len(block)
+  done:=0
+  @(done==0){
+    ?(end>=n){done=1}:{
+      ?(strutil.char_at(block,end)=="\""){done=1}:{end=(end+1)}
+    }
+  }
+  str_slice(block,start,end)
+}
+
+.f tag_text(xml:S,tag:S)>S{
+  open:=str_concat("<",str_concat(tag,">"))
+  close:=str_concat("</",str_concat(tag,">"))
+  ix:=strutil.index_of(xml,open)
+  ?(ix<0){^""}
+  start:=(ix+str_len(open))
+  rest:=str_slice(xml,start,str_len(xml))
+  cx:=strutil.index_of(rest,close)
+  ?(cx<0){^""}
+  str_slice(rest,0,cx)
+}
+
+.f data_source_blocks(xml:S)>S{
+  // return blocks joined by \x1e (record sep) — use <<<DS>>> marker
+  out:=""
+  rest:=xml
+  guard:=0
+  @(guard<64){
+    ix:=strutil.index_of(rest,"<data-source")
+    ?(ix<0){^out}
+    after:=str_slice(rest,ix,str_len(rest))
+    ex:=strutil.index_of(after,"</data-source>")
+    ?(ex<0){^out}
+    end:=(ex+str_len("</data-source>"))
+    block:=str_slice(after,0,end)
+    ?(str_len(out)==0){out=block}:{out=str_concat(out,str_concat("\n<<<DS>>>\n",block))}
+    rest=str_slice(after,end,str_len(after))
+    guard=(guard+1)
+  }
+  out
+}
+
+.f unescape_xml(s:S)>S{
+  t:=s
+  t=strutil.replace_first(t,"&amp;","&")
+  // only first — loop a few times for common entities
+  i:=0
+  @(i<4){
+    ?(strutil.contains(t,"&amp;")){t=strutil.replace_first(t,"&amp;","&")}
+    ?(strutil.contains(t,"&lt;")){t=strutil.replace_first(t,"&lt;","<")}
+    ?(strutil.contains(t,"&gt;")){t=strutil.replace_first(t,"&gt;",">")}
+    ?(strutil.contains(t,"&quot;")){t=strutil.replace_first(t,"&quot;","\"")}
+    i=(i+1)
+  }
+  t
+}
+
+.f strip_jdbc_scheme(url:S)>S{
+  u:=strutil.ascii_lower(url)
+  ?(strutil.starts_with(u,"jdbc:")){^str_slice(url,5,str_len(url))}
+  url
+}
+
+/// Parse one block → `name|driver|host|port|database|user|read_only` or "".
+.f parse_one_block(block:S)>S{
+  name:=attr_in_open(block,"name")
+  ?(str_len(name)==0){name="DataGrip"}
+  driver_ref:=tag_text(block,"driver-ref")
+  jdbc_url:=unescape_xml(tag_text(block,"jdbc-url"))
+  jdbc_driver:=tag_text(block,"jdbc-driver")
+  ro:=tag_text(block,"read-only")
+  read_only:="0"
+  ?(strutil.ascii_lower(ro)=="true"){read_only="1"}
+  driver:=map_driver(driver_ref,jdbc_driver,jdbc_url)
+  ?(str_len(driver)==0){^""}
+  host:=""
+  port:=engines.default_port(driver)
+  database:=""
+  user:=tag_text(block,"user-name")
+  // fill from jdbc postgres://host:port/db
+  raw:=strip_jdbc_scheme(jdbc_url)
+  ?(strutil.starts_with(strutil.ascii_lower(raw),"postgresql://")){
+    rest:=str_slice(raw,str_len("postgresql://"),str_len(raw))
+    // skip userinfo
+    at:=strutil.index_of(rest,"@")
+    ?(at>=0){rest=str_slice(rest,(at+1),str_len(rest))}
+    slash:=strutil.index_of(rest,"/")
+    hostport:=""
+    ?(slash>=0){
+      hostport=str_slice(rest,0,slash)
+      database=str_slice(rest,(slash+1),str_len(rest))
+      q:=strutil.index_of(database,"?")
+      ?(q>=0){database=str_slice(database,0,q)}
+    }:{hostport=rest}
+    colon:=strutil.index_of(hostport,":")
+    ?(colon>=0){
+      host=str_slice(hostport,0,colon)
+      port=0
+      j:=(colon+1)
+      @(j<str_len(hostport)){
+        ?(strutil.is_digit(strutil.char_at(hostport,j))){port=((port*10)+strutil.digit_val(strutil.char_at(hostport,j)))}
+        j=(j+1)
+      }
+    }:{host=hostport}
+  }
+  ?(strutil.starts_with(strutil.ascii_lower(raw),"mysql://")){
+    rest2:=str_slice(raw,str_len("mysql://"),str_len(raw))
+    at2:=strutil.index_of(rest2,"@")
+    ?(at2>=0){rest2=str_slice(rest2,(at2+1),str_len(rest2))}
+    slash2:=strutil.index_of(rest2,"/")
+    hp:=""
+    ?(slash2>=0){
+      hp=str_slice(rest2,0,slash2)
+      database=str_slice(rest2,(slash2+1),str_len(rest2))
+      q2:=strutil.index_of(database,"?")
+      ?(q2>=0){database=str_slice(database,0,q2)}
+    }:{hp=rest2}
+    c2:=strutil.index_of(hp,":")
+    ?(c2>=0){
+      host=str_slice(hp,0,c2)
+      port=0
+      j2:=(c2+1)
+      @(j2<str_len(hp)){
+        ?(strutil.is_digit(strutil.char_at(hp,j2))){port=((port*10)+strutil.digit_val(strutil.char_at(hp,j2)))}
+        j2=(j2+1)
+      }
+    }:{host=hp}
+  }
+  row:=""
+  row=str_concat(row,name)
+  row=str_concat(row,"|")
+  row=str_concat(row,driver)
+  row=str_concat(row,"|")
+  row=str_concat(row,host)
+  row=str_concat(row,"|")
+  row=str_concat(row,str_int(port))
+  row=str_concat(row,"|")
+  row=str_concat(row,database)
+  row=str_concat(row,"|")
+  row=str_concat(row,user)
+  row=str_concat(row,"|")
+  row=str_concat(row,read_only)
+  row
+}
+
+.f parse_datagrip_xml(xml:S)>S{
+  blocks:=data_source_blocks(xml)
+  out:=""
+  marker:="\n<<<DS>>>\n"
+  row:=""
+  ?(strutil.contains(blocks,marker)){
+    rest:=blocks
+    guard:=0
+    ix:=0
+    block:=""
+    @(guard<64){
+      ix=strutil.index_of(rest,marker)
+      ?(ix<0){
+        row=parse_one_block(rest)
+        ?(str_len(row)>0){
+          ?(str_len(out)==0){out=row}:{out=str_concat(out,str_concat("\n",row))}
+        }
+        ^out
+      }
+      block=str_slice(rest,0,ix)
+      row=parse_one_block(block)
+      ?(str_len(row)>0){
+        ?(str_len(out)==0){out=row}:{out=str_concat(out,str_concat("\n",row))}
+      }
+      rest=str_slice(rest,(ix+str_len(marker)),str_len(rest))
+      guard=(guard+1)
+    }
+    ^out
+  }
+  parse_one_block(blocks)
+}
+
+.f datagrip_detected_from_paths(paths_csv:S)>B{str_len(paths_csv)>0}
+.f status()>S{"DataGrip: parse XML via parse_datagrip_xml; discover paths = host"}

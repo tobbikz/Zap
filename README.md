@@ -1,5 +1,7 @@
 # Zap
 
+> **Lyn rewrite (this repo).** Product UI is `app/**/*.lyn`; thin host `cargo run -p zap`. Rust v1 → [`archive/rust-v1/`](archive/rust-v1/). See [MIGRATE_LYN.md](MIGRATE_LYN.md).
+
 **The keyboard-first Database IDE for DBAs and data engineers.**  
 A truecolor terminal studio — Explorer · Structure · Console · Results — that stays fast over SSH, respects your muscle memory, and never forces a heavyweight desktop IDE.
 
@@ -138,7 +140,15 @@ irm https://raw.githubusercontent.com/tobbikz/zap/v1.0.0/scripts/install.ps1 | i
 zap
 ```
 
-From a git checkout, `./scripts/install.sh` and `.\scripts\install.ps1` download the release binary and fall back to `cargo build` if it is missing. Building from source needs [Rust](https://rustup.rs/) 1.75+.
+From a git checkout (Lyn rewrite):
+
+```bash
+cd ~/Projects/zap
+cargo run -p zap                  # app/main.lyn + Studio kit
+cargo run -p zap -- --check app/main.lyn
+```
+
+Needs sibling [`~/Projects/lyn`](../lyn) (language + `zap-host`). Migration: [MIGRATE_LYN.md](MIGRATE_LYN.md).
 
 Windows PowerShell uses square borders and Consolas-safe icons automatically. Install a [Nerd Font](https://www.nerdfonts.com/) (face name must contain "Nerd") or set `[theme] icons = "nerd"` for the full icon set. Windows Terminal with Cascadia Mono is the best default host.
 

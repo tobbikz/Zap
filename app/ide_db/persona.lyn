@@ -1,0 +1,230 @@
+m ide_db_persona
+/// Pure Lyn port of archive ide-db/persona helpers (audit/PII/recipes/links).
+i strutil
+
+.f audit_log_path()>S{"~/.local/share/zap/audit.log"}
+
+.f redact_audit_sql(sql:S)>S{
+  out:=sql
+  ix:=strutil.index_of(out,"://")
+  ?(ix>=0){
+    rest:=str_slice(out,(ix+3),str_len(out))
+    at:=strutil.index_of(rest,"@")
+    ?(at>0){
+      colon:=strutil.index_of(str_slice(rest,0,at),":")
+      ?(colon>0){
+        out=str_concat(str_slice(out,0,(ix+3)),str_concat(str_slice(rest,0,(colon+1)),str_concat("[redacted]",str_slice(rest,at,str_len(rest)))))
+      }
+    }
+  }
+  out
+}
+
+.f audit_append_line(source:S,driver:S,sql:S)>S{
+  one:=redact_audit_sql(sql)
+  flat:=""
+  i:=0
+  n:=str_len(one)
+  ch:=""
+  @(i<n){
+    ch=strutil.char_at(one,i)
+    ?(ch=="\n"){flat=str_concat(flat," ")}:{flat=str_concat(flat,ch)}
+    i=(i+1)
+  }
+  ?(str_len(flat)>500){flat=str_slice(flat,0,500)}
+  str_concat(driver,str_concat("\t",str_concat(source,str_concat("\t",flat))))
+}
+
+.f is_destructive_ddl(sql:S)>B{
+  i:=0
+  n:=str_len(sql)
+  done:=0
+  @(done==0){?(i>=n){done=1}:{?(strutil.char_at(sql,i)==" "){i=(i+1)}:{done=1}}}
+  s:=strutil.ascii_lower(str_slice(sql,i,n))
+  ?(strutil.starts_with(s,"drop ")){^true}
+  ?(strutil.starts_with(s,"truncate ")){^true}
+  ?(strutil.starts_with(s,"alter table")){?(strutil.contains(s," drop ")){^true}}
+  ?(strutil.starts_with(s,"delete ")){
+    ?(strutil.contains(s," where ")){^false}
+    ^true
+  }
+  false
+}
+
+.f mask_pii_cell(s:S)>S{
+  ?(s=="NULL"){^s}
+  ?(str_len(s)==0){^s}
+  i:=0
+  n:=str_len(s)
+  all_digit:=1
+  @(i<n){
+    ?(strutil.is_digit(strutil.char_at(s,i))){i=(i+0)}:{all_digit=0}
+    i=(i+1)
+  }
+  ?(all_digit==1){^s}
+  ?(strutil.contains(s,"@")){^"[email]"}
+  dig:=0
+  only:=1
+  i=0
+  c:=""
+  @(i<n){
+    c=strutil.char_at(s,i)
+    ?(strutil.is_digit(c)){dig=(dig+1)}:{
+      ?(c==" "){only=only}:{
+        ?(c=="-"){only=only}:{
+          ?(c=="+"){only=only}:{only=0}
+        }
+      }
+    }
+    i=(i+1)
+  }
+  ?(only==1){
+    ?(dig>=13){
+      ?(dig<=19){
+        ?(dig<n){^"[card]"}
+      }
+    }
+  }
+  s
+}
+
+.f recipe_gallery()>S{
+  "top_customers|||SELECT customer_id, COUNT(*) AS orders FROM orders GROUP BY 1 ORDER BY 2 DESC LIMIT 20;\nrevenue_by_day|||SELECT DATE(created_at) AS day, SUM(amount) AS revenue FROM payments GROUP BY 1 ORDER BY 1 DESC LIMIT 30;\nnull_audit|||SELECT 1;\n"
+}
+
+.f recipe_names()>S{"top_customers\nrevenue_by_day\nnull_audit"}
+
+.f bi_deep_link(base:S,schema:S,table:S)>S{
+  b:=base
+  ?(strutil.ends_with(b,"/")){b=str_slice(b,0,(str_len(b)-1))}
+  ?(str_len(b)==0){^""}
+  ?(strutil.contains(strutil.ascii_lower(b),"metabase")){
+    ^str_concat(b,str_concat("/question#?schema=",str_concat(schema,str_concat("&table=",table))))
+  }
+  str_concat(b,str_concat("/explore/?datasource_type=table&schema=",str_concat(schema,str_concat("&table=",table))))
+}
+
+.f airflow_deep_link(base:S)>S{
+  ?(str_len(base)==0){^""}
+  b:=base
+  ?(strutil.ends_with(b,"/")){b=str_slice(b,0,(str_len(b)-1))}
+  str_concat(b,"/dags")
+}
+
+.f dbt_command(project:S,sub:S)>S{str_concat("dbt ",str_concat(sub,str_concat(" --project-dir ",project)))}
+
+.f fanout_rowcount_assert(counts_csv:S)>S{
+  // name:n,name:n
+  first:=(0-1)
+  ok:=1
+  out:=""
+  i:=0
+  n:=str_len(counts_csv)
+  start:=0
+  item:=""
+  bar:=0
+  name:=""
+  cnt:=0
+  j:=0
+  mark:=""
+  @(i<=n){
+    ?(i==n){
+      item=str_slice(counts_csv,start,n)
+      ?(str_len(item)>0){
+        bar=strutil.index_of(item,":")
+        ?(bar>0){
+          name=str_slice(item,0,bar)
+          cnt=0
+          j=(bar+1)
+          @(j<str_len(item)){
+            ?(strutil.is_digit(strutil.char_at(item,j))){cnt=((cnt*10)+strutil.digit_val(strutil.char_at(item,j)))}
+            j=(j+1)
+          }
+          ?(first==(0-1)){first=cnt}:{?(cnt!=first){ok=0}}
+          mark="✓"
+          ?(cnt!=first){mark="≠"}
+          out=str_concat(out,str_concat("  ",str_concat(name,str_concat(": ",str_concat(str_int(cnt),str_concat(" ",str_concat(mark,"\n")))))))
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(counts_csv,i)==","){
+        item=str_slice(counts_csv,start,i)
+        ?(str_len(item)>0){
+          bar=strutil.index_of(item,":")
+          ?(bar>0){
+            name=str_slice(item,0,bar)
+            cnt=0
+            j=(bar+1)
+            @(j<str_len(item)){
+              ?(strutil.is_digit(strutil.char_at(item,j))){cnt=((cnt*10)+strutil.digit_val(strutil.char_at(item,j)))}
+              j=(j+1)
+            }
+            ?(first==(0-1)){first=cnt}:{?(cnt!=first){ok=0}}
+            mark="✓"
+            ?(cnt!=first){mark="≠"}
+            out=str_concat(out,str_concat("  ",str_concat(name,str_concat(": ",str_concat(str_int(cnt),str_concat(" ",str_concat(mark,"\n")))))))
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  ?(ok==1){^str_concat(out,"PASS — all equal")}
+  str_concat(out,"FAIL — rowcounts differ")
+}
+
+.f explain_cost_hint(explain_text:S)>S{
+  hits:=""
+  i:=0
+  n:=str_len(explain_text)
+  start:=0
+  line:=""
+  low:=""
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(explain_text,start,n)
+      ?(str_len(line)>0){
+        low=strutil.ascii_lower(line)
+        ?(strutil.contains(low,"cost=")){
+          ?(str_len(hits)==0){hits=line}:{hits=str_concat(hits,str_concat("\n",line))}
+        }:{
+          ?(strutil.contains(low,"bytes")){
+            ?(str_len(hits)==0){hits=line}:{hits=str_concat(hits,str_concat("\n",line))}
+          }
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(explain_text,i)=="\n"){
+        line=str_slice(explain_text,start,i)
+        ?(str_len(line)>0){
+          low=strutil.ascii_lower(line)
+          ?(strutil.contains(low,"cost=")){
+            ?(str_len(hits)==0){hits=line}:{hits=str_concat(hits,str_concat("\n",line))}
+          }:{
+            ?(strutil.contains(low,"bytes")){
+              ?(str_len(hits)==0){hits=line}:{hits=str_concat(hits,str_concat("\n",line))}
+            }
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  ?(str_len(hits)==0){^"No bytes/slot/cost lines found in EXPLAIN — warehouse may omit them in text format."}
+  str_concat("══ Cost / bytes from EXPLAIN ══\n",hits)
+}
+
+.f cdc_lag_sql(driver:S)>S{
+  d:=strutil.ascii_lower(driver)
+  ?(d=="postgres"){^"SELECT client_addr, state, sent_lsn, write_lsn, flush_lsn, replay_lsn,\n pg_wal_lsn_diff(sent_lsn, replay_lsn) AS replay_lag_bytes\n FROM pg_stat_replication;"}
+  ?(d=="mysql"){^"SHOW SLAVE STATUS; -- or SHOW REPLICA STATUS (MySQL 8.0.22+)"}
+  ""
+}
+
+.f onboarding_tips()>S{"Tip: Alt-L cycles SELECT limit · f fullscreen results · ? Studio help"}
+.f studio_help_personas()>S{"Personas: DBA · SRE · Analytics eng — recipes + audit + deep links"}
+.f naming_hint(driver:S,logical:S)>S{str_concat(driver,str_concat(":",logical))}

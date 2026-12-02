@@ -1,0 +1,117 @@
+m ide_db_http_engines
+/// Pure Lyn port of archive ide-db/http_engines helpers (ES/Trino URL + line split).
+/// Live HTTP stays in zap-host.
+i strutil
+i engines
+
+.f default_http_port(driver:S)>I{
+  d:=strutil.ascii_lower(driver)
+  ?(d=="elasticsearch"){^9200}
+  ?(d=="elastic"){^9200}
+  ?(d=="es"){^9200}
+  ?(d=="trino"){^8080}
+  ?(d=="presto"){^8080}
+  ?(d=="clickhouse"){^8123}
+  8080
+}
+
+.f http_base_url(driver:S,host:S,port:I,tls:I)>S{
+  h:=host
+  ?(str_len(h)==0){h="127.0.0.1"}
+  p:=port
+  ?(p==0){p=default_http_port(driver)}
+  scheme:="http"
+  ?(tls==1){scheme="https"}
+  str_concat(scheme,str_concat("://",str_concat(h,str_concat(":",str_int(p)))))
+}
+
+.f connect_http(driver:S,host:S)>S{
+  // opaque handle for smoke: driver@base
+  base:=http_base_url(driver,host,0,0)
+  str_concat(strutil.ascii_lower(engines.parse_driver_name(driver)),str_concat("@",base))
+}
+
+.f ping_http_path(driver:S,base:S)>S{
+  d:=strutil.ascii_lower(driver)
+  ?(d=="trino"){^str_concat(base,"/v1/info")}
+  ?(d=="presto"){^str_concat(base,"/v1/info")}
+  str_concat(base,"/")
+}
+
+.f ping_http(conn:S)>S{str_concat("http:ping ",conn)}
+
+.f exec_http(conn:S,sql:S)>S{
+  str_concat("http:exec ",str_concat(conn,str_concat(" sql_len=",str_int(str_len(sql)))))
+}
+
+/// Returns `METHOD|rest` or "" if no method prefix.
+.f split_es_method_line(line:S)>S{
+  low:=strutil.ascii_lower(line)
+  ?(strutil.starts_with(low,"get ")){^str_concat("GET|",str_slice(line,4,str_len(line)))}
+  ?(strutil.starts_with(low,"post ")){^str_concat("POST|",str_slice(line,5,str_len(line)))}
+  ?(strutil.starts_with(low,"put ")){^str_concat("PUT|",str_slice(line,4,str_len(line)))}
+  ?(strutil.starts_with(low,"delete ")){^str_concat("DELETE|",str_slice(line,7,str_len(line)))}
+  ?(strutil.starts_with(low,"head ")){^str_concat("HEAD|",str_slice(line,5,str_len(line)))}
+  ""
+}
+
+/// Returns `path|||body` (body may be empty).
+.f split_es_path_body(rest:S)>S{
+  i:=0
+  n:=str_len(rest)
+  done:=0
+  @(done==0){
+    ?(i>=n){done=1}:{
+      ?(strutil.char_at(rest,i)==" "){i=(i+1)}:{done=1}
+    }
+  }
+  t:=strutil.trim_end_spaces(str_slice(rest,i,n))
+  nl:=strutil.index_of(t,"\n")
+  ?(nl>=0){
+    p_nl:=strutil.trim_end_spaces(str_slice(t,0,nl))
+    b_nl:=str_slice(t,(nl+1),str_len(t))
+    bi:=0
+    bn:=str_len(b_nl)
+    bd:=0
+    @(bd==0){?(bi>=bn){bd=1}:{?(strutil.char_at(b_nl,bi)==" "){bi=(bi+1)}:{bd=1}}}
+    b_nl=str_slice(b_nl,bi,bn)
+    ?(str_len(b_nl)==0){^str_concat(p_nl,"|||")}
+    ^str_concat(p_nl,str_concat("|||",b_nl))
+  }
+  brace:=strutil.index_of(t,"{")
+  ?(brace>=0){
+    p_br:=strutil.trim_end_spaces(str_slice(t,0,brace))
+    b_br:=str_slice(t,brace,str_len(t))
+    ?(str_len(p_br)==0){^str_concat("/|||",b_br)}
+    ^str_concat(p_br,str_concat("|||",b_br))
+  }
+  str_concat(t,"|||")
+}
+
+.f elasticsearch_indices(source_id:S)>S{
+  str_concat(str_concat(source_id,"/logs-*"),str_concat("\n",str_concat(source_id,"/metrics")))
+}
+
+.f trino_catalogs(source_id:S)>S{
+  str_concat(str_concat(source_id,"/hive"),str_concat("\n",str_concat(source_id,"/tpch")))
+}
+
+.f trino_schemas(catalog:S)>S{
+  str_concat(str_concat(catalog,"/default"),str_concat("\n",str_concat(catalog,"/analytics")))
+}
+
+.f trino_tables(schema:S)>S{
+  str_concat(str_concat(schema,"/orders"),str_concat("\n",str_concat(schema,"/users")))
+}
+
+.f demo_drivers()>S{"elasticsearch\ntrino\npresto\nclickhouse"}
+
+/// Live HTTP via curl (bar D).
+.f http_request(method:S,url:S,payload:S)>S/io{
+  m:=method
+  ?(str_len(m)==0){m="GET"}
+  ?(str_len(payload)==0){^cli_run("curl",str_concat("-sS\n-X\n",str_concat(m,str_concat("\n",url))))}
+  cli_run("curl",str_concat("-sS\n-X\n",str_concat(m,str_concat("\n-H\nContent-Type: application/json\n-d\n",str_concat(payload,str_concat("\n",url))))))
+}
+.f http_get_url(url:S)>S/io{http_request("GET",url,"")}
+.f http_post_json(url:S,payload:S)>S/io{http_request("POST",url,payload)}

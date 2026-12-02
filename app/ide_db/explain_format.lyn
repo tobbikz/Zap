@@ -1,0 +1,155 @@
+m ide_db_explain_format
+/// Pure Lyn port of archive ide-db/explain_format (ASCII timeline).
+i strutil
+i draw_glyphs
+
+.f has_plan(text:S)>B{
+  ?(strutil.contains(text,"(cost=")){^true}
+  ?(strutil.contains(text,"actual time=")){^true}
+  false
+}
+
+.f extract_after(s:S,key:S)>S{
+  ix:=strutil.index_of(s,key)
+  ?(ix<0){^""}
+  start:=(ix+str_len(key))
+  n:=str_len(s)
+  j:=start
+  done:=0
+  ch:=""
+  @(done==0){
+    ?(j>=n){done=1}:{
+      ch=strutil.char_at(s,j)
+      ?(ch==")"){done=1}:{?(ch==" "){done=1}:{j=(j+1)}}
+    }
+  }
+  ?(j<=start){^""}
+  str_slice(s,start,j)
+}
+
+.f node_label(trimmed:S)>S{
+  ix:=strutil.index_of(trimmed," (cost=")
+  ?(ix>=0){^str_slice(trimmed,0,ix)}
+  ix2:=strutil.index_of(trimmed," (actual")
+  ?(ix2>=0){^str_slice(trimmed,0,ix2)}
+  trimmed
+}
+
+.f lead_spaces(line:S)>I{
+  i:=0
+  n:=str_len(line)
+  done:=0
+  @(done==0){
+    ?(i>=n){done=1}:{
+      ?(strutil.char_at(line,i)==" "){i=(i+1)}:{done=1}
+    }
+  }
+  i
+}
+
+.f parse_time_end_milli(s:S)>I{
+  ?(s=="—"){^0}
+  ?(str_len(s)==0){^0}
+  ix:=strutil.index_of(s,"..")
+  ?(ix>=0){^strutil.parse_milli(str_slice(s,(ix+2),str_len(s)))}
+  mil:=strutil.parse_milli(s)
+  ?(mil<0){^0}
+  mil
+}
+
+.f fmt_row(depth:I,node:S,t:I,max_t:I)>S{
+  bar_n:=0
+  ?(max_t>0){bar_n=((t*28)/max_t)}
+  ?(bar_n<0){bar_n=0}
+  ?(bar_n>28){bar_n=28}
+  pad:=strutil.repeat("│ ",depth)
+  bar:=strutil.repeat(draw_glyphs.bar(),bar_n)
+  str_concat(" ",str_concat(pad,str_concat("├─ ",str_concat(node,str_concat(" ",str_concat(bar,str_concat(" ",str_concat(str_int(t),"\n"))))))))
+}
+
+.f explain_visual_ascii(text:S)>S{
+  ?(has_plan(text)==false){^str_concat("══ EXPLAIN (raw) ══\n",text)}
+  // Pass 1: max time
+  i:=0
+  n:=str_len(text)
+  line_start:=0
+  max_t:=1
+  line:=""
+  t:=0
+  cost:=""
+  @(i<=n){
+    ?(i==n){
+      ?(line_start<n){
+        line=str_slice(text,line_start,n)
+        cost=extract_after(line,"cost=")
+        ?(str_len(cost)>0){
+          t=parse_time_end_milli(extract_after(line,"actual time="))
+          ?(t==0){t=parse_time_end_milli(cost)}
+          ?(t>max_t){max_t=t}
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(text,i)=="\n"){
+        line=str_slice(text,line_start,i)
+        cost=extract_after(line,"cost=")
+        ?(str_len(cost)>0){
+          t=parse_time_end_milli(extract_after(line,"actual time="))
+          ?(t==0){t=parse_time_end_milli(cost)}
+          ?(t>max_t){max_t=t}
+        }
+        line_start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  // Pass 2: render
+  out:="══ EXPLAIN visual · timeline ══\n\nTimeline (relative actual/cost):\n"
+  i=0
+  line_start=0
+  depth:=0
+  node:=""
+  lead:=0
+  trimmed:=""
+  rows:=0
+  @(i<=n){
+    ?(i==n){
+      ?(line_start<n){
+        line=str_slice(text,line_start,n)
+        cost=extract_after(line,"cost=")
+        ?(str_len(cost)>0){
+          lead=lead_spaces(line)
+          depth=(lead/2)
+          trimmed=str_slice(line,lead,str_len(line))
+          node=node_label(trimmed)
+          t=parse_time_end_milli(extract_after(line,"actual time="))
+          ?(t==0){t=parse_time_end_milli(cost)}
+          out=str_concat(out,fmt_row(depth,node,t,max_t))
+          rows=(rows+1)
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(strutil.char_at(text,i)=="\n"){
+        line=str_slice(text,line_start,i)
+        cost=extract_after(line,"cost=")
+        ?(str_len(cost)>0){
+          lead=lead_spaces(line)
+          depth=(lead/2)
+          trimmed=str_slice(line,lead,str_len(line))
+          node=node_label(trimmed)
+          t=parse_time_end_milli(extract_after(line,"actual time="))
+          ?(t==0){t=parse_time_end_milli(cost)}
+          out=str_concat(out,fmt_row(depth,node,t,max_t))
+          rows=(rows+1)
+        }
+        line_start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  ?(rows==0){^str_concat("══ EXPLAIN (raw) ══\n",text)}
+  out
+}
+
+.f postgres_explain_grid(text:S)>S{explain_visual_ascii(text)}

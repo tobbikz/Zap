@@ -1,0 +1,5 @@
+m ide_ui_lib
+.f title()>S{"ide-ui crate root"}
+.f open()>I{1}
+.f field_count()>I{4}
+.f field_label(i:I)>S{#i{0>"host" 1>"port" 2>"user" 3>"database" _>"?"}}

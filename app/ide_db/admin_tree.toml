@@ -1,0 +1,394 @@
+# Zap Admin Explorer layout — product data (SSOT).
+# Host only loads this + admin_sql/*.sql
+
+[capabilities]
+dump = ["postgres", "mysql", "sqlite", "mssql", "clickhouse", "duckdb"]
+compare = ["postgres", "mysql", "sqlite", "mssql", "clickhouse", "duckdb"]
+
+[display]
+postgres = "PostgreSQL"
+mysql = "MySQL"
+sqlite = "SQLite"
+redis = "Redis"
+mongo = "MongoDB"
+duckdb = "DuckDB"
+clickhouse = "ClickHouse"
+mssql = "MSSQL"
+elasticsearch = "Elasticsearch"
+trino = "Trino"
+snowflake = "Snowflake"
+bigquery = "BigQuery"
+
+[cli]
+postgres = "psql"
+mysql = "mysql"
+sqlite = "sqlite3"
+redis = "redis-cli"
+mongo = "mongosh"
+duckdb = "duckdb"
+clickhouse = "clickhouse-client"
+mssql = "sqlcmd"
+elasticsearch = "curl"
+trino = "curl"
+bigquery = "curl"
+snowflake = "snowsql"
+
+[folders.postgres]
+items = [
+  { label = "Health", slug = "health" },
+  { label = "Roles & users", slug = "roles" },
+  { label = "Extensions", slug = "extensions" },
+  { label = "Maintenance", slug = "maintenance" },
+  { label = "Connection", slug = "connection" },
+]
+
+[folders.mysql]
+items = [
+  { label = "Health", slug = "health" },
+  { label = "Roles & users", slug = "roles" },
+  { label = "Maintenance", slug = "maintenance" },
+  { label = "Connection", slug = "connection" },
+]
+
+[folders.sqlite]
+items = [
+  { label = "Health", slug = "health" },
+  { label = "Indexes", slug = "indexes" },
+  { label = "Maintenance", slug = "maintenance" },
+  { label = "Connection", slug = "connection" },
+]
+
+[folders.redis]
+items = [
+  { label = "Health", slug = "health" },
+  { label = "Connection", slug = "connection" },
+]
+
+[folders.mongo]
+items = [
+  { label = "Health", slug = "health" },
+  { label = "Connection", slug = "connection" },
+]
+
+[folders.elasticsearch]
+items = [
+  { label = "Health", slug = "health" },
+  { label = "Connection", slug = "connection" },
+]
+
+[folders.trino]
+items = [
+  { label = "Health", slug = "health" },
+  { label = "Connection", slug = "connection" },
+]
+
+[folders.snowflake]
+items = [
+  { label = "Health", slug = "health" },
+  { label = "Connection", slug = "connection" },
+]
+
+[folders.bigquery]
+items = [
+  { label = "Health", slug = "health" },
+  { label = "Connection", slug = "connection" },
+]
+
+[folders.duckdb]
+items = [
+  { label = "Health", slug = "health" },
+  { label = "Maintenance", slug = "maintenance" },
+  { label = "Connection", slug = "connection" },
+]
+
+[folders.clickhouse]
+items = [
+  { label = "Health", slug = "health" },
+  { label = "Maintenance", slug = "maintenance" },
+  { label = "Connection", slug = "connection" },
+]
+
+[folders.mssql]
+items = [
+  { label = "Health", slug = "health" },
+  { label = "Maintenance", slug = "maintenance" },
+  { label = "Connection", slug = "connection" },
+]
+
+[leaves.bigquery]
+health = [
+  { label = "Ping", id = "health-ping", pack = "bq_ping" },
+  { label = "Datasets", id = "health-datasets", pack = "bq_datasets" },
+  { label = "Recent jobs", id = "health-jobs", pack = "bq_recent_jobs" },
+]
+
+[leaves.clickhouse]
+health = [
+  { label = "Overview", id = "health-overview", pack = "ch_health_overview" },
+  { label = "Activity", id = "health-activity", pack = "ch_health_activity" },
+  { label = "Merges", id = "health-merges", pack = "ch_merges" },
+  { label = "Replicas", id = "health-replicas", pack = "ch_replicas" },
+  { label = "Parts", id = "health-parts", pack = "ch_parts" },
+  { label = "Databases", id = "health-dbs", pack = "ch_databases" },
+  { label = "Metrics", id = "health-metrics", pack = "ch_metrics" },
+]
+maintenance = [
+  { label = "OPTIMIZE TABLE FINAL…", id = "vacuum-analyze", action = "vacuum-analyze" },
+  { label = "FLUSH LOGS…", id = "analyze-table", action = "analyze-table" },
+]
+
+[leaves.default]
+compare = [
+  { label = "Schema diff…", id = "schema-diff", action = "schema-diff" },
+  { label = "Schema diff → DDL…", id = "schema-diff-ddl", action = "schema-diff-ddl" },
+  { label = "Data compare…", id = "data-compare", action = "data-compare" },
+]
+connection = [
+  { label = "Edit connection…", id = "edit-connection", action = "edit-connection" },
+  { label = "Duplicate connection…", id = "duplicate-connection", action = "duplicate-connection" },
+  { label = "Delete connection…", id = "delete-connection", action = "delete-connection" },
+]
+dump-restore = [
+  { label = "Dump database", id = "dump", action = "dump" },
+  { label = "Restore dump…", id = "restore", action = "restore" },
+]
+
+[leaves.duckdb]
+health = [
+  { label = "Tables", id = "health-tables", pack = "duckdb_tables" },
+  { label = "Version", id = "health-version", pack = "duckdb_version" },
+  { label = "Columns sample", id = "health-cols", pack = "duckdb_columns_sample" },
+]
+maintenance = [
+  { label = "CHECKPOINT…", id = "vacuum-analyze", action = "vacuum-analyze" },
+  { label = "ANALYZE table…", id = "analyze-table", action = "analyze-table" },
+  { label = "FORCE CHECKPOINT…", id = "vacuum-full", action = "vacuum-full" },
+]
+
+[leaves.elasticsearch]
+health = [
+  { label = "Cluster health", id = "health-cluster", pack = "es_cluster_health" },
+  { label = "Indices", id = "health-indices", pack = "es_cat_indices" },
+  { label = "Nodes", id = "health-nodes", pack = "es_cat_nodes" },
+  { label = "Shards", id = "health-shards", pack = "es_cat_shards" },
+  { label = "Allocation", id = "health-alloc", pack = "es_cat_allocation" },
+]
+
+[leaves.mongo]
+health = [
+  { label = "Ping", id = "health-ping", pack = "mongo_ping" },
+  { label = "Databases", id = "health-dbs", pack = "mongo_list_dbs" },
+  { label = "Collections", id = "health-cols", pack = "mongo_collections" },
+  { label = "Server status", id = "health-status", pack = "mongo_server_status" },
+  { label = "Current ops", id = "health-ops", pack = "mongo_current_op" },
+]
+
+[leaves.mssql]
+health = [
+  { label = "Overview", id = "health-overview", pack = "mssql_health_overview" },
+  { label = "Activity", id = "health-activity", pack = "mssql_health_activity" },
+  { label = "Blocking", id = "health-blocking", pack = "mssql_health_blocking" },
+  { label = "Sessions", id = "health-sessions", pack = "mssql_sessions" },
+  { label = "DB sizes", id = "health-sizes", pack = "mssql_db_sizes" },
+  { label = "Wait stats", id = "health-waits", pack = "mssql_wait_stats" },
+  { label = "Expensive queries", id = "health-expensive", pack = "mssql_health_expensive" },
+  { label = "I/O by file", id = "health-io", pack = "mssql_health_io" },
+  { label = "Agent jobs", id = "health-jobs", pack = "mssql_health_jobs" },
+  { label = "Index fragmentation", id = "health-indexes", pack = "mssql_health_indexes" },
+  { label = "Backup history", id = "health-backup", pack = "mssql_backup_history" },
+  { label = "Databases", id = "health-dbs", pack = "mssql_databases" },
+]
+maintenance = [
+  { label = "UPDATE STATS + REBUILD…", id = "vacuum-analyze", action = "vacuum-analyze" },
+  { label = "UPDATE STATISTICS…", id = "analyze-table", action = "analyze-table" },
+  { label = "REBUILD indexes…", id = "reindex-table", action = "reindex-table" },
+]
+
+[leaves.mysql]
+health = [
+  { label = "Overview", id = "health-overview", pack = "mysql_health_overview" },
+  { label = "Processlist", id = "health-activity", pack = "mysql_health_processlist" },
+  { label = "Locks", id = "health-locks", pack = "mysql_health_locks" },
+  { label = "InnoDB", id = "health-innodb", pack = "mysql_health_innodb" },
+  { label = "InnoDB trx", id = "health-innodb-trx", pack = "mysql_innodb_trx" },
+  { label = "Expensive", id = "health-expensive", pack = "mysql_health_expensive" },
+  { label = "Status", id = "health-status", pack = "mysql_show_status" },
+  { label = "Open tables", id = "health-open", pack = "mysql_open_tables" },
+  { label = "Table sizes", id = "health-sizes", pack = "mysql_table_sizes" },
+  { label = "Databases", id = "health-databases", pack = "mysql_show_databases" },
+  { label = "Engines", id = "health-engines", pack = "mysql_show_engines" },
+  { label = "Core variables", id = "health-vars", pack = "mysql_show_variables_core" },
+]
+maintenance = [
+  { label = "OPTIMIZE TABLE…", id = "vacuum-analyze", action = "vacuum-analyze" },
+  { label = "ANALYZE TABLE…", id = "analyze-table", action = "analyze-table" },
+  { label = "OPTIMIZE (reindex)…", id = "reindex-table", action = "reindex-table" },
+]
+roles = [
+  { label = "Users", id = "roles-users", pack = "mysql_users" },
+  { label = "Current grants hint", id = "roles-grants", pack = "mysql_show_grants_hint" },
+]
+settings = [
+  { label = "max_connections", id = "settings-vars", pack = "mysql_show_variables" },
+  { label = "Core variables", id = "settings-vars-core", pack = "mysql_show_variables_core" },
+  { label = "Status", id = "settings-status", pack = "mysql_show_status" },
+  { label = "Engines", id = "settings-engines", pack = "mysql_show_engines" },
+]
+
+[leaves.postgres]
+extensions = [
+  { label = "Installed", id = "extensions-installed", pack = "pg_extensions_installed" },
+  { label = "Available", id = "extensions-available", pack = "pg_extensions_available" },
+  { label = "CREATE EXTENSION…", id = "create-extension", action = "create-extension" },
+  { label = "DROP EXTENSION…", id = "drop-extension", action = "drop-extension" },
+]
+health = [
+  { label = "Overview", id = "health-overview", pack = "pg_health_overview" },
+  { label = "Activity", id = "health-activity", pack = "pg_health_activity" },
+  { label = "Blocking", id = "health-blocking", pack = "pg_health_blocking" },
+  { label = "Waits", id = "health-waits", pack = "pg_health_waits" },
+  { label = "Locks", id = "health-locks", pack = "pg_health_locks" },
+  { label = "Bloat", id = "health-bloat", pack = "pg_health_bloat" },
+  { label = "Index health", id = "health-indexes", pack = "pg_health_indexes" },
+  { label = "Top SQL (pg_stat_statements)", id = "health-statements", pack = "pg_health_statements" },
+  { label = "Unused indexes", id = "health-unused-idx", pack = "pg_unused_indexes" },
+  { label = "Vacuum progress", id = "health-vacuum", pack = "pg_vacuum_progress" },
+  { label = "Bgwriter", id = "health-bgwriter", pack = "pg_bgwriter" },
+  { label = "Long queries (>5s)", id = "health-long", pack = "pg_long_queries" },
+  { label = "Connections by DB", id = "health-conn-db", pack = "pg_connections_by_db" },
+  { label = "Backup / archiver", id = "health-backup", pack = "pg_backup_history" },
+  { label = "Reset pg_stat_statements…", id = "reset-pg-stat-statements", action = "reset-pg-stat-statements" },
+  { label = "Databases", id = "health-databases", pack = "pg_health_databases" },
+  { label = "Replication slots", id = "health-repl-slots", pack = "pg_replication_slots" },
+  { label = "Stat replication", id = "health-repl", pack = "pg_stat_replication" },
+  { label = "Prepared xacts", id = "health-prepared", pack = "pg_prepared_xacts" },
+  { label = "Tablespaces", id = "health-tbs", pack = "pg_tablespaces" },
+]
+maintenance = [
+  { label = "Vacuum (analyze) table…", id = "vacuum-analyze", action = "vacuum-analyze" },
+  { label = "Vacuum FULL table…", id = "vacuum-full", action = "vacuum-full" },
+  { label = "Vacuum FULL ANALYZE table…", id = "vacuum-full-analyze", action = "vacuum-full-analyze" },
+  { label = "Analyze table…", id = "analyze-table", action = "analyze-table" },
+  { label = "Reindex table…", id = "reindex-table", action = "reindex-table" },
+]
+roles = [
+  { label = "Users (login)", id = "roles-users", pack = "pg_roles_users" },
+  { label = "Roles (cascade)", id = "roles-groups", pack = "pg_roles_cascade" },
+  { label = "Role flags", id = "roles-flags", pack = "pg_roles_flags" },
+  { label = "Table grants", id = "roles-grants", pack = "pg_roles_table_grants" },
+  { label = "GRANT / REVOKE…", id = "grant-revoke", action = "grant-revoke" },
+]
+settings = [
+  { label = "pg_settings (subset)", id = "settings", pack = "pg_settings_subset" },
+]
+
+[leaves.redis]
+health = [
+  { label = "PING", id = "health-ping", pack = "redis_ping" },
+  { label = "DBSIZE", id = "health-dbsize", pack = "redis_dbsize" },
+  { label = "INFO server", id = "health-info", pack = "redis_info_server" },
+  { label = "INFO memory", id = "health-mem", pack = "redis_info_memory" },
+  { label = "INFO clients", id = "health-clients", pack = "redis_info_clients" },
+  { label = "INFO keyspace", id = "health-ks", pack = "redis_info_keyspace" },
+  { label = "SCAN keys", id = "health-scan", pack = "redis_scan" },
+]
+
+[leaves.snowflake]
+health = [
+  { label = "Ping", id = "health-ping", pack = "sf_ping" },
+  { label = "Warehouses", id = "health-wh", pack = "sf_warehouses" },
+  { label = "Databases", id = "health-dbs", pack = "sf_databases" },
+  { label = "Schemas", id = "health-schemas", pack = "sf_schemas" },
+  { label = "Current warehouse", id = "health-cur-wh", pack = "sf_current" },
+  { label = "Query history (recent)", id = "health-qhist", pack = "sf_query_history" },
+]
+
+[leaves.sqlite]
+health = [
+  { label = "Overview", id = "health-overview", pack = "sqlite_health_overview" },
+  { label = "Tables", id = "health-tables", pack = "sqlite_table_list" },
+  { label = "Database list", id = "health-dblist", pack = "sqlite_database_list" },
+  { label = "sqlite_master", id = "health-master", pack = "sqlite_master" },
+  { label = "Journal / FK", id = "health-journal", pack = "sqlite_journal" },
+  { label = "Compile options", id = "health-compile", pack = "sqlite_compile_options" },
+  { label = "Integrity check", id = "health-integrity", pack = "sqlite_integrity" },
+  { label = "WAL / freelist", id = "health-wal", pack = "sqlite_wal" },
+  { label = "Stats (sqlite_stat1)", id = "health-stats", pack = "sqlite_stats" },
+  { label = "Analyze hint", id = "health-analyze", pack = "sqlite_analyze_hint" },
+]
+indexes = [
+  { label = "Indexes", id = "indexes-list", pack = "sqlite_indexes" },
+  { label = "FK pragma", id = "indexes-fk", pack = "sqlite_foreign_keys" },
+]
+maintenance = [
+  { label = "VACUUM…", id = "vacuum-analyze", action = "vacuum-analyze" },
+  { label = "ANALYZE table…", id = "analyze-table", action = "analyze-table" },
+  { label = "REINDEX table…", id = "reindex-table", action = "reindex-table" },
+]
+settings = [
+  { label = "Compile options", id = "settings-compile", pack = "sqlite_compile_options" },
+  { label = "Journal / FK", id = "settings-journal", pack = "sqlite_journal" },
+]
+
+[leaves.trino]
+health = [
+  { label = "Info", id = "health-info", pack = "trino_info" },
+  { label = "Catalogs", id = "health-catalogs", pack = "trino_catalogs" },
+  { label = "Nodes", id = "health-nodes", pack = "trino_nodes" },
+  { label = "Queries", id = "health-queries", pack = "trino_queries" },
+]
+
+# Console templates for AdminAction slugs (driver → SQL). `_` = fallback.
+[actions.vacuum-analyze]
+_ = "VACUUM ANALYZE;"
+mysql = "OPTIMIZE TABLE /* name */;"
+sqlite = "VACUUM;"
+duckdb = "CHECKPOINT;"
+clickhouse = "OPTIMIZE TABLE /* name */ FINAL;"
+mssql = "ALTER INDEX ALL ON /* schema.table */ REBUILD;"
+
+[actions.vacuum-full]
+_ = "VACUUM FULL;"
+duckdb = "FORCE CHECKPOINT;"
+mysql = "OPTIMIZE TABLE /* name */;"
+
+[actions.vacuum-full-analyze]
+_ = "VACUUM FULL ANALYZE;"
+
+[actions.analyze-table]
+_ = "ANALYZE;"
+mysql = "ANALYZE TABLE /* name */;"
+clickhouse = "SYSTEM FLUSH LOGS;"
+mssql = "UPDATE STATISTICS /* schema.table */;"
+
+[actions.reindex-table]
+_ = "REINDEX TABLE CONCURRENTLY /* table */;"
+mysql = "OPTIMIZE TABLE /* name */;"
+sqlite = "REINDEX /* table */;"
+mssql = "ALTER INDEX ALL ON /* schema.table */ REBUILD;"
+
+[actions.reset-pg-stat-statements]
+_ = "SELECT pg_stat_statements_reset();"
+
+[actions.grant-revoke]
+_ = "GRANT SELECT ON ALL TABLES IN SCHEMA public TO /* role */;"
+
+[actions.create-extension]
+_ = "CREATE EXTENSION IF NOT EXISTS /* name */;"
+
+[actions.drop-extension]
+_ = "DROP EXTENSION IF EXISTS /* name */;"
+
+[actions.schema-diff-seed]
+_ = "public..public"
+mysql = "{db}..{db}"
+sqlite = "main..main"
+duckdb = "main..main"
+clickhouse = "{db}..{db}"
+
+[actions.data-compare-seed]
+_ = "public.t..public.t"
+mysql = "{db}.t..{db}.t"
+sqlite = "main.t..main.t"
+duckdb = "main.t..main.t"
+

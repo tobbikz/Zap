@@ -1,0 +1,106 @@
+m ide_db_query_params
+/// Pure Lyn port (demo-grade) of archive ide-db/query_params — :name / $n outside quotes.
+i strutil
+
+.f sql_string_literal(v:S)>S{
+  ?(v=="NULL"){^"NULL"}
+  ?(v=="null"){^"NULL"}
+  ?(v=="true"){^"true"}
+  ?(v=="false"){^"false"}
+  ?(v=="TRUE"){^"true"}
+  ?(v=="FALSE"){^"false"}
+  mil:=strutil.parse_milli(v)
+  ?(mil>=0){^v}
+  str_concat(str_concat("'",v),"'")
+}
+
+.f sql_has_query_params(sql:S)>B{
+  ?(strutil.contains(sql,":")){^true}
+  ?(strutil.contains(sql,"$")){^true}
+  ?(strutil.contains(sql,"@")){^true}
+  false
+}
+
+/// Scan :name / $n outside single quotes → CSV keys.
+.f detect_query_params(sql:S)>S{
+  out:=""
+  i:=0
+  n:=str_len(sql)
+  in_s:=0
+  j:=0
+  done:=0
+  name:=""
+  c:=""
+  n1:=""
+  cj:=""
+  @(i<n){
+    c=strutil.char_at(sql,i)
+    ?(c=="'"){
+      ?(in_s==1){in_s=0}:{in_s=1}
+      i=(i+1)
+    }:{
+      ?(in_s==1){i=(i+1)}:{
+        ?(c==":"){
+          ?(i+1<n){
+            n1=strutil.char_at(sql,(i+1))
+            ?(n1==":"){i=(i+2)}:{
+              ?(strutil.is_alpha(n1)){
+                j=(i+1)
+                done=0
+                @(done==0){
+                  ?(j>=n){done=1}:{
+                    cj=strutil.char_at(sql,j)
+                    ?(strutil.is_alpha(cj)){j=(j+1)}:{
+                      ?(strutil.is_digit(cj)){j=(j+1)}:{done=1}
+                    }
+                  }
+                }
+                name=str_slice(sql,(i+1),j)
+                ?(str_len(out)==0){out=name}:{out=str_concat(out,str_concat(",",name))}
+                i=j
+              }:{i=(i+1)}
+            }
+          }:{i=(i+1)}
+        }:{
+          ?(c=="$"){
+            ?(i+1<n){
+              ?(strutil.is_digit(strutil.char_at(sql,(i+1)))){
+                j=(i+1)
+                done=0
+                @(done==0){
+                  ?(j>=n){done=1}:{
+                    ?(strutil.is_digit(strutil.char_at(sql,j))){j=(j+1)}:{done=1}
+                  }
+                }
+                name=str_slice(sql,(i+1),j)
+                ?(str_len(out)==0){out=name}:{out=str_concat(out,str_concat(",",name))}
+                i=j
+              }:{i=(i+1)}
+            }:{i=(i+1)}
+          }:{i=(i+1)}
+        }
+      }
+    }
+  }
+  out
+}
+
+.f query_param_prompt_seed(sql:S)>S{
+  d:=detect_query_params(sql)
+  ?(str_len(d)==0){^""}
+  str_concat(d,"=")
+}
+
+.f substitute_query_params(sql:S,param_input:S)>S{
+  ?(str_len(param_input)==0){^sql}
+  eq:=strutil.index_of(param_input,"=")
+  ?(eq<=0){^sql}
+  key:=str_slice(param_input,0,eq)
+  val:=str_slice(param_input,(eq+1),str_len(param_input))
+  lit:=sql_string_literal(val)
+  colon:=str_concat(":",key)
+  ?(strutil.contains(sql,colon)){^strutil.replace_first(sql,colon,lit)}
+  dollar:=str_concat("$",key)
+  ?(strutil.contains(sql,dollar)){^strutil.replace_first(sql,dollar,lit)}
+  sql
+}

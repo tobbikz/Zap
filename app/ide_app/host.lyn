@@ -1,0 +1,6 @@
+m ide_app_host
+.f has_clipboard()>I{0}
+.f has_truecolor()>I{1}
+.f has_nerd_font()>I{0}
+.f animations()>I{1}
+.f label()>S{"lyn-tui-host"}
