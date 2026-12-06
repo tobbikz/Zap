@@ -1,5 +1,5 @@
-m _run_schema_diff
-/// One-shot schema-diff runner (invoked by studio via `zap app/_run_schema_diff.lyn`).
+m schema_diff
+/// One-shot schema-diff runner (invoked by studio via `zap app/schema_diff.lyn`).
 /// Spec file: ~/.cache/zap-lyn/schema-diff-spec.txt (default public..public).
 i datasources
 i ide_db.compare

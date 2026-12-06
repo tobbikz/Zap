@@ -156,8 +156,6 @@ flowchart LR
 
 **Roadmap (agent-friendly CLI):** `lyn zap` / `lyn run zap` so agents do not hard-code clone paths; machine-readable `LYN_TUI=dump` / JSON status; keep product logic in `.lyn`, not a new Rust surface.
 
-Local probes (`app/qa_*.lyn`, `app/_*.lyn`) are for humans/agents in-repo — not the shipped Studio surface.
-
 ---
 
 ## Keys (Studio)
@@ -194,11 +192,10 @@ zap/
     ├── datasources.lyn · conn.lyn · engines.lyn · sql_on.lyn · packs.lyn
     ├── admin_tree.lyn · dump_ops.lyn · compare_ops.lyn · wire.lyn
     ├── ide_core/ · ide_core.lyn
-    ├── ide_db/            # explorer_sql · admin_sql · compare_sql + *.lyn
-    └── qa/                # local probes only (not the Studio surface)
+    └── ide_db/            # explorer_sql · admin_sql · compare_sql + *.lyn
 ```
 
-Lyn package shape: `lyn.toml` + `main.lyn` + flat product modules + domain folders (`ide_db/`, `ide_core/`) + `qa/` probes.
+Lyn package shape: `lyn.toml` + `main.lyn` + flat product modules + domain folders (`ide_db/`, `ide_core/`).
 
 ---
 

@@ -1,7 +1,0 @@
-m qa_min
-i sql_on
-i datasources
-f main()>U/io,fs{
-  _:=datasources.load()
-  print(sql_on.run("","SELECT 1",1))
-}

@@ -2392,7 +2392,7 @@ i packs
   sp:=spec
   ?(str_len(sp)==0){sp="public..public"}
   _w:=write_file(osutil.cache_file("schema-diff-spec.txt"),sp)
-  argv:=argv_rs("app/_run_schema_diff.lyn")
+  argv:=argv_rs("app/schema_diff.lyn")
   r:=cli_run_env(zap_root(),zap_bin(),argv,"")
   ?(str_len(r)>=4){?(str_slice(r,0,4)=="err:"){^r}}
   r
