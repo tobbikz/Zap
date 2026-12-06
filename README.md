@@ -2,7 +2,7 @@
 
 **Lyn app** — keyboard-first Database Studio for DBAs and data engineers who live in SSH, bastions, and tmux.
 
-Product sources: [`app/`](app/) (`*.lyn`). Runtime: [Lyn](https://github.com/tobbikz/lyn) (`lync` + `lyn-tui`).  
+Product sources: [`app/`](app/) (`*.lyn`). Runtime: [Lyn](https://github.com/tobbikz/lyn).  
 **v2.0.0** · Apache-2.0 · [Releases](https://github.com/tobbikz/zap/releases)
 
 <p align="center">
@@ -26,37 +26,62 @@ DataGrip (and friends) stay excellent for heavy GUI modeling. For the daily loop
 
 ---
 
-## Run (Lyn)
+## Install (recommended)
+
+Zap is **not** a separate Cargo binary anymore. You install **Lyn**, then run this repo’s `app/`.
+
+### 1. Install Lyn (one time)
+
+Linux / macOS:
 
 ```bash
-cd ~/Projects/lyn
-cargo build -p lync
-./target/debug/lync --run apps/zap/main.lyn
-# or: ./target/debug/lync --run ~/Projects/zap/app/main.lyn
+curl -fsSL https://raw.githubusercontent.com/tobbikz/lyn/main/scripts/install.sh | bash
+# → ~/.local/bin/lyn
+```
+
+Windows (PowerShell) — Lyn’s installer, not Zap’s:
+
+```powershell
+irm https://raw.githubusercontent.com/tobbikz/lyn/main/scripts/install.ps1 -OutFile install-lyn.ps1
+.\install-lyn.ps1
+```
+
+Or from a Lyn clone: `lyn make install` / `cargo build -p lync --release`.
+
+### 2. Get Zap sources
+
+```bash
+git clone https://github.com/tobbikz/zap.git ~/Projects/zap
+# keep lyn/apps/zap synced, or always point at this tree
+```
+
+### 3. Run Studio
+
+```bash
+lyn ~/Projects/zap/app/main.lyn
+# or, if apps/zap is synced inside Lyn:
+cd ~/Projects/lyn && lyn apps/zap/main.lyn
 ```
 
 Dump / check:
 
 ```bash
-LYN_TUI=dump ./target/debug/lync --run apps/zap/main.lyn
-cargo test -p lyn --test zap_app
+LYN_TUI=dump lyn ~/Projects/zap/app/main.lyn
+lyn --check ~/Projects/zap/app/main.lyn
 ```
 
-**Do not use `cargo run -p zap` for Studio.** That thin crate is deprecated glue. Daily dogfood is **`lync`**.
+Config: `~/.config/zap/datasources.toml` (Windows: `%APPDATA%\zap\`).
 
-Keep `~/Projects/lyn/apps/zap` synced with this repo’s [`app/`](app/).
+### Distribution options (roadmap)
 
----
+| Approach | Pros | Cons |
+|----------|------|------|
+| **A. Lyn + git clone (current)** | Simple, no Zap binary to ship | Two steps |
+| **B. `lyn zap` / `lyn run zap`** | One command after Lyn install; app can ship inside Lyn releases | Needs a small Lyn CLI convention |
+| **C. Release tarball `zap-app-*.tar.gz`** | Pin app version; `lyn --run ./zap/app/main.lyn` | Still need Lyn |
+| **D. Fat `zap` binary that embeds `.lyn`** | Familiar single binary | Rebuilds the old Rust packaging story; avoid unless forced |
 
-## Install notes
-
-Historical release binaries (`zap-linux-x86_64`, etc.) may still exist on GitHub Releases from the Rust era. **Canonical Studio is Lyn:**
-
-1. Install / build [Lyn](https://github.com/tobbikz/lyn) (`lync`)
-2. Run `lync --run …/zap/…/main.lyn` as above
-3. Config: `~/.config/zap/datasources.toml` (Windows: `%APPDATA%\zap\`)
-
-Optional helper scripts under [`scripts/`](scripts/) may still download a `zap` binary; prefer `lync` for the Lyn product.
+**Recommendation:** stay on **A** now; next step **B** (`lyn` knows where Zap lives / ships `apps/zap` in Lyn releases). Skip fat Zap binaries and the old `.sh`/`.ps1` Zap installers (removed — they downloaded the Rust-era binary and built `ide-app`).
 
 ---
 
@@ -68,7 +93,7 @@ flowchart LR
     TTY[Terminal]
   end
   subgraph lyn_rt [Lyn]
-    LYNC[lync]
+    LYNC[lyn / lync]
     TUI[lyn-tui]
     OS[process_cli OS kit]
   end
@@ -150,9 +175,7 @@ Honest bar: dump smoke ≠ full vendor-IDE parity on every engine. Exec/apply le
 
 ## Themes
 
-Built-ins (cycle with `t`, or palette): **black** · **dark** · **nord** · **mocha** · **tokyo** · **dracula** · **white**.
-
-Lyn palettes ship in `lyn-tui`. Prefer the keyboard cycle over editing TOML unless you know the Lyn theme surface.
+Built-ins (cycle with `t`): **black** · **dark** · **nord** · **mocha** · **tokyo** · **dracula** · **white** (Lyn `lyn-tui` palettes).
 
 ---
 
@@ -163,10 +186,10 @@ Lyn palettes ship in `lyn-tui`. Prefer the keyboard cycle over editing TOML unle
 | `main.lyn`, `app.lyn` | Entry + event loop |
 | `studio.lyn`, `tree.lyn`, `keymap.lyn`, `theme.lyn`, … | Studio core |
 | `ide_core.lyn` | Product / pane helpers |
-| `ide_db/**` | DB depth (engines, SQL packs, charts, …) |
+| `ide_db/**` | DB depth |
 | `_*.lyn` / `qa_*.lyn` | Local probes only |
 
-Module map and deeper Lyn notes: [`app/README.md`](app/README.md).
+Short pointer: [`app/README.md`](app/README.md).
 
 ---
 
@@ -179,11 +202,9 @@ Module map and deeper Lyn notes: [`app/README.md`](app/README.md).
 
 ---
 
-## Out of scope
+## Repo shape
 
-- Code/SSH IDE crates (git / lsp / nvim / …) — removed  
-- Rust v1 `archive/` — removed  
-- Treating `crates/zap` or old release `zap` binaries as the Lyn Studio product  
+This repository is **Lyn sources + docs** only (`app/`, `README`, `assets/`). Removed: Rust `crates/zap` launcher, Cargo workspace, and the old `scripts/install.{sh,ps1}` that fetched Rust-era binaries.
 
 ---
 

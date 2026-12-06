@@ -1,9 +1,8 @@
 # Zap → Lyn
 
-Studio is a Lyn app. See **[`app/README.md`](app/README.md)** (single source of docs under `app/`).
+Studio is a Lyn app under [`app/`](app/). Docs + install: **[README.md](README.md)**.
 
 ```bash
-cd ~/Projects/lyn
-cargo build -p lync
-./target/debug/lync --run apps/zap/main.lyn
+# install Lyn once, then:
+lyn ~/Projects/zap/app/main.lyn
 ```
