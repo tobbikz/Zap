@@ -1,7 +1,7 @@
 # Zap Lyn — parity contract (Definition of Done)
 
 **Ultimate DoD:** Database IDE in **pure `.lyn`** with parity to archive DB product.  
-**`zap-host` deleted** — thin launcher only. Local mirror: [`archive/rust-v1/`](../archive/rust-v1/).
+**`zap-host` deleted** — thin launcher only. Rust v1 archive removed from tree (git history / tags).
 
 Bare **engine/Admin parity** still open (mysql/sqlite/cloud deepen). Host-exit architecture: **met**.  
 [[goalpost-honesty]]

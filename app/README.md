@@ -5,7 +5,7 @@ Canonical keyboard-first Database Studio — implemented as a **Lyn app**. The R
 - **Entry:** [`main.lyn`](main.lyn) → `app.run_scripted` (interactive TTY or dump)
 - **UI:** Lyn TUI kit — [Lyn `docs/TUI.md`](https://github.com/tobbikz/lyn/blob/main/docs/TUI.md) (`tui_*`, Lyn Buffer, crossterm adapter)
 - **SQL host:** `sql_*` / `db_*` / `db_tree_*` (neutral — Zap only orchestrates)
-- **Map:** [FILEMAP.md](FILEMAP.md) · architecture [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · delete gate [DELETE_RUST_CHECKLIST.md](DELETE_RUST_CHECKLIST.md)
+- **Map:** [FILEMAP.md](FILEMAP.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [DELETE_RUST_CHECKLIST.md](DELETE_RUST_CHECKLIST.md)
 - **Postgres config:** `~/.config/zap/datasources.toml`
 
 ## Run
@@ -41,10 +41,9 @@ cargo test -p lyn --test zap_app
 | `studio.lyn` `tree.lyn` `keymap.lyn` `theme.lyn` … | Studio core (live) |
 | `ide_core.lyn` | Product name / pane ids |
 | `ide_db/**` | DB deep modules (engines, packs SQL, charts, …) |
-| `docs/` | Architecture (mermaid), features, TUI notes |
 | `_*.lyn` / `qa_*.lyn` | Local probes — not product surface |
 
-Full diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Full diagram: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Out of scope (for now)
 

@@ -2,7 +2,7 @@
 
 **Lyn app** — keyboard-first Database Studio for DBAs and data engineers.
 
-Product code: [`app/`](app/) (`*.lyn`). Runtime: [Lyn](https://github.com/tobbikz/lyn) (`lync` + `lyn-tui`). Rust v1 IDE → [`archive/rust-v1/`](archive/rust-v1/).
+Product code: [`app/`](app/) (`*.lyn`). Runtime: [Lyn](https://github.com/tobbikz/lyn) (`lync` + `lyn-tui`).
 
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
@@ -24,7 +24,7 @@ Dump:
 LYN_TUI=dump ./target/debug/lync --run apps/zap/main.lyn
 ```
 
-Full contract: [`app/README.md`](app/README.md) · architecture (mermaid): [`app/docs/ARCHITECTURE.md`](app/docs/ARCHITECTURE.md) · file map: [`app/FILEMAP.md`](app/FILEMAP.md).
+Full contract: [`app/README.md`](app/README.md) · architecture: [`app/ARCHITECTURE.md`](app/ARCHITECTURE.md) · file map: [`app/FILEMAP.md`](app/FILEMAP.md).
 
 ---
 

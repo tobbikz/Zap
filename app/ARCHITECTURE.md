@@ -78,9 +78,9 @@ flowchart TB
 
 ## Layout note
 
-OOS Code/SSH mirrors (`ide_git`, `ide_lsp`, `ide_nvim`, …) were **removed**. What remains under `ide_*` is only **`ide_core`** (pane/product helpers) and **`ide_db/**` (DB depth). Archive Rust still lives in [`archive/rust-v1/`](../../archive/rust-v1/) for reference.
+OOS Code/SSH mirrors (`ide_git`, `ide_lsp`, `ide_nvim`, …) were **removed**. What remains under `ide_*` is only **`ide_core`** (pane/product helpers) and **`ide_db/**` (DB depth). Rust v1 sources were removed from this repo (see git history / tags if needed).
 
-See [FILEMAP.md](../FILEMAP.md) · [RUST_ARCHIVE.md](../RUST_ARCHIVE.md).
+See [FILEMAP.md](FILEMAP.md) · [RUST_ARCHIVE.md](RUST_ARCHIVE.md).
 
 ## Run path
 
