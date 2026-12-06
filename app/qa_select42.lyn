@@ -1,0 +1,19 @@
+m qa_select42
+i datasources
+i studio
+i result
+f main()>U/io,fs{
+  _ld:=datasources.load()
+  studio.set_console("SELECT 42 AS answer")
+  n:=studio.run()
+  print(str_concat("n=",str_int(n)))
+  print(str_concat("has_grid=",str_int(result.has_grid())))
+  print(str_concat("headers=",result.headers_tsv()))
+  print(str_concat("r0=",result.row_tsv(0)))
+  studio.set_console("SELECT id, email FROM public.users LIMIT 2")
+  n2:=studio.run()
+  print(str_concat("n2=",str_int(n2)))
+  print(str_concat("headers2=",result.headers_tsv()))
+  print(str_concat("r0b=",result.row_tsv(0)))
+  print("ok")
+}

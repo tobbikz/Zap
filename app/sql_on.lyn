@@ -23,6 +23,10 @@ i conn
   ?(tuples!=0){
     argv=str_concat(argv,argv_line("-t"))
     argv=str_concat(argv,argv_line("-A"))
+  }:{
+    /// Unaligned with headers: multi-col uses `|`; single-col has no pipes
+    /// (aligned single-col also lacks `|` — result.lyn has a simple-grid fallback).
+    argv=str_concat(argv,argv_line("-A"))
   }
   argv=str_concat(argv,argv_line("-v"))
   argv=str_concat(argv,argv_line("ON_ERROR_STOP=1"))

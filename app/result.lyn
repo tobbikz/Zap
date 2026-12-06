@@ -377,6 +377,43 @@ m result
   out
 }
 
+/// Fallback when output has no `|` (psql single-column aligned/unaligned).
+.f parse_simple_into_rows(blob:S)>I/io{
+  clear_rows()
+  dset("result.headers","")
+  diset("result.ncols",0)
+  n:=line_count(blob)
+  ?(n==0){^0}
+  i:=0
+  header:=""
+  ln:=""
+  cells:=""
+  ri:=0
+  @(i<n){
+    ln=trim_ws(line_at(blob,i))
+    ?(str_len(ln)>0){
+      ?(is_sep_line(ln)==0){
+        ?(str_len(header)==0){
+          header=split_cells_tsv(ln)
+        }:{
+          cells=split_cells_tsv(ln)
+          ?(all_empty_tsv(cells)==0){
+            ri=diget("result.nrows",0)
+            set_row(ri,cells)
+            diset("result.nrows",(ri+1))
+          }
+        }
+      }
+    }
+    i=(i+1)
+  }
+  ?(str_len(header)==0){^0}
+  /// Keep EXPLAIN text as lines-only (not a fake 1-col grid).
+  ?(header=="QUERY PLAN"){clear_rows() dset("result.headers","") diset("result.ncols",0) ^0}
+  dset("result.headers",header)
+  diset("result.ncols",tsv_count(header))
+  1
+}
 .f store_query(source:S,text:S)>I/io{
   blob:=nonempty_lines(text)
   n:=line_count(blob)
@@ -405,12 +442,18 @@ m result
   }
   store_lines_blob(blob)
   _p:=parse_pipe_into_rows(blob)
-  /// psql -column (no pipes): nrows from "(N row)" note when grid parse skipped
+  ?(diget("result.nrows",0)==0){
+    ?(str_len(dget("result.headers"))==0){
+      _s:=parse_simple_into_rows(blob)
+    }
+  }
   ?(diget("result.nrows",0)==0){
     ?(str_len(row_note)>0){
       diset("result.nrows",rows_from_psql_note(row_note))
     }:{
-      diset("result.nrows",diget("result.nlines",0))
+      ?(str_len(dget("result.headers"))==0){
+        diset("result.nrows",diget("result.nlines",0))
+      }
     }
   }
   set_health("✓")
