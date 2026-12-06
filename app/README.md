@@ -33,7 +33,7 @@ Home (datasources · Workspaces / Recents / Favorites)
 | **Console** | Edit SQL, complete (`Tab`), run (`Ctrl-Enter` / `F5`), history |
 | **Results** | Browse rows, filter, page, edit/apply, fullscreen (`F` / `Ctrl-F`) |
 
-Themes (cycle `t`): **black · dark · nord · mocha · tokyo · dracula · white**.
+Themes (cycle `t`): **black · dark · nord · mocha · tokyo · dracula · white · opencode** (gray + cobalt).
 
 ---
 

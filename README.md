@@ -187,7 +187,7 @@ Honest bar: dump smoke ≠ full vendor-IDE parity on every engine. Exec/apply le
 
 ## Themes
 
-Built-ins (cycle with `t`): **black** · **dark** · **nord** · **mocha** · **tokyo** · **dracula** · **white** (Lyn `lyn-tui` palettes).
+Built-ins (cycle with `t`): **black** · **dark** · **nord** · **mocha** · **tokyo** · **dracula** · **white** · **opencode** (gray + cobalt; Lyn `lyn-tui` palettes).
 
 ---
 
