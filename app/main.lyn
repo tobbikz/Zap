@@ -1,7 +1,7 @@
 m main
 i ide_core
 i app
-f main()>U/io,tui,fs,async{
+f main()>U/io,tui,fs{
   print(str_concat(ide_core.product_name(),str_concat(" ",ide_core.version())))
   frames:=app.run_scripted(24)
   print(str_concat("zap: session ok frames=",str_int(frames)))

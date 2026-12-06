@@ -348,7 +348,8 @@ i zap_icons
     i=(i+1)
   }
   ensure_sel_visible()
-  _sr:=structure_rebuild()
+  /// Don't block tree rebuild on COLUMNS fetch.
+  _sr:=structure_schedule()
 }
 
 .f struct_clear()>U/io{
@@ -508,12 +509,19 @@ i zap_icons
     ^0
   }
   ?(k=="table"){
+    /// Skeleton first so Structure never looks blank while COLUMNS loads.
     dset("tree.struct_title",str_concat(table," · cols"))
     struct_push("TABLE")
     struct_push(str_concat(schema,str_concat(".",table)))
     struct_push("")
     struct_push("COLUMNS")
-    push_col_lines(packs.columns_tsv(dbn,schema,table))
+    cols:=packs.columns_tsv(dbn,schema,table)
+    ?(str_len(cols)==0){
+      struct_push("(no columns returned)")
+      struct_push(str_concat("schema=",schema))
+    }:{
+      push_col_lines(cols)
+    }
     struct_push("")
     struct_push("Enter open · SELECT * LIMIT")
     ^0
@@ -524,11 +532,20 @@ i zap_icons
     struct_push(str_concat(schema,str_concat(".",table)))
     struct_push("")
     struct_push("COLUMNS")
-    push_col_lines(packs.columns_tsv(dbn,schema,table))
+    cols2:=packs.columns_tsv(dbn,schema,table)
+    ?(str_len(cols2)==0){
+      struct_push("(no columns returned)")
+    }:{
+      push_col_lines(cols2)
+    }
     struct_push("")
     struct_push("Enter open · SELECT * LIMIT")
     ^0
   }
+  /// Fallback — never leave Structure empty for unknown kinds.
+  dset("tree.struct_title",clamp_ui(title,22))
+  struct_push(str_concat("kind: ",k))
+  struct_push(title)
   0
 }
 
@@ -554,7 +571,7 @@ i zap_icons
   raw_kind(raw)
 }
 
-.f move(delta:I)>U/io,async{
+.f move(delta:I)>U/io{
   vn:=diget("tree.vis_n",0)
   ?(vn>0){
     pos:=selected()
@@ -567,19 +584,20 @@ i zap_icons
     _sm:=structure_schedule()
   }
 }
-.f structure_schedule()>I/io,async{
+.f structure_schedule()>I/io{
   raw:=raw_selected()
   k:=raw_kind(raw)
   ?(k=="table"){
     structure_placeholder()
     diset("tree.struct_pending",1)
-    diset("tree.struct_due_ms",(now_ms()+3000))
+    /// ~12 idle paints × 250ms poll ≈ 3s
+    diset("tree.struct_wait",12)
     ^1
   }
   ?(k=="view"){
     structure_placeholder()
     diset("tree.struct_pending",1)
-    diset("tree.struct_due_ms",(now_ms()+3000))
+    diset("tree.struct_wait",12)
     ^1
   }
   diset("tree.struct_pending",0)
@@ -588,7 +606,6 @@ i zap_icons
 .f structure_placeholder()>U/io{
   raw:=raw_selected()
   k:=raw_kind(raw)
-  title:=node_get(raw,"ft")
   schema:=raw_schema(raw)
   table:=raw_table(raw)
   struct_clear()
@@ -602,13 +619,17 @@ i zap_icons
   struct_push(str_concat(schema,str_concat(".",table)))
   struct_push("")
   struct_push("COLUMNS")
-  struct_push("… loading after 3s idle")
-  struct_push("(keeps Explorer smooth)")
+  struct_push("⏳ loading…")
+  struct_push("idle ~3s then fetch columns")
+  struct_push("(Explorer stays smooth)")
 }
-.f structure_tick()>I/io,async{
+.f structure_tick()>I/io{
   ?(diget("tree.struct_pending",0)==0){^0}
-  due:=diget("tree.struct_due_ms",0)
-  ?(now_ms()<due){^0}
+  w:=diget("tree.struct_wait",0)
+  ?(w>0){
+    diset("tree.struct_wait",(w-1))
+    ^0
+  }
   diset("tree.struct_pending",0)
   structure_rebuild()
   1

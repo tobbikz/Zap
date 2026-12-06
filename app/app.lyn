@@ -29,7 +29,34 @@ i wire
   ?(str_len(st)==0){^str_concat(str_concat(tui_spinner()," "),"ready")}
   str_concat(str_concat(zap_icons.ok()," "),st)
 }
-.f draw_studio(theme_i:I,pane:I,edit_mode:I)>U/tui,io,async{
+
+.f draw_console_body(sql:S,edit_mode:I)>U/tui{
+  /// Split on newlines so each console line is its own TUI node.
+  i:=0
+  n:=str_len(sql)
+  start:=0
+  lines:=0
+  part:=""
+  @(i<=n){
+    ?(i==n){
+      part=str_slice(sql,start,n)
+      ?(edit_mode==2){tui_line(str_concat(part,"▌"))}:{tui_line(part)}
+      lines=(lines+1)
+      i=(n+1)
+    }:{
+      ?(str_slice(sql,i,(i+1))=="\n"){
+        part=str_slice(sql,start,i)
+        tui_line(part)
+        lines=(lines+1)
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  ?(lines==0){?(edit_mode==2){tui_line("▌")}:{tui_line("")}}
+}
+
+.f draw_studio(theme_i:I,pane:I,edit_mode:I)>U/tui,io{
   /// Resolve deferred Structure (COLUMNS) after 3s idle.
   _st:=tree.structure_tick()
   tui_clear()
@@ -54,8 +81,13 @@ i wire
   ?(filt!=""){tui_line(str_concat("/ ",filt))}
   ti:=0
   @(ti<ntree){mark:=0 ?(ti==sel){mark=1} tui_list_row(mark,tree.label(ti)) ti=(ti+1)}
+  ?(tree.structure_count()==0){
+    sk:=tree.kind(sel)
+    ?(sk=="table"){_ph:=tree.structure_placeholder()}:{?(sk=="view"){_ph2:=tree.structure_placeholder()}:{0}}
+  }
   tui_pane(tree.structure_title(),fs)
   sn:=tree.structure_count()
+  ?(sn==0){tui_line("· no structure ·")}
   si:=0
   @(si<sn){tui_line(tree.structure_line(si)) si=(si+1)}
   lim:=studio.limit()
@@ -63,7 +95,7 @@ i wire
   tui_pane("console",fc)
   tui_line("1:Query")
   tui_line(str_concat(str_concat(zap_icons.run_glyph()," F5 · t begin · b "),str_concat(tree.active_db(),str_concat(" · lim ",str_concat(str_int(lim)," Alt-L")))))
-  ?(edit_mode==2){tui_line(str_concat(sql,"▌"))}:{tui_line(sql)}
+  draw_console_body(sql,edit_mode)
   page:=studio.page()
   tui_pane("results",fr)
   tui_line(studio.filter_bar())
@@ -93,8 +125,8 @@ i wire
   tui_footer_brand("Zap")
   tui_footer("Enter run · 1-9 pick · Esc close · q quit")
 }
-.f paint(surface:I,pane:I,theme_i:I,home_tab:I,palette_on:I,edit_mode:I)>U/tui,io,async{?(palette_on==1){draw_palette()}:{?(surface==0){draw_home(theme_i,home_tab)}:{draw_studio(theme_i,pane,edit_mode)}}}
-.f run_scripted(_hint_rows:I)>I/tui,io,fs,async{
+.f paint(surface:I,pane:I,theme_i:I,home_tab:I,palette_on:I,edit_mode:I)>U/tui,io{?(palette_on==1){draw_palette()}:{?(surface==0){draw_home(theme_i,home_tab)}:{draw_studio(theme_i,pane,edit_mode)}}}
+.f run_scripted(_hint_rows:I)>I/tui,io,fs{
   tui_open(100,28)
   live:=tui_live()
   theme_i:=0
