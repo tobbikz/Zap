@@ -11,6 +11,17 @@ Product sources: [`app/`](app/) (`*.lyn`). Runtime: [Lyn](https://github.com/tob
 
 <p align="center"><em>Explorer · Structure · Console · Results — terminal-native, keyboard-first.</em></p>
 
+<p align="center">
+  <img src="assets/01-home-black.png" alt="Home" width="280" />
+  <img src="assets/02-studio-explorer.png" alt="Studio" width="280" />
+  <img src="assets/03-studio-results.png" alt="Results" width="280" />
+</p>
+<p align="center">
+  <img src="assets/04-studio-console.png" alt="Console" width="280" />
+  <img src="assets/06-results-fullscreen.png" alt="Results fullscreen" width="280" />
+  <img src="assets/12-theme-white.png" alt="White theme" width="280" />
+</p>
+
 ---
 
 ## Why Zap
@@ -153,7 +164,8 @@ Honest bar: dump smoke ≠ full vendor-IDE parity on every engine. Exec/apply le
 
 | Keys | Action |
 |------|--------|
-| `1`–`4` / `Tab` | Explorer · Structure · Console · Results |
+| `1`–`4` / `Tab` | Explorer · Structure · Console · Results (focus only) |
+| `i` / `Esc` | Console INSERT edit · exit edit (digits work again) |
 | `h` · `q` | Home · Quit |
 | `P` / `Space` / `?` | Palette · Discover · Help |
 | `Ctrl-Enter` / `F5` / `r` | Run |

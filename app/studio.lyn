@@ -74,6 +74,76 @@ i packs
   "ready"
 }
 .f set_status(msg:S)>U/io{dset("studio.status",msg)}
+/// Admin / Connection form modals: Enter → Console INSERT · F5 applies · Esc cancel.
+.f admin_form_pending()>I/io{diget("studio.admin_form_pending",0)}
+.f conn_edit_pending()>I/io{admin_form_pending()}
+.f clear_admin_form()>U/io{
+  diset("studio.admin_form_pending",0)
+  dset("studio.admin_form_kind","")
+  dset("studio.admin_form_body","")
+  diset("studio.conn_edit_pending",0)
+  dset("studio.conn_edit_form","")
+}
+.f open_admin_form(kind:S,title:S,body:S)>S/io,tui{
+  dset("studio.admin_form_kind",kind)
+  dset("studio.admin_form_body",body)
+  diset("studio.admin_form_pending",1)
+  tui_modal(title,str_concat(body,str_concat("\n","Enter → edit in Console · F5 apply · Esc cancel")))
+  set_status(str_concat(kind," · modal · Enter to edit"))
+  "modal"
+}
+.f apply_admin_form_modal()>U/io,tui{
+  body:=dget("studio.admin_form_body")
+  kind:=dget("studio.admin_form_kind")
+  ?(str_len(body)==0){body=datasources.edit_form()}
+  set_console(body)
+  clear_admin_form()
+  set_status(str_concat(kind," · INSERT · F5 apply · Esc exit edit"))
+}
+.f apply_conn_edit_modal()>U/io,tui{apply_admin_form_modal()}
+.f form_line_val(line:S)>S{
+  i:=0
+  n:=str_len(line)
+  @(i<n){
+    ?(str_slice(line,i,(i+1))=="="){^str_slice(line,(i+1),n)}
+    i=(i+1)
+  }
+  ""
+}
+.f form_kv(blob:S,key:S,def:S)>S{
+  pref:=str_concat(key,"=")
+  i:=0
+  start:=0
+  n:=str_len(blob)
+  line:=""
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(blob,start,n)
+      ?(str_len(line)>=str_len(pref)){?(str_slice(line,0,str_len(pref))==pref){^form_line_val(line)}}
+      ^def
+    }
+    ?(str_slice(blob,i,(i+1))=="\n"){
+      line=str_slice(blob,start,i)
+      ?(str_len(line)>=str_len(pref)){?(str_slice(line,0,str_len(pref))==pref){^form_line_val(line)}}
+      start=(i+1)
+    }
+    i=(i+1)
+  }
+  def
+}
+.f form_truthy(v:S)>I{
+  ?(v=="1"){^1}
+  ?(v=="true"){^1}
+  ?(v=="yes"){^1}
+  ?(v=="on"){^1}
+  0
+}
+.f is_admin_form(sql:S)>I{
+  ?(str_len(sql)<12){^0}
+  ?(str_slice(sql,0,12)=="-- zap-admin"){^1}
+  ?(str_slice(sql,0,18)=="-- edit connection"){^1}
+  0
+}
 
 /// Studio column % (Explorer | Structure | Console). Defaults favor names over console width.
 .f split_e()>I/io{diget("studio.split_e",36)}
@@ -938,7 +1008,12 @@ i packs
   }
   run_sql(sql)
 }
-.f run_or_params()>I/io,tui{
+.f run_or_params()>I/io,tui,fs{
+  sql0:=console()
+  ?(is_admin_form(sql0)==1){
+    _ar:=apply_admin_form_run(sql0)
+    ^0
+  }
   n:=run()
   ?(n==(0-2)){open_params_prompt(dget("studio.param_sql")) ^n}
   n
@@ -2435,9 +2510,80 @@ i packs
   osutil.cache_file(str_concat(datasources.conn_prop("name"),"-dump.sql"))
 }
 .f argv_rs(s:S)>S{str_concat(s,"\x1e")}
-.f pg_dump_active()>S/io,fs{
+.f argv_flag(on:I,flag:S)>S{?(on==1){^argv_rs(flag)}:{^""}}
+.f dump_form_defaults()>S/io{
+  path:=dump_out_path()
+  dbn:=tree.active_db()
+  ?(str_len(dbn)==0){dbn=datasources.conn_prop("database")}
+  out:="-- zap-admin · dump · F5 runs · Esc exit edit\n"
+  out=str_concat(out,"action=dump\n")
+  out=str_concat(out,str_concat("path=",str_concat(path,"\n")))
+  out=str_concat(out,str_concat("database=",str_concat(dbn,"\n")))
+  out=str_concat(out,"format=plain\n")
+  out=str_concat(out,"schema=\n")
+  out=str_concat(out,"table=\n")
+  out=str_concat(out,"data_only=false\n")
+  out=str_concat(out,"schema_only=false\n")
+  out=str_concat(out,"clean=true\n")
+  out=str_concat(out,"if_exists=true\n")
+  out=str_concat(out,"no_owner=false\n")
+  out=str_concat(out,"no_privileges=false\n")
+  out=str_concat(out,"encoding=\n")
+  out=str_concat(out,"jobs=1\n")
+  out
+}
+.f restore_form_defaults()>S/io{
+  path:=dump_out_path()
+  dbn:=tree.active_db()
+  ?(str_len(dbn)==0){dbn=datasources.conn_prop("database")}
+  out:="-- zap-admin · restore · F5 runs · Esc exit edit\n"
+  out=str_concat(out,"action=restore\n")
+  out=str_concat(out,str_concat("path=",str_concat(path,"\n")))
+  out=str_concat(out,str_concat("database=",str_concat(dbn,"\n")))
+  out=str_concat(out,"on_error_stop=true\n")
+  out=str_concat(out,"single_transaction=false\n")
+  out
+}
+.f compare_form_defaults(mode:S)>S/io{
+  seed:=admin_tree.action_sql("schema-diff-seed",datasources.conn_prop("driver_id"),tree.active_db())
+  ?(str_len(seed)==0){seed="public..public"}
+  left:=seed
+  right:=seed
+  /// seed may be left..right
+  i:=0
+  n:=str_len(seed)
+  @(i<n){
+    ?(str_slice(seed,i,(i+2))==".."){
+      left=str_slice(seed,0,i)
+      right=str_slice(seed,(i+2),n)
+      i=n
+    }
+    i=(i+1)
+  }
+  out:="-- zap-admin · compare · F5 runs · Esc exit edit\n"
+  out=str_concat(out,"action=compare\n")
+  out=str_concat(out,str_concat("mode=",str_concat(mode,"\n")))
+  out=str_concat(out,str_concat("left=",str_concat(left,"\n")))
+  out=str_concat(out,str_concat("right=",str_concat(right,"\n")))
+  out=str_concat(out,"# mode=diff | ddl | data\n")
+  out
+}
+.f maintenance_form_defaults(slug:S)>S/io{
+  sql:=admin_tree.action_sql(slug,datasources.conn_prop("driver_id"),tree.active_db())
+  out:="-- zap-admin · maintenance · F5 runs · Esc exit edit\n"
+  out=str_concat(out,"action=maintenance\n")
+  out=str_concat(out,str_concat("slug=",str_concat(slug,"\n")))
+  out=str_concat(out,"schema=public\n")
+  out=str_concat(out,"table=\n")
+  out=str_concat(out,"concurrently=true\n")
+  out=str_concat(out,str_concat("sql=",str_concat(sql,"\n")))
+  out=str_concat(out,"# edit sql= or set table= to substitute /* table */\n")
+  out
+}
+.f pg_dump_active()>S/io,fs{pg_dump_with(dump_form_defaults())}
+.f pg_dump_with(form:S)>S/io,fs{
   d:=datasources.conn_prop("driver_id")
-  outp:=dump_out_path()
+  outp:=form_kv(form,"path",dump_out_path())
   r:=""
   ?(d=="sqlite"){
     dbfile:=datasources.conn_prop("database")
@@ -2450,10 +2596,25 @@ i packs
   host:=datasources.conn_prop("host")
   port:=datasources.conn_prop("port")
   user:=datasources.conn_prop("user")
-  dbn:=tree.active_db()
+  dbn:=form_kv(form,"database","")
+  ?(str_len(dbn)==0){dbn=tree.active_db()}
   ?(str_len(dbn)==0){dbn=datasources.conn_prop("database")}
-  /// `--clean --if-exists` so Restore dump is idempotent against an existing DB.
-  argv:=str_concat(argv_rs("-h"),str_concat(argv_rs(host),str_concat(argv_rs("-p"),str_concat(argv_rs(port),str_concat(argv_rs("-U"),str_concat(argv_rs(user),str_concat(argv_rs("-d"),str_concat(argv_rs(dbn),str_concat(argv_rs("--clean"),str_concat(argv_rs("--if-exists"),str_concat(argv_rs("-f"),argv_rs(outp))))))))))))
+  argv:=str_concat(argv_rs("-h"),str_concat(argv_rs(host),str_concat(argv_rs("-p"),str_concat(argv_rs(port),str_concat(argv_rs("-U"),str_concat(argv_rs(user),str_concat(argv_rs("-d"),argv_rs(dbn))))))))
+  schema:=form_kv(form,"schema","")
+  ?(str_len(schema)>0){argv=str_concat(argv,str_concat(argv_rs("--schema"),argv_rs(schema)))}
+  table:=form_kv(form,"table","")
+  ?(str_len(table)>0){argv=str_concat(argv,str_concat(argv_rs("--table"),argv_rs(table)))}
+  argv=str_concat(argv,argv_flag(form_truthy(form_kv(form,"data_only","false")),"--data-only"))
+  argv=str_concat(argv,argv_flag(form_truthy(form_kv(form,"schema_only","false")),"--schema-only"))
+  argv=str_concat(argv,argv_flag(form_truthy(form_kv(form,"clean","true")),"--clean"))
+  argv=str_concat(argv,argv_flag(form_truthy(form_kv(form,"if_exists","true")),"--if-exists"))
+  argv=str_concat(argv,argv_flag(form_truthy(form_kv(form,"no_owner","false")),"--no-owner"))
+  argv=str_concat(argv,argv_flag(form_truthy(form_kv(form,"no_privileges","false")),"--no-privileges"))
+  enc:=form_kv(form,"encoding","")
+  ?(str_len(enc)>0){argv=str_concat(argv,str_concat(argv_rs("--encoding"),argv_rs(enc)))}
+  jobs:=form_kv(form,"jobs","1")
+  ?(jobs!="1"){?(str_len(jobs)>0){argv=str_concat(argv,str_concat(argv_rs("--jobs"),argv_rs(jobs)))}}
+  argv=str_concat(argv,str_concat(argv_rs("-f"),argv_rs(outp)))
   env:=""
   pw:=datasources.conn_prop("password")
   ?(str_len(pw)>0){env=str_concat("PGPASSWORD=",pw)}
@@ -2461,14 +2622,14 @@ i packs
   ?(str_len(r)>=4){?(str_slice(r,0,4)=="err:"){^str_concat("dump failed: ",str_slice(r,4,str_len(r)))}}
   outp
 }
-.f pg_restore_active()>S/io,fs{
+.f pg_restore_active()>S/io,fs{pg_restore_with(restore_form_defaults())}
+.f pg_restore_with(form:S)>S/io,fs{
   d:=datasources.conn_prop("driver_id")
-  outp:=dump_out_path()
+  outp:=form_kv(form,"path",dump_out_path())
   r:=""
   argv:=""
   ?(d=="sqlite"){
     dbfile:=datasources.conn_prop("database")
-    /// sqlite3 `.read` loads SQL dump into the file DB.
     argv=str_concat(argv_rs(dbfile),str_concat(argv_rs(".read"),argv_rs(outp)))
     r=cli_run_env("","sqlite3",argv,"")
     ?(str_len(r)>=4){?(str_slice(r,0,4)=="err:"){^str_concat("restore failed: ",str_slice(r,4,str_len(r)))}}
@@ -2478,9 +2639,13 @@ i packs
   host:=datasources.conn_prop("host")
   port:=datasources.conn_prop("port")
   user:=datasources.conn_prop("user")
-  dbn:=tree.active_db()
+  dbn:=form_kv(form,"database","")
+  ?(str_len(dbn)==0){dbn=tree.active_db()}
   ?(str_len(dbn)==0){dbn=datasources.conn_prop("database")}
-  argv=str_concat(argv_rs("-h"),str_concat(argv_rs(host),str_concat(argv_rs("-p"),str_concat(argv_rs(port),str_concat(argv_rs("-U"),str_concat(argv_rs(user),str_concat(argv_rs("-d"),str_concat(argv_rs(dbn),str_concat(argv_rs("-v"),str_concat(argv_rs("ON_ERROR_STOP=1"),str_concat(argv_rs("-f"),argv_rs(outp))))))))))))
+  argv=str_concat(argv_rs("-h"),str_concat(argv_rs(host),str_concat(argv_rs("-p"),str_concat(argv_rs(port),str_concat(argv_rs("-U"),str_concat(argv_rs(user),str_concat(argv_rs("-d"),argv_rs(dbn))))))))
+  ?(form_truthy(form_kv(form,"on_error_stop","true"))==1){argv=str_concat(argv,str_concat(argv_rs("-v"),argv_rs("ON_ERROR_STOP=1")))}
+  ?(form_truthy(form_kv(form,"single_transaction","false"))==1){argv=str_concat(argv,argv_rs("--single-transaction"))}
+  argv=str_concat(argv,str_concat(argv_rs("-f"),argv_rs(outp)))
   env:=""
   pw:=datasources.conn_prop("password")
   ?(str_len(pw)>0){env=str_concat("PGPASSWORD=",pw)}
@@ -2488,12 +2653,64 @@ i packs
   ?(str_len(r)>=4){?(str_slice(r,0,4)=="err:"){^str_concat("restore failed: ",str_slice(r,4,str_len(r)))}}
   outp
 }
-.f admin_action(slug:S)>S/io,fs{
+.f apply_admin_form_run(form:S)>S/io,fs,tui{
+  act:=form_kv(form,"action","")
+  ?(str_len(act)==0){
+    ?(str_slice(form,0,18)=="-- edit connection"){^"connection"}
+  }
+  ?(act=="dump"){
+    r:=pg_dump_with(form)
+    set_console(str_concat("-- dump\n",r))
+    set_status(str_concat("dump · ",r))
+    tui_modal("Dump",str_concat("Wrote:\n",str_concat(r,"\n\nEsc dismiss")))
+    ^r
+  }
+  ?(act=="restore"){
+    r2:=pg_restore_with(form)
+    set_console(str_concat("-- restore\n",r2))
+    set_status(str_concat("restore · ",r2))
+    tui_modal("Restore",str_concat("Restored from:\n",str_concat(r2,"\n\nEsc dismiss")))
+    ^r2
+  }
+  ?(act=="compare"){
+    mode:=form_kv(form,"mode","diff")
+    left:=form_kv(form,"left","public")
+    right:=form_kv(form,"right","public")
+    spec:=str_concat(left,str_concat("..",right))
+    r3:=schema_diff_run(spec)
+    ?(mode=="ddl"){
+      set_console(str_concat("-- schema diff DDL · ",str_concat(spec,str_concat("\n-- ",str_concat(r3,"\n-- review before applying DDL")))))
+      set_status(str_concat("schema-diff-ddl · ",r3))
+      tui_modal("Compare DDL",str_concat(spec,str_concat("\n\n",str_concat(r3,"\n\nEsc dismiss"))))
+      ^r3
+    }
+    ?(mode=="data"){
+      set_console(str_concat("-- data compare · ",str_concat(spec,str_concat("\n",r3))))
+      set_status(str_concat("data-compare · ",r3))
+      tui_modal("Data compare",str_concat(spec,str_concat("\n\n",str_concat(r3,"\n\nEsc dismiss"))))
+      ^r3
+    }
+    set_console(str_concat("-- schema diff · ",str_concat(spec,str_concat("\n",r3))))
+    set_status(str_concat("schema-diff · ",r3))
+    tui_modal("Compare",str_concat(spec,str_concat("\n\n",str_concat(r3,"\n\nEsc dismiss"))))
+    ^r3
+  }
+  ?(act=="maintenance"){
+    sql:=form_kv(form,"sql","")
+    ?(str_len(sql)==0){^"err: empty maintenance sql"}
+    n:=lyn_exec(sql)
+    set_console(str_concat("-- maintenance\n",str_concat(sql,str_concat("\n-- rows=",str_int(n)))))
+    set_status(str_concat("maintenance · ",str_concat(str_int(n)," rows")))
+    tui_modal("Maintenance",str_concat(sql,str_concat("\n\nrows=",str_concat(str_int(n),"\n\nEsc dismiss"))))
+    ^"ok"
+  }
+  "err: unknown admin form"
+}
+.f admin_action(slug:S)>S/io,fs,tui{
   r:=""
-  body:=""
+  live:=tui_live()
   ?(slug=="edit-connection"){
-    set_console(datasources.edit_form())
-    ^"prompt"
+    ^open_admin_form("connection","Connection",datasources.edit_form())
   }
   ?(slug=="duplicate-connection"){
     r=datasources.duplicate()
@@ -2508,19 +2725,21 @@ i packs
     ^r
   }
   ?(slug=="dump"){
-    /// Product dump via OS kit (avoid importing ide_db.* into studio — module page clash).
+    ?(live==1){^open_admin_form("dump","Dump database",dump_form_defaults())}
     r=pg_dump_active()
     set_console(str_concat("-- dump\n",r))
     set_status(str_concat("dump · ",r))
     ^r
   }
   ?(slug=="restore"){
+    ?(live==1){^open_admin_form("restore","Restore dump",restore_form_defaults())}
     r=pg_restore_active()
     set_console(str_concat("-- restore\n",r))
     set_status(str_concat("restore · ",r))
     ^r
   }
   ?(slug=="schema-diff"){
+    ?(live==1){^open_admin_form("compare","Compare · schema diff",compare_form_defaults("diff"))}
     spec:=admin_tree.action_sql("schema-diff-seed",datasources.conn_prop("driver_id"),tree.active_db())
     ?(str_len(spec)==0){spec="public..public"}
     r=schema_diff_run(spec)
@@ -2529,6 +2748,7 @@ i packs
     ^r
   }
   ?(slug=="schema-diff-ddl"){
+    ?(live==1){^open_admin_form("compare","Compare · schema DDL",compare_form_defaults("ddl"))}
     spec2:=admin_tree.action_sql("schema-diff-seed",datasources.conn_prop("driver_id"),tree.active_db())
     ?(str_len(spec2)==0){spec2="public..public"}
     r=schema_diff_run(spec2)
@@ -2537,10 +2757,26 @@ i packs
     ^r
   }
   ?(slug=="data-compare"){
+    ?(live==1){^open_admin_form("compare","Compare · data",compare_form_defaults("data"))}
     dspec:=admin_tree.action_sql("data-compare-seed",datasources.conn_prop("driver_id"),tree.active_db())
     set_console(str_concat("-- data compare seed\n",dspec))
     set_status("data-compare · seed in console")
     ^"prompt"
+  }
+  ?(slug=="vacuum-analyze"){
+    ?(live==1){^open_admin_form("maintenance","Maintenance · Vacuum ANALYZE",maintenance_form_defaults(slug))}
+  }
+  ?(slug=="vacuum-full"){
+    ?(live==1){^open_admin_form("maintenance","Maintenance · Vacuum FULL",maintenance_form_defaults(slug))}
+  }
+  ?(slug=="vacuum-full-analyze"){
+    ?(live==1){^open_admin_form("maintenance","Maintenance · Vacuum FULL ANALYZE",maintenance_form_defaults(slug))}
+  }
+  ?(slug=="analyze-table"){
+    ?(live==1){^open_admin_form("maintenance","Maintenance · Analyze",maintenance_form_defaults(slug))}
+  }
+  ?(slug=="reindex-table"){
+    ?(live==1){^open_admin_form("maintenance","Maintenance · Reindex",maintenance_form_defaults(slug))}
   }
   sql:=admin_tree.action_sql(slug,datasources.conn_prop("driver_id"),tree.active_db())
   ?(str_len(sql)>0){
