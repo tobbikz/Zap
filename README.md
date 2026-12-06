@@ -1,7 +1,6 @@
 # Zap
 
-**Keyboard-first Database Studio** — written entirely in **[Lyn](https://github.com/tobbikz/lyn)** (`.lyn` + SQL packs).  
-Not a Rust/Cargo app. Not Ratatui. The product is `app/**/*.lyn`; Lyn is the runtime.
+**Keyboard-first Database Studio** — written entirely in **[Lyn](https://github.com/tobbikz/lyn)** (`.lyn` + SQL packs). The product is `app/**/*.lyn`; Lyn is the runtime.
 
 [![Lyn](https://img.shields.io/badge/language-Lyn-fab283?style=flat-square)](https://github.com/tobbikz/lyn)
 [![version](https://img.shields.io/badge/zap-2.0.0-242424?style=flat-square)](https://github.com/tobbikz/zap/releases)
@@ -179,26 +178,27 @@ Local probes (`app/qa_*.lyn`, `app/_*.lyn`) are for humans/agents in-repo — no
 
 Themes: **black · dark · nord · mocha · tokyo · dracula · white · opencode** (charcoal + peach `#fab283`).
 
-More detail: [`app/README.md`](app/README.md).
-
 ---
 
 ## Layout
 
 ```text
 zap/
-├── README.md          ← you are here
+├── README.md              ← you are here
 ├── CHANGELOG.md
-└── app/               ← product SSOT (Lyn)
-    ├── main.lyn
-    ├── app.lyn · studio.lyn · tree.lyn · keymap.lyn · …
-    ├── packs.lyn · sql_on.lyn · datasources.lyn
-    └── ide_db/
-        ├── explorer_sql/ · admin_sql/ · compare_sql/
-        └── *.lyn
+└── app/                   ← product SSOT (Lyn package)
+    ├── lyn.toml           # name + version
+    ├── main.lyn           # entry
+    ├── app.lyn            # Home ↔ Studio loop
+    ├── studio.lyn · tree.lyn · keymap.lyn · theme.lyn · result.lyn
+    ├── datasources.lyn · conn.lyn · engines.lyn · sql_on.lyn · packs.lyn
+    ├── admin_tree.lyn · dump_ops.lyn · compare_ops.lyn · wire.lyn
+    ├── ide_core/ · ide_core.lyn
+    ├── ide_db/            # explorer_sql · admin_sql · compare_sql + *.lyn
+    └── qa/                # local probes only (not the Studio surface)
 ```
 
-This repository is **Lyn product sources + docs only**. The old Rust `crates/zap` launcher, Cargo workspace, install scripts, and screenshot `assets/` tree are gone.
+Lyn package shape: `lyn.toml` + `main.lyn` + flat product modules + domain folders (`ide_db/`, `ide_core/`) + `qa/` probes.
 
 ---
 
