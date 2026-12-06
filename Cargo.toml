@@ -9,6 +9,5 @@ edition = "2024"
 license = "Apache-2.0"
 
 [workspace.dependencies]
-# Language + Studio host kit live in the Lyn tree until packages are downloadable.
+# Language engine in sibling Lyn tree. OS kit via lyn::process_cli (no zap-host).
 lyn = { path = "../lyn/crates/lyn" }
-zap-host = { path = "../lyn/crates/zap-host" }

@@ -1,0 +1,84 @@
+m sql_on
+i conn
+/// SQL exec via Lyn OS builtin cli_run_env + conn props.
+
+/// Argv slots use ASCII RS (`\x1e`) so SQL may contain newlines (see cli_run_env).
+.f argv_line(s:S)>S{str_concat(s,"\x1e")}
+
+.f psql(dbn:S,sql:S,tuples:I)>S/io{
+  host:=conn.conn_prop("host")
+  port:=conn.conn_prop("port")
+  user:=conn.conn_prop("user")
+  db:=dbn
+  ?(str_len(db)==0){db=conn.conn_prop("database")}
+  argv:=""
+  argv=str_concat(argv,argv_line("-h"))
+  argv=str_concat(argv,argv_line(host))
+  argv=str_concat(argv,argv_line("-p"))
+  argv=str_concat(argv,argv_line(port))
+  argv=str_concat(argv,argv_line("-U"))
+  argv=str_concat(argv,argv_line(user))
+  argv=str_concat(argv,argv_line("-d"))
+  argv=str_concat(argv,argv_line(db))
+  ?(tuples!=0){
+    argv=str_concat(argv,argv_line("-t"))
+    argv=str_concat(argv,argv_line("-A"))
+  }
+  argv=str_concat(argv,argv_line("-v"))
+  argv=str_concat(argv,argv_line("ON_ERROR_STOP=1"))
+  argv=str_concat(argv,argv_line("-c"))
+  argv=str_concat(argv,argv_line(sql))
+  env:=""
+  pw:=conn.conn_prop("password")
+  ?(str_len(pw)>0){env=str_concat("PGPASSWORD=",pw)}
+  cli_run_env("", "psql", argv, env)
+}
+
+.f mysql(dbn:S,sql:S,tuples:I)>S/io{
+  host:=conn.conn_prop("host")
+  port:=conn.conn_prop("port")
+  user:=conn.conn_prop("user")
+  db:=dbn
+  ?(str_len(db)==0){db=conn.conn_prop("database")}
+  argv:=""
+  argv=str_concat(argv,argv_line("-h"))
+  argv=str_concat(argv,argv_line(host))
+  argv=str_concat(argv,argv_line("-P"))
+  argv=str_concat(argv,argv_line(port))
+  argv=str_concat(argv,argv_line("-u"))
+  argv=str_concat(argv,argv_line(user))
+  argv=str_concat(argv,argv_line("--batch"))
+  argv=str_concat(argv,argv_line("--raw"))
+  ?(tuples!=0){argv=str_concat(argv,argv_line("-N"))}
+  argv=str_concat(argv,argv_line("-D"))
+  argv=str_concat(argv,argv_line(db))
+  argv=str_concat(argv,argv_line("-e"))
+  argv=str_concat(argv,argv_line(sql))
+  env:=""
+  pw:=conn.conn_prop("password")
+  ?(str_len(pw)>0){env=str_concat("MYSQL_PWD=",pw)}
+  cli_run_env("", "mysql", argv, env)
+}
+
+.f sqlite(sql:S,tuples:I)>S/io{
+  path:=conn.conn_prop("database")
+  argv:=""
+  ?(tuples!=0){
+    argv=str_concat(argv,argv_line("-list"))
+    argv=str_concat(argv,argv_line("-noheader"))
+  }:{
+    argv=str_concat(argv,argv_line("-header"))
+    argv=str_concat(argv,argv_line("-column"))
+  }
+  argv=str_concat(argv,argv_line(path))
+  argv=str_concat(argv,argv_line(sql))
+  cli_run_env("", "sqlite3", argv, "")
+}
+
+.f run(dbn:S,sql:S,tuples:I)>S/io{
+  d:=conn.conn_prop("driver_id")
+  ?(d=="postgres"){^psql(dbn,sql,tuples)}
+  ?(d=="mysql"){^mysql(dbn,sql,tuples)}
+  ?(d=="sqlite"){^sqlite(sql,tuples)}
+  str_concat("err:driver `",str_concat(d,"` parked — use Lyn sql_on"))
+}

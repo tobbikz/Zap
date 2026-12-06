@@ -1,13 +1,13 @@
-//! Zap Studio — registers the Zap host kit, then runs the Lyn app under `app/`.
+//! Zap Studio launcher — ensures Lyn OS kit, then check/run `app/*.lyn`.
 //!
-//! Canonical product repo: `~/Projects/zap` (Lyn rewrite). Language alone: `lyn` / `lync`.
+//! Product logic is Lyn under `app/`. No `zap-host` (removed); OS primitives via `lyn::process_cli`.
 
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    zap_host::register();
+    lyn::process_cli::ensure_os_kit();
     let mut args: Vec<String> = env::args().skip(1).collect();
     let mode_check = args.first().map(|s| s.as_str()) == Some("--check");
     if mode_check {
@@ -15,10 +15,7 @@ fn main() -> ExitCode {
     }
 
     let default = app_main();
-    let path = args
-        .first()
-        .map(PathBuf::from)
-        .unwrap_or(default);
+    let path = args.first().map(PathBuf::from).unwrap_or(default);
 
     ExitCode::from(run(&path, mode_check))
 }

@@ -1,0 +1,855 @@
+m studio
+/// Zap Studio state + SQL helpers in Lyn (dict_*).
+/// Cell-edit draft + confirm/apply/undo live here; host = PK probe + thin sql_on; result grid in Lyn dict.
+i tree
+i sql_on
+i admin_tree
+i result
+i datasources
+
+.f lyn_exec(sql:S)>I/io{
+  db:=dget("studio.table_db")
+  ?(str_len(db)==0){db=tree.active_db()}
+  lyn_exec_db(db,sql)
+}
+.f lyn_exec_db(dbn:S,sql:S)>I/io{
+  text:=sql_on.run(dbn,sql,0)
+  ?(str_len(text)>=4){
+    ?(str_slice(text,0,4)=="err:"){
+      result.store_query("err", text)
+      ^(0-1)
+    }
+  }
+  result.store_query("studio", text)
+  result.row_count()
+}
+.f dget(k:S)>S/io{
+  out:=""
+  #dict_get(k){Some(s)>{out=s} None>{out=""}}
+  out
+}
+.f dset(k:S,v:S)>U/io{dict_set(k,v)}
+.f diget(k:S,def:I)>I/io{
+  s:=dget(k)
+  ?(str_len(s)==0){^def}
+  n:=0
+  i:=0
+  m:=str_len(s)
+  c:=""
+  @(i<m){
+    c=str_slice(s,i,(i+1))
+    ?(c=="0"){n=(n*10)}:{
+      ?(c=="1"){n=((n*10)+1)}:{
+        ?(c=="2"){n=((n*10)+2)}:{
+          ?(c=="3"){n=((n*10)+3)}:{
+            ?(c=="4"){n=((n*10)+4)}:{
+              ?(c=="5"){n=((n*10)+5)}:{
+                ?(c=="6"){n=((n*10)+6)}:{
+                  ?(c=="7"){n=((n*10)+7)}:{
+                    ?(c=="8"){n=((n*10)+8)}:{
+                      ?(c=="9"){n=((n*10)+9)}:{^def}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    i=(i+1)
+  }
+  n
+}
+.f diset(k:S,v:I)>U/io{dset(k,str_int(v))}
+
+.f status()>S/io{
+  s:=dget("studio.status")
+  ?(str_len(s)>0){^s}
+  ?(diget("studio.in_txn",0)==1){
+    ^str_concat("txn open · ",str_concat(str_int(diget("studio.txn_n",0))," stmts buffered"))
+  }
+  "ready"
+}
+.f set_status(msg:S)>U/io{dset("studio.status",msg)}
+
+.f where_sql()>S/io{dget("studio.where")}
+.f order_sql()>S/io{dget("studio.order")}
+.f set_where(sql:S)>U/io{dset("studio.where",sql)}
+.f set_order(sql:S)>U/io{dset("studio.order",sql)}
+.f where_push(ch:S)>U/io{dset("studio.where",str_concat(where_sql(),ch))}
+.f order_push(ch:S)>U/io{dset("studio.order",str_concat(order_sql(),ch))}
+.f where_backspace()>U/io{
+  w:=where_sql()
+  n:=str_len(w)
+  ?(n>0){dset("studio.where",str_slice(w,0,(n-1)))}
+}
+.f order_backspace()>U/io{
+  w:=order_sql()
+  n:=str_len(w)
+  ?(n>0){dset("studio.order",str_slice(w,0,(n-1)))}
+}
+
+.f console()>S/io{tree.console_sql()}
+.f set_console(sql:S)>U/io{tree.set_console_sql(sql)}
+.f console_push(ch:S)>U/io{set_console(str_concat(console(),ch))}
+.f console_backspace()>U/io{
+  c:=console()
+  n:=str_len(c)
+  ?(n>0){set_console(str_slice(c,0,(n-1)))}
+}
+
+.f limit()>I/io{
+  n:=diget("studio.limit",50)
+  ?(n==0){
+    ?(dict_has("studio.limit")){^0}
+    ^50
+  }
+  n
+}
+.f page()>I/io{
+  n:=diget("studio.page",1)
+  ?(n<1){^1}
+  n
+}
+.f cycle_limit()>I/io{
+  n:=limit()
+  ?(n==50){diset("studio.limit",100) ^100}
+  ?(n==100){diset("studio.limit",200) ^200}
+  ?(n==200){diset("studio.limit",500) ^500}
+  ?(n==500){diset("studio.limit",0) ^0}
+  diset("studio.limit",50)
+  50
+}
+.f page_next()>I/io{
+  n:=(page()+1)
+  diset("studio.page",n)
+  n
+}
+.f page_prev()>I/io{
+  n:=page()
+  ?(n>1){n=(n-1)}
+  diset("studio.page",n)
+  n
+}
+
+.f clear_mut()>U/io{
+  diset("studio.pend_u_n",0)
+  diset("studio.pend_d_n",0)
+  diset("studio.undo_n",0)
+}
+.f note_snapshot()>U/io{
+  
+  diset("studio.original_nrows",result.row_count())
+  dset("studio.pk_tsv",sql_pk_tsv(dget("studio.table_db"),dget("studio.table_schema"),dget("studio.table_name")))
+  clear_mut()
+}
+.f bind_table(db:S,schema:S,table:S)>U/io{
+  dset("studio.table_db",db)
+  dset("studio.table_schema",schema)
+  dset("studio.table_name",table)
+  dset("studio.where","")
+  dset("studio.order","")
+  dset("studio.cell_draft","")
+  diset("studio.page",1)
+  diset("studio.original_nrows",0)
+  clear_mut()
+}
+
+.f qident(s:S)>S{str_concat("\"",str_concat(s,"\""))}
+.f sql_lit(s:S)>S{
+  out:=""
+  i:=0
+  n:=str_len(s)
+  c:=""
+  @(i<n){
+    c=str_slice(s,i,(i+1))
+    ?(c=="'"){out=str_concat(out,"''")}:{out=str_concat(out,c)}
+    i=(i+1)
+  }
+  str_concat("'",str_concat(out,"'"))
+}
+.f sql_quote_ident(s:S)>S/io{
+  d:=datasources.conn_prop("driver_id")
+  ?(d=="mysql"){^str_concat("`",str_concat(s,"`"))}
+  ?(d=="mssql"){^str_concat("[",str_concat(s,"]"))}
+  qident(s)
+}
+.f sql_table_qual(schema:S,table:S)>S/io{
+  d:=datasources.conn_prop("driver_id")
+  ?(d=="sqlite"){^sql_quote_ident(table)}
+  ?(str_len(schema)==0){^sql_quote_ident(table)}
+  str_concat(sql_quote_ident(schema),str_concat(".",sql_quote_ident(table)))
+}
+.f pk_sql(schema:S,table:S)>S/io{
+  d:=datasources.conn_prop("driver_id")
+  ?(d=="mysql"){
+    ^str_concat("SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = ",str_concat(sql_lit(schema),str_concat(" AND TABLE_NAME = ",str_concat(sql_lit(table)," AND CONSTRAINT_NAME = 'PRIMARY' ORDER BY ORDINAL_POSITION"))))
+  }
+  ?(d=="sqlite"){
+    ^str_concat("SELECT name FROM pragma_table_info(",str_concat(sql_lit(table),") WHERE pk > 0 ORDER BY pk"))
+  }
+  reg:=str_concat("\"",str_concat(schema,str_concat("\".\"",str_concat(table,"\""))))
+  str_concat("SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey) WHERE i.indrelid = to_regclass('",str_concat(reg,"') AND i.indisprimary ORDER BY array_position(i.indkey, a.attnum)"))
+}
+.f sql_pk_tsv(db:S,schema:S,table:S)>S/io{
+  ?(str_len(table)==0){^""}
+  text:=sql_on.run(db,pk_sql(schema,table),1)
+  ?(str_len(text)>=4){?(str_slice(text,0,4)=="err:"){^""}}
+  out:=""
+  first:=1
+  n:=0
+  i:=0
+  start:=0
+  m:=str_len(text)
+  ln:=""
+  @(i<=m){
+    ?(i==m){
+      ln=str_slice(text,start,m)
+      ?(str_len(ln)>0){
+        ?(first==1){out=ln first=0}:{out=str_concat(out,str_concat("\t",ln))}
+      }
+      i=(m+1)
+    }:{
+      ?(str_slice(text,i,(i+1))=="\n"){
+        ln=str_slice(text,start,i)
+        ?(str_len(ln)>0){
+          ?(first==1){out=ln first=0}:{out=str_concat(out,str_concat("\t",ln))}
+        }
+        start=(i+1)
+      }
+      i=(i+1)
+    }
+  }
+  out
+}
+.f sql_bind_table(db:S,schema:S,table:S)>U/io{
+  _:=sql_pk_tsv(db,schema,table)
+}
+.f table_from()>S/io{
+  schema:=dget("studio.table_schema")
+  table:=dget("studio.table_name")
+  ?(str_len(table)==0){^""}
+  sql_table_qual(schema,table)
+}
+
+.f build_table_sql()>S/io{
+  from:=table_from()
+  ?(str_len(from)==0){^console()}
+  sql:=str_concat("SELECT * FROM ",from)
+  w:=where_sql()
+  ?(str_len(w)>0){sql=str_concat(sql,str_concat(" WHERE ",w))}
+  o:=order_sql()
+  ?(str_len(o)>0){sql=str_concat(sql,str_concat(" ORDER BY ",o))}
+  lim:=limit()
+  ?(lim<=0){lim=5000}
+  off:=((page()-1)*lim)
+  ?(off<0){off=0}
+  str_concat(sql,str_concat(" LIMIT ",str_concat(str_int(lim),str_concat(" OFFSET ",str_int(off)))))
+}
+
+.f filter_bar()>S/io{
+  t:=dget("studio.table_name")
+  ?(str_len(t)==0){
+    vi:=tree.selected()
+    lab:=tree.label(vi)
+    ?(str_len(lab)>0){^str_concat("no table bound · sel ",str_concat(lab," · Enter on a table"))}
+    ^"no table bound · pick a table in Explorer"
+  }
+  str_concat(str_concat(dget("studio.table_schema"),str_concat(".",t)),str_concat(" · lim ",str_concat(str_int(limit()),str_concat(" · page ",str_int(page())))))
+}
+
+.f open_selected()>I/io{
+  db:=tree.sel_db()
+  schema:=tree.sel_schema()
+  table:=tree.sel_table()
+  ?(str_len(table)==0){set_status("open · no table") ^0}
+  bind_table(db,schema,table)
+  sql_bind_table(db,schema,table)
+  dset("studio.pk_tsv",sql_pk_tsv(db,schema,table))
+  apply_filters()
+}
+.f apply_filters()>I/io{
+  sql:=build_table_sql()
+  t:=dget("studio.table_name")
+  ?(str_len(t)>0){
+    set_console(str_concat("-- ",str_concat(dget("studio.table_schema"),str_concat(".",str_concat(t,str_concat("\n",str_concat(sql,";")))))))
+  }:{set_console(sql)}
+  n:=lyn_exec(sql)
+  note_snapshot()
+  history_push(sql)
+  ?(n<0){set_status("apply filters · err") ^n}
+  set_status(str_concat("filters · ",str_concat(str_int(n)," rows")))
+  n
+}
+
+.f strip_sql_comments(raw:S)>S{
+  out:=""
+  i:=0
+  n:=str_len(raw)
+  start:=0
+  line:=""
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(raw,start,n)
+      ?(str_len(line)>0){
+        ?(str_slice(line,0,2)=="--"){0}:{
+          ?(str_len(out)==0){out=line}:{out=str_concat(out,str_concat("\n",line))}
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(str_slice(raw,i,(i+1))=="\n"){
+        line=str_slice(raw,start,i)
+        ?(str_len(line)>0){
+          ?(str_slice(line,0,2)=="--"){0}:{
+            ?(str_len(out)==0){out=line}:{out=str_concat(out,str_concat("\n",line))}
+          }
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f explain()>I/io{
+  body:=strip_sql_comments(console())
+  ?(str_len(body)==0){set_status("explain · empty") ^0}
+  n:=str_len(body)
+  ?(str_slice(body,(n-1),n)==";"){body=str_slice(body,0,(n-1))}
+  sql:=str_concat("EXPLAIN ",body)
+  r:=lyn_exec(sql)
+  set_status("explain")
+  r
+}
+
+.f txn_begin()>I/io{
+  diset("studio.in_txn",1)
+  diset("studio.txn_n",0)
+  dset("studio.txn_buf","")
+  set_status("BEGIN · statements buffer until C commit / R rollback")
+  1
+}
+.f in_txn()>I/io{diget("studio.in_txn",0)}
+.f txn_rollback()>I/io{
+  n:=diget("studio.txn_n",0)
+  diset("studio.in_txn",0)
+  diset("studio.txn_n",0)
+  dset("studio.txn_buf","")
+  set_status(str_concat("ROLLBACK · dropped ",str_concat(str_int(n)," stmts")))
+  
+}
+.f txn_commit()>I/io{
+  buf:=dget("studio.txn_buf")
+  n:=diget("studio.txn_n",0)
+  diset("studio.in_txn",0)
+  diset("studio.txn_n",0)
+  dset("studio.txn_buf","")
+  ?(n==0){set_status("COMMIT · empty txn") ^0}
+  script:=str_concat("BEGIN;\n",str_concat(buf,"COMMIT;"))
+  r:=lyn_exec(script)
+  set_status(str_concat("COMMIT · ",str_concat(str_int(n)," stmts")))
+  r
+}
+
+.f run()>I/io{
+  sql:=console()
+  ?(str_len(sql)==0){sql=tree.console_sql()}
+  ?(in_txn()==1){
+    buf:=dget("studio.txn_buf")
+    dset("studio.txn_buf",str_concat(buf,str_concat(sql,";\n")))
+    diset("studio.txn_n",(diget("studio.txn_n",0)+1))
+    set_status(str_concat("txn · buffered stmt ",str_int(diget("studio.txn_n",0))))
+    ^0
+  }
+  n:=lyn_exec(sql)
+  note_snapshot()
+  history_push(sql)
+  ?(n<0){set_status("run · err") ^n}
+  set_status(str_concat("ok · ",str_concat(str_int(n)," rows")))
+  n
+}
+
+.f hist_esc(s:S)>S{
+  out:=""
+  i:=0
+  n:=str_len(s)
+  c:=""
+  @(i<n){
+    c=str_slice(s,i,(i+1))
+    ?(c=="\\"){out=str_concat(out,"\\\\")}:{
+      ?(c=="\n"){out=str_concat(out,"\\n")}:{
+        ?(c=="\t"){out=str_concat(out,"\\t")}:{out=str_concat(out,c)}
+      }
+    }
+    i=(i+1)
+  }
+  out
+}
+.f history_push(sql:S)>U/io{
+  ?(str_len(sql)==0){0}:{
+  n:=diget("studio.hist_n",0)
+  ?(n>40){n=40}
+  i:=n
+  @(i>0){
+    dset(str_concat("studio.hist.",str_int(i)),dget(str_concat("studio.hist.",str_int((i-1)))))
+    i=(i-1)
+  }
+  dset("studio.hist.0",sql)
+  ?(n<40){diset("studio.hist_n",(n+1))}:{diset("studio.hist_n",40)}
+  }
+}
+.f history_count()>I/io{diget("studio.hist_n",0)}
+.f history_line(i:I)>S/io{dget(str_concat("studio.hist.",str_int(i)))}
+.f bookmark_push(sql:S)>I/io{
+  ?(str_len(sql)==0){^0}
+  n:=diget("studio.bm_n",0)
+  ?(n>40){n=40}
+  i:=n
+  @(i>0){
+    dset(str_concat("studio.bm.",str_int(i)),dget(str_concat("studio.bm.",str_int((i-1)))))
+    i=(i-1)
+  }
+  dset("studio.bm.0",sql)
+  ?(n<40){diset("studio.bm_n",(n+1))}:{diset("studio.bm_n",40)}
+  diget("studio.bm_n",0)
+}
+.f bookmark_count()>I/io{diget("studio.bm_n",0)}
+.f bookmark_line(i:I)>S/io{dget(str_concat("studio.bm.",str_int(i)))}
+.f bookmark()>I/io{
+  c:=console()
+  ?(str_len(c)==0){set_status("bookmark · empty") ^0}
+  n:=bookmark_push(c)
+  set_status("bookmark · saved in session")
+  n
+}
+
+/// TSV helpers (headers / PK / row cells).
+.f tsv_count(s:S)>I{
+  ?(str_len(s)==0){^0}
+  n:=1
+  i:=0
+  m:=str_len(s)
+  @(i<m){
+    ?(str_slice(s,i,(i+1))=="\t"){n=(n+1)}
+    i=(i+1)
+  }
+  n
+}
+.f tsv_at(s:S,idx:I)>S{
+  ?(idx<0){^""}
+  i:=0
+  start:=0
+  cur:=0
+  m:=str_len(s)
+  @(i<=m){
+    ?(i==m){
+      ?(cur==idx){^str_slice(s,start,m)}
+      ^""
+    }
+    ?(str_slice(s,i,(i+1))=="\t"){
+      ?(cur==idx){^str_slice(s,start,i)}
+      cur=(cur+1)
+      start=(i+1)
+    }
+    i=(i+1)
+  }
+  ""
+}
+.f tsv_find(s:S,name:S)>I{
+  n:=tsv_count(s)
+  i:=0
+  @(i<n){
+    ?(tsv_at(s,i)==name){^i}
+    i=(i+1)
+  }
+  (0-1)
+}
+.f sql_val_or_null(s:S)>S/io{
+  ?(str_len(s)==0){^"NULL"}
+  ?(s=="NULL"){^"NULL"}
+  ?(s=="null"){^"NULL"}
+  sql_lit(s)
+}
+.f pend_u_push(stmt:S)>U/io{
+  i:=diget("studio.pend_u_n",0)
+  dset(str_concat("studio.pend_u.",str_int(i)),stmt)
+  diset("studio.pend_u_n",(i+1))
+}
+.f pend_d_push(stmt:S)>U/io{
+  i:=diget("studio.pend_d_n",0)
+  dset(str_concat("studio.pend_d.",str_int(i)),stmt)
+  diset("studio.pend_d_n",(i+1))
+}
+.f pend_u_pop()>U/io{
+  n:=diget("studio.pend_u_n",0)
+  ?(n>0){
+    i:=(n-1)
+    dset(str_concat("studio.pend_u.",str_int(i)),"")
+    diset("studio.pend_u_n",i)
+  }
+}
+.f pend_d_pop()>U/io{
+  n:=diget("studio.pend_d_n",0)
+  ?(n>0){
+    i:=(n-1)
+    dset(str_concat("studio.pend_d.",str_int(i)),"")
+    diset("studio.pend_d_n",i)
+  }
+}
+.f undo_push_cell(row:I,col:I,prev:S,queued:I)>U/io{
+  i:=diget("studio.undo_n",0)
+  p:=str_concat("studio.undo.",str_int(i))
+  dset(str_concat(p,".kind"),"C")
+  diset(str_concat(p,".row"),row)
+  diset(str_concat(p,".col"),col)
+  dset(str_concat(p,".prev"),prev)
+  diset(str_concat(p,".queued"),queued)
+  diset("studio.undo_n",(i+1))
+}
+.f undo_push_insert()>U/io{
+  i:=diget("studio.undo_n",0)
+  p:=str_concat("studio.undo.",str_int(i))
+  dset(str_concat(p,".kind"),"I")
+  diset("studio.undo_n",(i+1))
+}
+.f undo_push_delete(row:I,cells:S,was_orig:I,queued:I)>U/io{
+  i:=diget("studio.undo_n",0)
+  p:=str_concat("studio.undo.",str_int(i))
+  dset(str_concat(p,".kind"),"D")
+  diset(str_concat(p,".row"),row)
+  dset(str_concat(p,".cells"),cells)
+  diset(str_concat(p,".was_orig"),was_orig)
+  diset(str_concat(p,".queued"),queued)
+  diset("studio.undo_n",(i+1))
+}
+.f pk_where(row_i:I)>S/io{
+  pks:=dget("studio.pk_tsv")
+  ?(str_len(pks)==0){^""}
+  headers:=result.headers_tsv()
+  row:=result.row_tsv(row_i)
+  out:=""
+  n:=tsv_count(pks)
+  i:=0
+  pk:=""
+  pi:=0
+  part:=""
+  @(i<n){
+    pk=tsv_at(pks,i)
+    pi=tsv_find(headers,pk)
+    ?(pi<0){^""}
+    part=str_concat(sql_quote_ident(pk),str_concat(" = ",sql_lit(tsv_at(row,pi))))
+    ?(str_len(out)==0){out=part}:{out=str_concat(out,str_concat(" AND ",part))}
+    i=(i+1)
+  }
+  out
+}
+.f pending_count()>I/io{
+  inserts:=(result.row_count()-diget("studio.original_nrows",0))
+  ?(inserts<0){inserts=0}
+  (diget("studio.pend_u_n",0)+diget("studio.pend_d_n",0)+inserts)
+}
+.f build_insert_sql()>S/io{
+  table:=dget("studio.table_name")
+  ?(str_len(table)==0){^""}
+  headers:=result.headers_tsv()
+  ?(str_len(headers)==0){^""}
+  ncols:=tsv_count(headers)
+  cols:=""
+  ci:=0
+  @(ci<ncols){
+    ?(str_len(cols)==0){cols=sql_quote_ident(tsv_at(headers,ci))}:{cols=str_concat(cols,str_concat(", ",sql_quote_ident(tsv_at(headers,ci))))}
+    ci=(ci+1)
+  }
+  from:=sql_table_qual(dget("studio.table_schema"),table)
+  orig:=diget("studio.original_nrows",0)
+  n:=result.row_count()
+  out:=""
+  i:=orig
+  row:=""
+  vals:=""
+  v:=""
+  stmt:=""
+  @(i<n){
+    row=result.row_tsv(i)
+    vals=""
+    ci=0
+    @(ci<ncols){
+      v=sql_val_or_null(tsv_at(row,ci))
+      ?(str_len(vals)==0){vals=v}:{vals=str_concat(vals,str_concat(", ",v))}
+      ci=(ci+1)
+    }
+    stmt=str_concat("INSERT INTO ",str_concat(from,str_concat(" (",str_concat(cols,str_concat(") VALUES (",str_concat(vals,")"))))))
+    ?(str_len(out)==0){out=stmt}:{out=str_concat(out,str_concat(";\n",stmt))}
+    i=(i+1)
+  }
+  out
+}
+
+/// Result cursor in Lyn dict (host keeps grid cells only).
+.f sql_result_row()>I/io{diget("studio.cur_row",0)}
+.f sql_result_col()>I/io{diget("studio.cur_col",0)}
+.f sql_set_cursor(r:I,c:I)>U/io{
+  nr:=result.row_count()
+  nc:=0
+  ?(result.has_grid()!=0){
+    h:=result.headers_tsv()
+    i:=0
+    n:=str_len(h)
+    @(i<n){?(str_slice(h,i,(i+1))=="\t"){nc=(nc+1)} i=(i+1)}
+    nc=(nc+1)
+  }
+  rr:=r
+  cc:=c
+  ?(rr<0){rr=0}
+  ?(cc<0){cc=0}
+  ?(nr>0){?(rr>=nr){rr=(nr-1)}}
+  ?(nc>0){?(cc>=nc){cc=(nc-1)}}
+  diset("studio.cur_row",rr)
+  diset("studio.cur_col",cc)
+}
+.f sql_result_move(drow:I,dcol:I)>I/io{
+  sql_set_cursor((sql_result_row()+drow),(sql_result_col()+dcol))
+  sql_result_row()
+}
+.f sql_peek_cell()>S/io{
+  ?(result.has_grid()==0){^result.raw_line(1)}
+  tsv_at(result.row_tsv(sql_result_row()),sql_result_col())
+}
+.f sql_yank()>S/io{sql_peek_cell()}
+.f sql_yank_row()>S/io{
+  ?(result.has_grid()==0){^result.raw_line(1)}
+  result.row_tsv(sql_result_row())
+}
+.f sql_result_col_name()>S/io{tsv_at(result.headers_tsv(),sql_result_col())}
+
+/// Cell-edit draft + confirm/apply/undo (Lyn). Host = grid cells + dialect helpers.
+.f cell_edit_draft()>S/io{dget("studio.cell_draft")}
+.f cell_edit_begin()>S/io{
+  cell:=sql_peek_cell()
+  dset("studio.cell_draft",cell)
+  set_status(str_concat("edit cell r",str_concat(str_int(sql_result_row()),str_concat(" c",str_concat(str_int(sql_result_col())," · Enter queue · u apply · Esc cancel")))))
+  cell
+}
+.f cell_edit_push(ch:S)>U/io{
+  ?(ch=="Enter"){0}:{
+    ?(str_len(ch)==1){dset("studio.cell_draft",str_concat(cell_edit_draft(),ch))}
+  }
+}
+.f cell_edit_backspace()>U/io{
+  d:=cell_edit_draft()
+  n:=str_len(d)
+  ?(n>0){dset("studio.cell_draft",str_slice(d,0,(n-1)))}
+}
+.f cell_edit_confirm()>I/io{
+  draft:=cell_edit_draft()
+  dset("studio.cell_draft","")
+  table:=dget("studio.table_name")
+  ?(str_len(table)==0){set_status("edit cell · open a table first") ^(0-1)}
+  ?(result.has_grid()==0){set_status("edit cell · no result grid") ^(0-1)}
+  row_i:=sql_result_row()
+  col_i:=sql_result_col()
+  headers:=result.headers_tsv()
+  col_name:=tsv_at(headers,col_i)
+  ?(str_len(col_name)==0){set_status("edit cell · bad column") ^(0-1)}
+  prev:=tsv_at(result.row_tsv(row_i),col_i)
+  orig:=diget("studio.original_nrows",0)
+  ?(row_i>=orig){
+    _ins:=result.set_cell(row_i,col_i,draft)
+    undo_push_cell(row_i,col_i,prev,0)
+    set_status(str_concat("insert draft r",str_concat(str_int(row_i),str_concat(" · ",str_concat(col_name," set · press u to apply")))))
+    ^1
+  }
+  pks:=dget("studio.pk_tsv")
+  ?(str_len(pks)==0){set_status("edit cell · table has no PRIMARY KEY") ^(0-1)}
+  ?(tsv_find(pks,col_name)>=0){set_status("edit cell · refuse editing PK column") ^(0-1)}
+  wh:=pk_where(row_i)
+  ?(str_len(wh)==0){set_status("edit cell · PK not in result grid") ^(0-1)}
+  stmt:=str_concat("UPDATE ",str_concat(sql_table_qual(dget("studio.table_schema"),table),str_concat(" SET ",str_concat(sql_quote_ident(col_name),str_concat(" = ",str_concat(sql_lit(draft),str_concat(" WHERE ",wh)))))))
+  _upd:=result.set_cell(row_i,col_i,draft)
+  pend_u_push(stmt)
+  undo_push_cell(row_i,col_i,prev,1)
+  set_status(str_concat("queued · ",str_concat(str_int(pending_count())," pending · u apply · U undo")))
+  1
+}
+.f yank()>S/io{
+  c:=sql_yank()
+  set_status(str_concat("yanked cell r",str_concat(str_int(sql_result_row()),str_concat(" c",str_int(sql_result_col())))))
+  c
+}
+.f yank_row()>S/io{
+  c:=sql_yank_row()
+  set_status(str_concat("yanked row ",str_int(sql_result_row())))
+  c
+}
+.f inspect_cell()>S/io,tui{
+  cell:=sql_peek_cell()
+  col:=sql_result_col_name()
+  body:=str_concat("row ",str_concat(str_int(sql_result_row()),str_concat(" · ",str_concat(col,str_concat("\n\n",str_concat(cell,"\n\n(y yank · Esc dismiss)"))))))
+  tui_modal("Cell",body)
+  set_status(str_concat("inspect r",str_concat(str_int(sql_result_row()),str_concat(" · ",col))))
+  cell
+}
+.f result_move(drow:I,dcol:I)>I/io{sql_result_move(drow,dcol)}
+.f toggle_density()>I/io{
+  d:=diget("studio.density",0)
+  ?(d==0){diset("studio.density",1) ^1}
+  diset("studio.density",0)
+  
+}
+.f insert_result_row()>I/io{
+  ?(str_len(dget("studio.table_name"))==0){set_status("insert row · open a table first") ^(0-1)}
+  ?(result.has_grid()==0){set_status("insert row · no result grid") ^(0-1)}
+  idx:=result.append_blank()
+  ?(idx<0){set_status("insert row · failed") ^(0-1)}
+  sql_set_cursor(idx,0)
+  undo_push_insert()
+  set_status(str_concat("row inserted · edit cells · u apply INSERT · U undo · pending ",str_int(pending_count())))
+  idx
+}
+.f delete_result_row()>I/io{
+  table:=dget("studio.table_name")
+  ?(str_len(table)==0){set_status("delete row · open a table first") ^(0-1)}
+  ?(result.has_grid()==0){set_status("delete row · no rows") ^(0-1)}
+  ?(result.row_count()==0){set_status("delete row · no rows") ^(0-1)}
+  row_i:=sql_result_row()
+  cells:=result.row_tsv(row_i)
+  orig:=diget("studio.original_nrows",0)
+  ?(row_i>=orig){
+    _disc:=result.remove_row(row_i)
+    undo_push_delete(row_i,cells,0,0)
+    set_status("discarded unsaved insert row · U undo")
+    ^1
+  }
+  pks:=dget("studio.pk_tsv")
+  ?(str_len(pks)==0){set_status("delete row · table has no PRIMARY KEY") ^(0-1)}
+  wh:=pk_where(row_i)
+  ?(str_len(wh)==0){set_status("delete row · PK not in grid") ^(0-1)}
+  stmt:=str_concat("DELETE FROM ",str_concat(sql_table_qual(dget("studio.table_schema"),table),str_concat(" WHERE ",wh)))
+  _del:=result.remove_row(row_i)
+  pend_d_push(stmt)
+  diset("studio.original_nrows",(orig-1))
+  ?(diget("studio.original_nrows",0)<0){diset("studio.original_nrows",0)}
+  undo_push_delete(row_i,cells,1,1)
+  set_status(str_concat("queued DELETE · ",str_concat(str_int(diget("studio.pend_d_n",0))," delete(s) · u apply · U undo")))
+  1
+}
+.f undo_cell_edit()>I/io{
+  n:=diget("studio.undo_n",0)
+  ?(n<=0){set_status("undo · nothing to undo") ^0}
+  i:=(n-1)
+  p:=str_concat("studio.undo.",str_int(i))
+  kind:=dget(str_concat(p,".kind"))
+  diset("studio.undo_n",i)
+  ?(kind=="C"){
+    crow:=diget(str_concat(p,".row"),0)
+    ccol:=diget(str_concat(p,".col"),0)
+    cprev:=dget(str_concat(p,".prev"))
+    cqueued:=diget(str_concat(p,".queued"),0)
+    _uc:=result.set_cell(crow,ccol,cprev)
+    ?(cqueued==1){pend_u_pop()}
+    sql_set_cursor(crow,ccol)
+    set_status("cell edit undone")
+    ^1
+  }
+  ?(kind=="I"){
+    iorig:=diget("studio.original_nrows",0)
+    icur:=result.row_count()
+    ?(icur>iorig){_ut:=result.truncate_rows((icur-1))}
+    set_status("insert row undone")
+    ^1
+  }
+  ?(kind=="D"){
+    drow:=diget(str_concat(p,".row"),0)
+    dcells:=dget(str_concat(p,".cells"))
+    dwas:=diget(str_concat(p,".was_orig"),0)
+    dqueued:=diget(str_concat(p,".queued"),0)
+    dok:=result.insert_row(drow,dcells)
+    ?(dok==0){set_status("undo · restore row failed") ^(0-1)}
+    ?(dqueued==1){pend_d_pop()}
+    ?(dwas==1){diset("studio.original_nrows",(diget("studio.original_nrows",0)+1))}
+    sql_set_cursor(drow,0)
+    set_status("delete row undone")
+    ^1
+  }
+  set_status("undo · unknown op")
+  
+}
+.f apply_row_updates()>I/io{
+  nu:=diget("studio.pend_u_n",0)
+  nd:=diget("studio.pend_d_n",0)
+  inserts:=build_insert_sql()
+  ?(nu==0){
+    ?(nd==0){
+      ?(str_len(inserts)==0){set_status("apply · nothing pending") ^0}
+    }
+  }
+  script:="BEGIN;\n"
+  i:=0
+  @(i<nd){
+    script=str_concat(script,str_concat(dget(str_concat("studio.pend_d.",str_int(i))),";\n"))
+    i=(i+1)
+  }
+  i=0
+  @(i<nu){
+    script=str_concat(script,str_concat(dget(str_concat("studio.pend_u.",str_int(i))),";\n"))
+    i=(i+1)
+  }
+  ?(str_len(inserts)>0){script=str_concat(script,str_concat(inserts,";\n"))}
+  script=str_concat(script,"COMMIT;")
+  dbn:=dget("studio.table_db")
+  n:=lyn_exec_db(dbn,script)
+  clear_mut()
+  mutn:=(nu+nd)
+  ?(str_len(inserts)>0){mutn=(mutn+1)}
+  ?(str_len(dget("studio.table_name"))>0){_af:=apply_filters()}
+  set_status(str_concat("applied ",str_concat(str_int(mutn)," mutation(s)")))
+  n
+}
+.f admin_action(slug:S)>S/io,fs{
+  r:=""
+  body:=""
+  ?(slug=="edit-connection"){
+    set_console(datasources.edit_form())
+    ^"prompt"
+  }
+  ?(slug=="duplicate-connection"){
+    r=datasources.duplicate()
+    ?(str_len(r)>=3){?(str_slice(r,0,2)=="ok"){?(str_slice(r,2,3)=="\n"){set_console(str_slice(r,3,str_len(r))) ^"ok"}}}
+    ^r
+  }
+  ?(slug=="delete-connection"){
+    r=datasources.delete_active()
+    ?(str_len(r)>=3){?(str_slice(r,0,2)=="ok"){?(str_slice(r,2,3)=="\n"){set_console(str_slice(r,3,str_len(r)))}}}
+    _tb:=tree.boot()
+    ?(str_len(r)>=2){?(str_slice(r,0,2)=="ok"){^"ok"}}
+    ^r
+  }
+  ?(slug=="dump"){^"lyn"}
+  ?(slug=="restore"){^"lyn"}
+  ?(slug=="schema-diff"){^"lyn"}
+  ?(slug=="schema-diff-ddl"){^"lyn"}
+  ?(slug=="data-compare"){^"lyn"}
+  sql:=admin_tree.action_sql(slug,datasources.conn_prop("driver_id"),tree.active_db())
+  ?(str_len(sql)>0){
+    ?(slug=="reset-pg-stat-statements"){_:=lyn_exec(sql) ^"ok"}
+    set_console(sql)
+    ^"prompt"
+  }
+  "unknown"
+}
+/// AdminQuery Enter — Lyn runs SQL + results modal (host only stashes label/sql).
+.f open_admin_query()>I/io,tui{
+  raw:=tree.raw_selected()
+  nlabel:=tree.raw_label(raw)
+  sql:=tree.raw_sql(raw)
+  ?(str_len(sql)==0){set_status("admin · empty query") ^0}
+  set_console(str_concat("-- Admin · ",str_concat(nlabel,str_concat("\n",sql))))
+  n:=lyn_exec(sql)
+  note_snapshot()
+  tui_modal_results(nlabel)
+  set_status(str_concat("admin · ",nlabel))
+  n
+}

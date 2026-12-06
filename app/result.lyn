@@ -1,0 +1,581 @@
+m result
+/// Query result grid + lines in Lyn dict (host ResultsProvider reads same keys).
+
+.f dget(k:S)>S/io{
+  out:=""
+  #dict_get(k){Some(s)>{out=s} None>{out=""}}
+  out
+}
+.f dset(k:S,v:S)>U/io{dict_set(k,v)}
+.f diget(k:S,def:I)>I/io{
+  s:=dget(k)
+  ?(str_len(s)==0){^def}
+  n:=0
+  i:=0
+  m:=str_len(s)
+  c:=""
+  @(i<m){
+    c=str_slice(s,i,(i+1))
+    ?(c=="0"){n=(n*10)}:{
+      ?(c=="1"){n=((n*10)+1)}:{
+        ?(c=="2"){n=((n*10)+2)}:{
+          ?(c=="3"){n=((n*10)+3)}:{
+            ?(c=="4"){n=((n*10)+4)}:{
+              ?(c=="5"){n=((n*10)+5)}:{
+                ?(c=="6"){n=((n*10)+6)}:{
+                  ?(c=="7"){n=((n*10)+7)}:{
+                    ?(c=="8"){n=((n*10)+8)}:{
+                      ?(c=="9"){n=((n*10)+9)}:{^def}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    i=(i+1)
+  }
+  n
+}
+.f diset(k:S,v:I)>U/io{dset(k,str_int(v))}
+
+.f char_at(s:S,i:I)>S{str_slice(s,i,(i+1))}
+.f index_of(hay:S,needle:S)>I{
+  ?(str_len(needle)==0){^0}
+  n:=str_len(hay)
+  m:=str_len(needle)
+  ?(m>n){^(0-1)}
+  i:=0
+  @(i<=(n-m)){
+    ?(str_slice(hay,i,(i+m))==needle){^i}
+    i=(i+1)
+  }
+  (0-1)
+}
+.f has_sub(hay:S,needle:S)>I{
+  ?(index_of(hay,needle)>=0){^1}
+  0
+}
+.f trim_ws(s:S)>S{
+  n:=str_len(s)
+  a:=0
+  @(a<n){
+    ?(char_at(s,a)==" "){a=(a+1)}:{
+      ?(char_at(s,a)=="\t"){a=(a+1)}:{^trim_end(str_slice(s,a,n))}
+    }
+  }
+  ""
+}
+.f trim_end(s:S)>S{
+  n:=str_len(s)
+  @(n>0){
+    ?(char_at(s,(n-1))==" "){n=(n-1)}:{
+      ?(char_at(s,(n-1))=="\t"){n=(n-1)}:{^str_slice(s,0,n)}
+    }
+  }
+  str_slice(s,0,n)
+}
+
+.f line_at(blob:S,idx:I)>S{
+  i:=0
+  start:=0
+  cur:=0
+  n:=str_len(blob)
+  @(i<=n){
+    ?(i==n){
+      ?(cur==idx){^str_slice(blob,start,n)}
+      ^""
+    }
+    ?(char_at(blob,i)=="\n"){
+      ?(cur==idx){^str_slice(blob,start,i)}
+      cur=(cur+1)
+      start=(i+1)
+    }
+    i=(i+1)
+  }
+  ""
+}
+.f line_count(blob:S)>I{
+  ?(str_len(blob)==0){^0}
+  n:=1
+  i:=0
+  m:=str_len(blob)
+  @(i<m){
+    ?(char_at(blob,i)=="\n"){n=(n+1)}
+    i=(i+1)
+  }
+  n
+}
+
+.f tsv_count(s:S)>I{
+  ?(str_len(s)==0){^0}
+  n:=1
+  i:=0
+  m:=str_len(s)
+  @(i<m){
+    ?(char_at(s,i)=="\t"){n=(n+1)}
+    i=(i+1)
+  }
+  n
+}
+.f tsv_at(s:S,idx:I)>S{
+  ?(idx<0){^""}
+  i:=0
+  start:=0
+  cur:=0
+  m:=str_len(s)
+  @(i<=m){
+    ?(i==m){
+      ?(cur==idx){^str_slice(s,start,m)}
+      ^""
+    }
+    ?(char_at(s,i)=="\t"){
+      ?(cur==idx){^str_slice(s,start,i)}
+      cur=(cur+1)
+      start=(i+1)
+    }
+    i=(i+1)
+  }
+  ""
+}
+.f tsv_set(s:S,idx:I,val:S)>S{
+  n:=tsv_count(s)
+  ?(n==0){
+    ?(idx==0){^val}
+    ^s
+  }
+  out:=""
+  i:=0
+  cell:=""
+  @(i<n){
+    ?(i==idx){cell=val}:{cell=tsv_at(s,i)}
+    ?(i==0){out=cell}:{out=str_concat(out,str_concat("\t",cell))}
+    i=(i+1)
+  }
+  out
+}
+.f blank_tsv(ncols:I)>S{
+  ?(ncols<=0){^""}
+  out:=""
+  i:=0
+  @(i<ncols){
+    ?(i==0){out=""}:{out=str_concat(out,"\t")}
+    i=(i+1)
+  }
+  out
+}
+
+.f is_sep_line(s:S)>I{
+  t:=trim_ws(s)
+  n:=str_len(t)
+  ?(n==0){^1}
+  i:=0
+  c:=""
+  @(i<n){
+    c=char_at(t,i)
+    ?(c=="-"){}:{
+      ?(c=="+"){}:{
+        ?(c=="|"){}:{
+          ?(c==" "){}:{
+            ?(c==":"){}:{^0}
+          }
+        }
+      }
+    }
+    i=(i+1)
+  }
+  1
+}
+.f all_empty_tsv(s:S)>I{
+  n:=tsv_count(s)
+  ?(n==0){^1}
+  i:=0
+  @(i<n){
+    ?(str_len(tsv_at(s,i))>0){^0}
+    i=(i+1)
+  }
+  1
+}
+
+/// `| a | b |` / `a | b` → TSV cells.
+.f split_cells_tsv(line:S)>S{
+  raw:=line
+  n:=str_len(raw)
+  parts:=""
+  pc:=0
+  i:=0
+  start:=0
+  cell:=""
+  @(i<=n){
+    ?(i==n){
+      cell=trim_ws(str_slice(raw,start,n))
+      ?(pc==0){parts=cell}:{parts=str_concat(parts,str_concat("\t",cell))}
+      pc=(pc+1)
+      i=(n+1)
+    }:{
+      ?(char_at(raw,i)=="|"){
+        cell=trim_ws(str_slice(raw,start,i))
+        ?(pc==0){parts=cell}:{parts=str_concat(parts,str_concat("\t",cell))}
+        pc=(pc+1)
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  ?(pc>=2){
+    ?(str_len(tsv_at(parts,0))==0){
+      ?(str_len(tsv_at(parts,(pc-1)))==0){
+        out:=""
+        j:=1
+        @(j<(pc-1)){
+          ?(j==1){out=tsv_at(parts,j)}:{out=str_concat(out,str_concat("\t",tsv_at(parts,j)))}
+          j=(j+1)
+        }
+        ^out
+      }
+      out2:=""
+      j2:=1
+      @(j2<pc){
+        ?(j2==1){out2=tsv_at(parts,j2)}:{out2=str_concat(out2,str_concat("\t",tsv_at(parts,j2)))}
+        j2=(j2+1)
+      }
+      ^out2
+    }
+  }
+  parts
+}
+
+.f clear_rows()>U/io{
+  n:=diget("result.nrows",0)
+  i:=0
+  @(i<n){
+    dset(str_concat("result.row.",str_int(i)),"")
+    i=(i+1)
+  }
+  diset("result.nrows",0)
+}
+.f clear_lines()>U/io{
+  n:=diget("result.nlines",0)
+  i:=0
+  @(i<n){
+    dset(str_concat("result.line.",str_int(i)),"")
+    i=(i+1)
+  }
+  diset("result.nlines",0)
+}
+.f clear_all()>U/io{
+  clear_rows()
+  clear_lines()
+  dset("result.headers","")
+  diset("result.ncols",0)
+  dset("result.meta","")
+}
+
+.f meta_text()>S/io{
+  m:=dget("result.meta")
+  ?(str_len(m)==0){^"F5 run"}
+  m
+}
+.f set_meta(m:S)>U/io{dset("result.meta",m)}
+.f set_health(h:S)>U/io{dset("result.health",h)}
+.f health_text()>S/io{dget("result.health")}
+
+.f headers_tsv()>S/io{dget("result.headers")}
+.f has_grid()>I/io{
+  ?(str_len(dget("result.headers"))>0){^1}
+  0
+}
+.f row_count()>I/io{diget("result.nrows",0)}
+.f row_tsv(i:I)>S/io{
+  ?(i<0){^""}
+  ?(i>=diget("result.nrows",0)){^""}
+  dget(str_concat("result.row.",str_int(i)))
+}
+.f nlines()>I/io{diget("result.nlines",0)}
+.f raw_line(i:I)>S/io{
+  ?(i<0){^""}
+  ?(i>=diget("result.nlines",0)){^""}
+  dget(str_concat("result.line.",str_int(i)))
+}
+
+.f set_row(i:I,tsv:S)>U/io{dset(str_concat("result.row.",str_int(i)),tsv)}
+
+.f store_lines_blob(blob:S)>U/io{
+  clear_lines()
+  ?(str_len(blob)>0){
+    n:=line_count(blob)
+    i:=0
+    @(i<n){
+      dset(str_concat("result.line.",str_int(i)),line_at(blob,i))
+      i=(i+1)
+    }
+    diset("result.nlines",n)
+  }
+}
+
+.f parse_pipe_into_rows(blob:S)>I/io{
+  clear_rows()
+  dset("result.headers","")
+  diset("result.ncols",0)
+  n:=line_count(blob)
+  ?(n==0){^0}
+  pipe_n:=0
+  i:=0
+  ln:=""
+  @(i<n){
+    ln=line_at(blob,i)
+    ?(has_sub(ln,"|")!=0){pipe_n=(pipe_n+1)}
+    i=(i+1)
+  }
+  ?(pipe_n<2){^0}
+  header:=""
+  got_h:=0
+  i=0
+  @(i<n){
+    ln=line_at(blob,i)
+    ?(has_sub(ln,"|")!=0){
+      ?(got_h==0){
+        header=split_cells_tsv(ln)
+        ?(str_len(header)>0){
+          dset("result.headers",header)
+          diset("result.ncols",tsv_count(header))
+          got_h=1
+        }
+      }:{
+        ?(is_sep_line(ln)==0){
+          cells:=split_cells_tsv(ln)
+          ?(all_empty_tsv(cells)==0){
+            ri:=diget("result.nrows",0)
+            set_row(ri,cells)
+            diset("result.nrows",(ri+1))
+          }
+        }
+      }
+    }
+    i=(i+1)
+  }
+  ?(got_h==0){^0}
+  1
+}
+
+.f nonempty_lines(text:S)>S{
+  ?(str_len(text)==0){^""}
+  out:=""
+  n:=line_count(text)
+  i:=0
+  ln:=""
+  first:=1
+  @(i<n){
+    ln=line_at(text,i)
+    ?(str_len(trim_ws(ln))>0){
+      ?(first==1){out=ln first=0}:{out=str_concat(out,str_concat("\n",ln))}
+    }
+    i=(i+1)
+  }
+  out
+}
+
+.f store_query(source:S,text:S)>I/io{
+  blob:=nonempty_lines(text)
+  n:=line_count(blob)
+  row_note:=""
+  ?(n>0){
+    last:=line_at(blob,(n-1))
+    ?(char_at(last,0)=="("){
+      ?(has_sub(last,"row")!=0){
+        row_note=last
+        ?(n==1){blob=""}:{
+          out:=""
+          j:=0
+          @(j<(n-1)){
+            ?(j==0){out=line_at(blob,j)}:{out=str_concat(out,str_concat("\n",line_at(blob,j)))}
+            j=(j+1)
+          }
+          blob=out
+        }
+      }
+    }
+  }
+  ?(str_len(row_note)==0){
+    set_meta(str_concat("ok · ",source))
+  }:{
+    set_meta(str_concat(row_note,str_concat(" · ",source)))
+  }
+  store_lines_blob(blob)
+  _p:=parse_pipe_into_rows(blob)
+  /// psql -column (no pipes): nrows from "(N row)" note when grid parse skipped
+  ?(diget("result.nrows",0)==0){
+    ?(str_len(row_note)>0){
+      diset("result.nrows",rows_from_psql_note(row_note))
+    }:{
+      diset("result.nrows",diget("result.nlines",0))
+    }
+  }
+  set_health("✓")
+  row_count()
+}
+
+.f is_digit(c:S)>B{
+  ?(c=="0"){^true}
+  ?(c=="1"){^true}
+  ?(c=="2"){^true}
+  ?(c=="3"){^true}
+  ?(c=="4"){^true}
+  ?(c=="5"){^true}
+  ?(c=="6"){^true}
+  ?(c=="7"){^true}
+  ?(c=="8"){^true}
+  ?(c=="9"){^true}
+  false
+}
+.f atoi_digits(s:S)>I{
+  n:=0
+  i:=0
+  m:=str_len(s)
+  @(i<m){
+    c:=str_slice(s,i,(i+1))
+    ?(c=="0"){n=(n*10)}:{
+      ?(c=="1"){n=((n*10)+1)}:{
+        ?(c=="2"){n=((n*10)+2)}:{
+          ?(c=="3"){n=((n*10)+3)}:{
+            ?(c=="4"){n=((n*10)+4)}:{
+              ?(c=="5"){n=((n*10)+5)}:{
+                ?(c=="6"){n=((n*10)+6)}:{
+                  ?(c=="7"){n=((n*10)+7)}:{
+                    ?(c=="8"){n=((n*10)+8)}:{
+                      ?(c=="9"){n=((n*10)+9)}:{^n}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    i=(i+1)
+  }
+  n
+}
+.f rows_from_psql_note(note:S)>I{
+  dig:=""
+  i:=0
+  n:=str_len(note)
+  @(i<n){
+    c:=str_slice(note,i,(i+1))
+    ?(is_digit(c)){dig=str_concat(dig,c)}:{
+      ?(str_len(dig)>0){^atoi_digits(dig)}
+    }
+    i=(i+1)
+  }
+  ?(str_len(dig)==0){^0}
+  atoi_digits(dig)
+}
+
+.f store_grid(meta0:S,headers:S,tsv_blob:S)>I/io{
+  clear_all()
+  n:=0
+  ?(str_len(tsv_blob)>0){n=line_count(tsv_blob)}
+  suffix:="s"
+  ?(n==1){suffix=""}
+  set_meta(str_concat(meta0,str_concat(" · (",str_concat(str_int(n),str_concat(" row",str_concat(suffix,")"))))))
+  dset("result.headers",headers)
+  diset("result.ncols",tsv_count(headers))
+  i:=0
+  @(i<n){
+    set_row(i,line_at(tsv_blob,i))
+    i=(i+1)
+  }
+  diset("result.nrows",n)
+  set_health("✓")
+  n
+}
+
+.f store_diff_tsv(meta0:S,tsv:S)>I/io{
+  blob:=""
+  first:=1
+  ?(str_len(tsv)==0){^store_grid(meta0,"change\tobject\tleft\tright","")}
+  n:=line_count(tsv)
+  i:=0
+  ln:=""
+  row:=""
+  @(i<n){
+    ln=trim_ws(line_at(tsv,i))
+    ?(str_len(ln)>0){
+      ?(tsv_count(ln)>=4){
+        row=str_concat(tsv_at(ln,0),str_concat("\t",str_concat(tsv_at(ln,1),str_concat("\t",str_concat(tsv_at(ln,2),str_concat("\t",tsv_at(ln,3)))))))
+        ?(first==1){blob=row first=0}:{blob=str_concat(blob,str_concat("\n",row))}
+      }
+    }
+    i=(i+1)
+  }
+  store_grid(meta0,"change\tobject\tleft\tright",blob)
+}
+
+.f set_cell(row:I,col:I,value:S)>I/io{
+  ?(has_grid()==0){^0}
+  ?(row<0){^0}
+  ?(row>=row_count()){^0}
+  ?(col<0){^0}
+  ?(col>=diget("result.ncols",0)){^0}
+  cur:=row_tsv(row)
+  set_row(row,tsv_set(cur,col,value))
+  1
+}
+
+.f append_blank()>I/io{
+  ?(has_grid()==0){^(0-1)}
+  ncols:=diget("result.ncols",0)
+  ?(ncols<=0){^(0-1)}
+  ri:=row_count()
+  set_row(ri,blank_tsv(ncols))
+  diset("result.nrows",(ri+1))
+  ri
+}
+
+.f remove_row(row:I)>I/io{
+  n:=row_count()
+  ?(row<0){^0}
+  ?(row>=n){^0}
+  i:=row
+  @(i<(n-1)){
+    set_row(i,row_tsv((i+1)))
+    i=(i+1)
+  }
+  dset(str_concat("result.row.",str_int((n-1))),"")
+  diset("result.nrows",(n-1))
+  1
+}
+
+.f insert_row(row:I,cells:S)>I/io{
+  ?(has_grid()==0){^0}
+  ncols:=diget("result.ncols",0)
+  ?(tsv_count(cells)!=ncols){^0}
+  n:=row_count()
+  idx:=row
+  ?(idx<0){idx=0}
+  ?(idx>n){idx=n}
+  i:=n
+  @(i>idx){
+    set_row(i,row_tsv((i-1)))
+    i=(i-1)
+  }
+  set_row(idx,cells)
+  diset("result.nrows",(n+1))
+  1
+}
+
+.f truncate_rows(n:I)>I/io{
+  cur:=row_count()
+  ?(n<0){^0}
+  ?(n>cur){^0}
+  i:=n
+  @(i<cur){
+    dset(str_concat("result.row.",str_int(i)),"")
+    i=(i+1)
+  }
+  diset("result.nrows",n)
+  1
+}

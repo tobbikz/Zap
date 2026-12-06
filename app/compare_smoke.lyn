@@ -1,0 +1,5 @@
+m compare_smoke
+i ide_db.compare
+f main()>U/io{
+  print(ide_db.compare.run_schema_diff("a..b"))
+}

@@ -148,7 +148,7 @@ cargo run -p zap                  # app/main.lyn + Studio kit
 cargo run -p zap -- --check app/main.lyn
 ```
 
-Needs sibling [`~/Projects/lyn`](../lyn) (language + `zap-host`). Migration: [MIGRATE_LYN.md](MIGRATE_LYN.md).
+Needs sibling [`~/Projects/lyn`](../lyn) (language + OS kit). Migration: [MIGRATE_LYN.md](MIGRATE_LYN.md).
 
 Windows PowerShell uses square borders and Consolas-safe icons automatically. Install a [Nerd Font](https://www.nerdfonts.com/) (face name must contain "Nerd") or set `[theme] icons = "nerd"` for the full icon set. Windows Terminal with Cascadia Mono is the best default host.
 

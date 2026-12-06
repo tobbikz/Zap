@@ -1,0 +1,37 @@
+m conn
+/// Active connection props in Lyn dict (`conn.*`). No packs/sql_on (avoids import cycles).
+
+.f dget(k:S)>S/io{
+  out:=""
+  #dict_get(k){Some(s)>{out=s} None>{out=""}}
+  out
+}
+.f dset(k:S,v:S)>U/io{dict_set(k,v)}
+.f set_conn(k:S,v:S)>U/io{dset(str_concat("conn.",k),v)}
+.f get_conn(k:S)>S/io{dget(str_concat("conn.",k))}
+
+.f driver_display(d:S)>S{
+  ?(d=="postgres"){^"PostgreSQL"}
+  ?(d=="mysql"){^"MySQL"}
+  ?(d=="sqlite"){^"SQLite"}
+  ?(d=="redis"){^"Redis"}
+  ?(d=="mongo"){^"MongoDB"}
+  ?(d=="duckdb"){^"DuckDB"}
+  ?(d=="clickhouse"){^"ClickHouse"}
+  ?(d=="mssql"){^"MSSQL"}
+  ?(d=="elasticsearch"){^"Elasticsearch"}
+  ?(d=="trino"){^"Trino"}
+  ?(d=="snowflake"){^"Snowflake"}
+  ?(d=="bigquery"){^"BigQuery"}
+  d
+}
+
+.f conn_prop(key:S)>S/io{
+  ?(key=="driver"){^driver_display(get_conn("driver_id"))}
+  ?(key=="raw_driver"){^get_conn("driver_id")}
+  ?(key=="ssl"){^get_conn("ssl_mode")}
+  ?(key=="read-only"){^get_conn("read_only")}
+  ?(key=="where"){^str_concat(get_conn("host"),str_concat(":",get_conn("port")))}
+  ?(key=="summary"){^str_concat(driver_display(get_conn("driver_id")),str_concat(" · ",str_concat(get_conn("host"),str_concat(":",get_conn("port")))))}
+  get_conn(key)
+}

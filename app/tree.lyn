@@ -1,0 +1,910 @@
+m tree
+/// Explorer filter + visible nav in Lyn. Host keeps raw nodes + expand/boot IO.
+i packs
+i admin_tree
+i datasources
+i zap_icons
+
+.f dget(k:S)>S/io{
+  out:=""
+  #dict_get(k){Some(s)>{out=s} None>{out=""}}
+  out
+}
+.f dset(k:S,v:S)>U/io{dict_set(k,v)}
+.f diget(k:S,def:I)>I/io{
+  s:=dget(k)
+  ?(str_len(s)==0){^def}
+  n:=0
+  i:=0
+  m:=str_len(s)
+  c:=""
+  @(i<m){
+    c=str_slice(s,i,(i+1))
+    ?(c=="0"){n=(n*10)}:{
+      ?(c=="1"){n=((n*10)+1)}:{
+        ?(c=="2"){n=((n*10)+2)}:{
+          ?(c=="3"){n=((n*10)+3)}:{
+            ?(c=="4"){n=((n*10)+4)}:{
+              ?(c=="5"){n=((n*10)+5)}:{
+                ?(c=="6"){n=((n*10)+6)}:{
+                  ?(c=="7"){n=((n*10)+7)}:{
+                    ?(c=="8"){n=((n*10)+8)}:{
+                      ?(c=="9"){n=((n*10)+9)}:{^def}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    i=(i+1)
+  }
+  n
+}
+.f diset(k:S,v:I)>U/io{dset(k,str_int(v))}
+
+
+/// Node store in dict (host-exit: no Rust Vec).
+.f nk(i:I,f:S)>S{str_concat(str_concat("tr.",str_int(i)),str_concat(".",f))}
+.f raw_count()>I/io{diget("tr.n",0)}
+.f raw_selected()>I/io{diget("tr.sel",0)}
+.f node_get(i:I,f:S)>S/io{dget(nk(i,f))}
+.f node_set(i:I,f:S,v:S)>U/io{dset(nk(i,f),v)}
+.f node_copy(src:I,dst:I)>U/io{
+  node_set(dst,"fk",node_get(src,"fk"))
+  node_set(dst,"ft",node_get(src,"ft"))
+  node_set(dst,"fd",node_get(src,"fd"))
+  node_set(dst,"fs",node_get(src,"fs"))
+  node_set(dst,"tb",node_get(src,"tb"))
+  node_set(dst,"fo",node_get(src,"fo"))
+  node_set(dst,"sq",node_get(src,"sq"))
+  node_set(dst,"dp",node_get(src,"dp"))
+  node_set(dst,"ex",node_get(src,"ex"))
+}
+.f raw_kind(i:I)>S/io{node_get(i,"fk")}
+.f raw_folder(i:I)>S/io{node_get(i,"fo")}
+.f raw_database(i:I)>S/io{node_get(i,"fd")}
+.f raw_schema(i:I)>S/io{node_get(i,"fs")}
+.f raw_table(i:I)>S/io{node_get(i,"tb")}
+.f raw_sql(i:I)>S/io{node_get(i,"sq")}
+.f raw_depth(i:I)>I/io{diget(nk(i,"dp"),0)}
+.f is_expanded(i:I)>I/io{diget(nk(i,"ex"),0)}
+.f set_expanded(i:I,v:I)>U/io{diset(nk(i,"ex"),v)}
+.f hay_lower(s:S)>S{
+  /// local lower for hay (ascii_lower defined later in file)
+  up:="ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+  lo:="abcdefghijklmnopqrstuvwxyz"
+  out:=""
+  i:=0
+  n:=str_len(s)
+  c:=""
+  ix:=0
+  @(i<n){
+    c=str_slice(s,i,(i+1))
+    ix=(0-1)
+    j:=0
+    @(j<26){
+      ?(str_slice(up,j,(j+1))==c){ix=j}
+      j=(j+1)
+    }
+    ?(ix>=0){out=str_concat(out,str_slice(lo,ix,(ix+1)))}:{out=str_concat(out,c)}
+    i=(i+1)
+  }
+  out
+}
+.f raw_hay(i:I)>S/io{
+  hay_lower(str_concat(node_get(i,"ft"),str_concat(" ",str_concat(node_get(i,"tb"),str_concat(" ",str_concat(node_get(i,"fs"),str_concat(" ",node_get(i,"fo"))))))))
+}
+.f raw_label(i:I)>S/io{
+  depth:=raw_depth(i)
+  pad:=""
+  j:=0
+  @(j<depth){pad=str_concat(pad,"  ") j=(j+1)}
+  mark:=""
+  k:=raw_kind(i)
+  ex:=is_expanded(i)
+  ?(k=="admin_folder"){?(ex==1){mark=str_concat(zap_icons.chevron_down()," ")}:{mark=str_concat(zap_icons.chevron_right()," ")}}
+  ?(k=="database"){?(ex==1){mark=str_concat(zap_icons.chevron_down()," ")}:{mark=str_concat(zap_icons.chevron_right()," ")}}
+  ?(k=="schema"){?(ex==1){mark=str_concat(zap_icons.chevron_down()," ")}:{mark=str_concat(zap_icons.chevron_right()," ")}}
+  ?(k=="folder"){?(ex==1){mark=str_concat(zap_icons.chevron_down()," ")}:{mark=str_concat(zap_icons.chevron_right()," ")}}
+  ?(k=="admin"){?(ex==1){mark=str_concat(zap_icons.chevron_down(),str_concat(" ",str_concat(zap_icons.g_admin()," ")))}:{mark=str_concat(zap_icons.chevron_right(),str_concat(" ",str_concat(zap_icons.g_admin()," ")))}}
+  ?(k=="table"){mark=str_concat(zap_icons.g_table()," ")}
+  ?(k=="view"){mark=str_concat(zap_icons.g_view()," ")}
+  str_concat(pad,str_concat(mark,node_get(i,"ft")))
+}
+.f select_raw(i:I)>U/io{
+  n:=raw_count()
+  ?(i<0){0}:{
+    ?(i>=n){0}:{
+      diset("tr.sel",i)
+      dbn:=raw_database(i)
+      ?(str_len(dbn)>0){dset("tr.active_db",dbn)}
+    }
+  }
+}
+.f active_db()>S/io{
+  s:=dget("tr.active_db")
+  ?(str_len(s)>0){^s}
+  datasources.conn_prop("database")
+}
+.f console_sql()>S/io{
+  s:=dget("tr.console")
+  ?(str_len(s)>0){^s}
+  "SELECT 1 AS ok;"
+}
+.f set_console_sql(sql:S)>U/io{dset("tr.console",sql)}
+.f sel_db()>S/io{raw_database(raw_selected())}
+.f sel_schema()>S/io{raw_schema(raw_selected())}
+.f sel_table()>S/io{raw_table(raw_selected())}
+.f clear_children()>U/io{
+  n:=raw_count()
+  ?(n<=1){0}:{
+    diset("tr.n",1)
+    diset("tr.sel",0)
+  }
+}
+.f collapse_at(parent:I)>U/io{
+  n:=raw_count()
+  ?(parent<0){0}:{
+    ?(parent>=n){0}:{
+      depth:=raw_depth(parent)
+      out_i:=(parent+1)
+      i:=(parent+1)
+      @(i<n){
+        ?(raw_depth(i)>depth){0}:{
+          ?(out_i!=i){node_copy(i,out_i)}
+          out_i=(out_i+1)
+        }
+        i=(i+1)
+      }
+      diset("tr.n",out_i)
+      set_expanded(parent,0)
+      ?(raw_selected()>=out_i){select_raw(parent)}
+    }
+  }
+}
+.f insert_node(at:I,knd:S,nlabel:S,dbn:S,sch:S,tbl:S,fol:S,sqx:S,dep:I)>I/io{
+  n:=raw_count()
+  ?(at<0){at=0}
+  ?(at>n){at=n}
+  i:=n
+  @(i>at){
+    node_copy((i-1),i)
+    i=(i-1)
+  }
+  node_set(at,"fk",knd)
+  node_set(at,"ft",nlabel)
+  node_set(at,"fd",dbn)
+  node_set(at,"fs",sch)
+  node_set(at,"tb",tbl)
+  node_set(at,"fo",fol)
+  node_set(at,"sq",sqx)
+  diset(nk(at,"dp"),dep)
+  diset(nk(at,"ex"),0)
+  diset("tr.n",(n+1))
+  at
+}
+.f boot_source()>I/io{
+  _r:=datasources.refresh_dbs()
+  diset("tr.n",0)
+  diset("tr.sel",0)
+  nm:=datasources.conn_prop("name")
+  role:=datasources.conn_prop("role")
+  dbn:=datasources.conn_prop("database")
+  nlabel:=str_concat("●  ",str_concat(nm,str_concat(" [",str_concat(role,"]"))))
+  _i:=insert_node(0,"source",nlabel,dbn,"","","","",0)
+  set_expanded(0,1)
+  dset("tr.active_db",dbn)
+  set_console_sql(str_concat("-- ",str_concat(nm,"\nSELECT 1 AS ok;")))
+  0
+}
+
+
+.f contains(hay:S,needle:S)>B{
+  ?(str_len(needle)==0){^true}
+  hn:=str_len(hay)
+  nn:=str_len(needle)
+  ?(nn>hn){^false}
+  i:=0
+  @(i<=(hn-nn)){
+    ?(str_slice(hay,i,(i+nn))==needle){^true}
+    i=(i+1)
+  }
+  false
+}
+
+.f filter()>S/io{dget("tree.filter")}
+.f type_filter()>I/io{diget("tree.type_filter",0)}
+.f type_filter_label()>S/io{
+  tf:=type_filter()
+  ?(tf==1){^"tables"}
+  ?(tf==2){^"views"}
+  ?(tf==3){^"matviews"}
+  ?(tf==4){^"routines"}
+  ?(tf==5){^"sequences"}
+  "all"
+}
+
+.f node_type_ok(i:I)>B/io{
+  tf:=type_filter()
+  ?(tf==0){^true}
+  k:=raw_kind(i)
+  folder:=raw_folder(i)
+  ?(tf==1){
+    ?(k=="table"){^true}
+    ?(k=="folder"){^(folder=="tables")}
+    ?(k=="view"){^false}
+    ^true
+  }
+  ?(tf==2){
+    ?(k=="view"){^(folder=="views")}
+    ?(k=="folder"){^(folder=="views")}
+    ?(k=="table"){^false}
+    ^true
+  }
+  ?(tf==3){
+    ?(k=="view"){^(folder=="matviews")}
+    ?(k=="folder"){^(folder=="matviews")}
+    ?(k=="table"){^false}
+    ^true
+  }
+  ?(tf==4){
+    ?(k=="folder"){?(folder=="routines"){^true} ^(folder=="functions")}
+    ?(k=="table"){^false}
+    ?(k=="view"){^false}
+    ^true
+  }
+  ?(tf==5){
+    ?(k=="folder"){^(folder=="sequences")}
+    ?(k=="table"){^false}
+    ?(k=="view"){^false}
+    ^true
+  }
+  true
+}
+
+.f node_text_ok(i:I)>B/io{
+  f:=filter()
+  ?(str_len(f)==0){^true}
+  contains(raw_hay(i),f)
+}
+
+.f keep_get(i:I)>I/io{diget(str_concat("tree.keep.",str_int(i)),0)}
+.f keep_set(i:I,v:I)>U/io{diset(str_concat("tree.keep.",str_int(i)),v)}
+
+.f ensure_sel_visible()>U/io{
+  vn:=diget("tree.vis_n",0)
+  ?(vn>0){
+    raw:=raw_selected()
+    i:=0
+    found:=0
+    @(i<vn){
+      ?(diget(str_concat("tree.vis.",str_int(i)),(0-1))==raw){found=1}
+      i=(i+1)
+    }
+    ?(found==0){
+      first:=diget("tree.vis.0",0)
+      select_raw(first)
+    }
+  }
+}
+
+.f rebuild()>U/io{
+  n:=raw_count()
+  i:=0
+  @(i<n){
+    keep_set(i,0)
+    i=(i+1)
+  }
+  i=0
+  depth:=0
+  j:=0
+  @(i<n){
+    ?(node_type_ok(i)){
+      ?(node_text_ok(i)){
+        keep_set(i,1)
+        depth=raw_depth(i)
+        j=(i-1)
+        @(j>=0){
+          ?(raw_depth(j)<depth){
+            keep_set(j,1)
+            depth=raw_depth(j)
+            ?(depth==0){j=(0-2)}:{j=(j-1)}
+          }:{j=(j-1)}
+        }
+      }
+    }
+    i=(i+1)
+  }
+  tf:=type_filter()
+  ?(tf!=0){
+    i=0
+    k:=""
+    @(i<n){
+      ?(keep_get(i)==1){
+        k=raw_kind(i)
+        ?(k=="table"){?(node_type_ok(i)){0}:{keep_set(i,0)}}
+        ?(k=="view"){?(node_type_ok(i)){0}:{keep_set(i,0)}}
+        ?(k=="folder"){?(node_type_ok(i)){0}:{keep_set(i,0)}}
+      }
+      i=(i+1)
+    }
+  }
+  diset("tree.vis_n",0)
+  i=0
+  vn:=0
+  @(i<n){
+    ?(keep_get(i)==1){
+      vn=diget("tree.vis_n",0)
+      diset(str_concat("tree.vis.",str_int(vn)),i)
+      diset("tree.vis_n",(vn+1))
+    }
+    i=(i+1)
+  }
+  ensure_sel_visible()
+  _sr:=structure_rebuild()
+}
+
+.f struct_clear()>U/io{
+  diset("tree.struct_n",0)
+  dset("tree.struct_title","")
+}
+.f struct_push(line:S)>U/io{
+  i:=diget("tree.struct_n",0)
+  dset(str_concat("tree.struct.",str_int(i)),line)
+  diset("tree.struct_n",(i+1))
+}
+.f structure_title()>S/io{
+  t:=dget("tree.struct_title")
+  ?(str_len(t)==0){^"structure · properties"}
+  t
+}
+.f structure_count()>I/io{diget("tree.struct_n",0)}
+.f structure_line(i:I)>S/io{dget(str_concat("tree.struct.",str_int(i)))}
+.f push_sql_lines(sql:S,max:I)>U/io{
+  i:=0
+  n:=str_len(sql)
+  start:=0
+  took:=0
+  line:=""
+  @(i<=n){
+    ?(took>=max){i=(n+1)}:{
+      ?(i==n){
+        line=str_slice(sql,start,n)
+        ?(str_len(line)>0){struct_push(line)}
+        i=(n+1)
+      }:{
+        ?(str_slice(sql,i,(i+1))=="\n"){
+          line=str_slice(sql,start,i)
+          struct_push(line)
+          took=(took+1)
+          start=(i+1)
+          i=(i+1)
+        }:{i=(i+1)}
+      }
+    }
+  }
+}
+.f push_col_lines(blob:S)>U/io{
+  i:=0
+  n:=str_len(blob)
+  start:=0
+  line:=""
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(blob,start,n)
+      ?(str_len(line)>0){struct_push(line)}
+      i=(n+1)
+    }:{
+      ?(str_slice(blob,i,(i+1))=="\n"){
+        line=str_slice(blob,start,i)
+        ?(str_len(line)>0){struct_push(line)}
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+}
+.f structure_rebuild()>I/io{
+  struct_clear()
+  raw:=raw_selected()
+  k:=raw_kind(raw)
+  nlabel:=raw_label(raw)
+  dbn:=raw_database(raw)
+  schema:=raw_schema(raw)
+  table:=raw_table(raw)
+  folder:=raw_folder(raw)
+  ?(k=="source"){
+    dset("tree.struct_title",str_concat("structure · ",str_concat(datasources.conn_prop("name")," · properties")))
+    struct_push("CONNECTION")
+    struct_push(str_concat("name: ",datasources.conn_prop("name")))
+    struct_push(str_concat("driver: ",datasources.conn_prop("driver")))
+    struct_push(str_concat("role: ",datasources.conn_prop("role")))
+    struct_push(str_concat("read-only: ",datasources.conn_prop("read-only")))
+    struct_push(str_concat("host: ",datasources.conn_prop("host")))
+    struct_push(str_concat("port: ",datasources.conn_prop("port")))
+    struct_push(str_concat("user: ",datasources.conn_prop("user")))
+    struct_push(str_concat("database: ",datasources.conn_prop("database")))
+    struct_push(str_concat("ssl: ",datasources.conn_prop("ssl")))
+    struct_push("")
+    struct_push("CREATE")
+    struct_push("n New object")
+    struct_push("e edit connection")
+    struct_push("")
+    struct_push(datasources.conn_prop("summary"))
+    ^0
+  }
+  ?(k=="admin"){
+    dset("tree.struct_title",str_concat("structure · ",str_concat(datasources.conn_prop("name")," · properties")))
+    struct_push("CONNECTION")
+    struct_push(str_concat("name: ",datasources.conn_prop("name")))
+    struct_push(str_concat("driver: ",datasources.conn_prop("driver")))
+    struct_push("")
+    struct_push("Admin root · Enter expand")
+    ^0
+  }
+  ?(k=="admin_folder"){
+    dset("tree.struct_title",str_concat("structure · Admin · ",nlabel))
+    struct_push("ADMIN")
+    struct_push(str_concat("folder: ",nlabel))
+    struct_push("Enter expand")
+    ^0
+  }
+  ?(k=="admin_query"){
+    dset("tree.struct_title",str_concat("structure · Admin · ",nlabel))
+    struct_push("ADMIN QUERY")
+    struct_push(nlabel)
+    struct_push("")
+    struct_push("SQL")
+    push_sql_lines(raw_sql(raw),12)
+    struct_push("")
+    struct_push("Enter run · results")
+    ^0
+  }
+  ?(k=="admin_action"){
+    dset("tree.struct_title",str_concat("structure · Admin · ",nlabel))
+    struct_push("ADMIN ACTION")
+    struct_push(nlabel)
+    struct_push(str_concat("slug: ",folder))
+    struct_push("Enter run action")
+    ^0
+  }
+  ?(k=="database"){
+    dset("tree.struct_title",str_concat("structure · ",str_concat(dbn," · database")))
+    struct_push("DATABASE")
+    struct_push(str_concat("name: ",dbn))
+    struct_push(str_concat("host: ",datasources.conn_prop("host")))
+    struct_push("Enter expand · schemas")
+    ^0
+  }
+  ?(k=="schema"){
+    dset("tree.struct_title",str_concat("structure · ",str_concat(schema," · schema")))
+    struct_push("SCHEMA")
+    struct_push(str_concat("database: ",dbn))
+    struct_push(str_concat("schema: ",schema))
+    struct_push("Enter expand · Tables / Views")
+    ^0
+  }
+  ?(k=="folder"){
+    dset("tree.struct_title",str_concat("structure · ",str_concat(schema,str_concat(" · ",nlabel))))
+    struct_push("FOLDER")
+    struct_push(nlabel)
+    struct_push(str_concat(dbn,str_concat(".",schema)))
+    struct_push("Enter expand · objects")
+    ^0
+  }
+  ?(k=="table"){
+    dset("tree.struct_title",str_concat("structure · ",str_concat(table," · columns")))
+    struct_push("TABLE")
+    struct_push(str_concat(schema,str_concat(".",table)))
+    struct_push("")
+    struct_push("COLUMNS")
+    push_col_lines(packs.columns_tsv(dbn,schema,table))
+    struct_push("")
+    struct_push("Enter open · SELECT * LIMIT")
+    ^0
+  }
+  ?(k=="view"){
+    dset("tree.struct_title",str_concat("structure · ",str_concat(table," · columns")))
+    struct_push("VIEW")
+    struct_push(str_concat(schema,str_concat(".",table)))
+    struct_push("")
+    struct_push("COLUMNS")
+    push_col_lines(packs.columns_tsv(dbn,schema,table))
+    struct_push("")
+    struct_push("Enter open · SELECT * LIMIT")
+    ^0
+  }
+  0
+}
+
+.f count()>I/io{diget("tree.vis_n",0)}
+.f selected()>I/io{
+  raw:=raw_selected()
+  vn:=diget("tree.vis_n",0)
+  i:=0
+  @(i<vn){
+    ?(diget(str_concat("tree.vis.",str_int(i)),(0-1))==raw){^i}
+    i=(i+1)
+  }
+  0
+}
+.f label(vi:I)>S/io{
+  raw:=diget(str_concat("tree.vis.",str_int(vi)),(0-1))
+  ?(raw<0){^""}
+  raw_label(raw)
+}
+.f kind(vi:I)>S/io{
+  raw:=diget(str_concat("tree.vis.",str_int(vi)),(0-1))
+  ?(raw<0){^"none"}
+  raw_kind(raw)
+}
+
+.f move(delta:I)>U/io{
+  vn:=diget("tree.vis_n",0)
+  ?(vn>0){
+    pos:=selected()
+    pos=(pos+delta)
+    ?(pos<0){pos=0}
+    ?(pos>=vn){pos=(vn-1)}
+    raw:=diget(str_concat("tree.vis.",str_int(pos)),0)
+    select_raw(raw)
+    _sm:=structure_rebuild()
+  }
+}
+
+.f ascii_lower(s:S)>S{
+  up:="ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+  lo:="abcdefghijklmnopqrstuvwxyz"
+  out:=""
+  i:=0
+  n:=str_len(s)
+  c:=""
+  ix:=0
+  @(i<n){
+    c=str_slice(s,i,(i+1))
+    ix=(0-1)
+    j:=0
+    @(j<26){
+      ?(str_slice(up,j,(j+1))==c){ix=j}
+      j=(j+1)
+    }
+    ?(ix>=0){out=str_concat(out,str_slice(lo,ix,(ix+1)))}:{out=str_concat(out,c)}
+    i=(i+1)
+  }
+  out
+}
+.f filter_set(s:S)>U/io{
+  dset("tree.filter",ascii_lower(s))
+  rebuild()
+}
+.f filter_push(ch:S)>U/io{
+  ?(str_len(ch)==1){
+    dset("tree.filter",str_concat(filter(),ascii_lower(ch)))
+    rebuild()
+  }
+}
+.f filter_backspace()>U/io{
+  f:=filter()
+  n:=str_len(f)
+  ?(n>0){
+    dset("tree.filter",str_slice(f,0,(n-1)))
+    rebuild()
+  }
+}
+.f filter_clear()>U/io{
+  dset("tree.filter","")
+  rebuild()
+}
+.f cycle_type_filter()>S/io{
+  tf:=type_filter()
+  ?(tf==0){diset("tree.type_filter",1)}:{
+    ?(tf==1){diset("tree.type_filter",2)}:{
+      ?(tf==2){diset("tree.type_filter",3)}:{
+        ?(tf==3){diset("tree.type_filter",4)}:{
+          ?(tf==4){diset("tree.type_filter",5)}:{diset("tree.type_filter",0)}
+        }
+      }
+    }
+  }
+  rebuild()
+  type_filter_label()
+}
+
+.f fill_root()>I/io{
+  clear_children()
+  ?(is_expanded(0)==0){^0}
+  _a:=insert_node(1,"admin","Admin","","","","admin","",1)
+  i:=0
+  n:=datasources.catalog_count()
+  at:=2
+  nm:=""
+  @(i<n){
+    nm=datasources.catalog_name(i)
+    ?(str_len(nm)>0){
+      _d:=insert_node(at,"database",nm,nm,"","","","",1)
+      at=(at+1)
+    }
+    i=(i+1)
+  }
+  ?(at==2){
+    dbn:=datasources.conn_prop("database")
+    ?(str_len(dbn)==0){dbn="main"}
+    _f:=insert_node(2,"database",dbn,dbn,"","","","",1)
+  }
+  1
+}
+.f boot()>I/io{
+  _b:=boot_source()
+  fill_root()
+  rebuild()
+  0
+}
+.f line_at(blob:S,idx:I)>S{
+  i:=0
+  start:=0
+  cur:=0
+  n:=str_len(blob)
+  @(i<=n){
+    ?(i==n){
+      ?(cur==idx){^str_slice(blob,start,n)}
+      ^""
+    }
+    ?(str_slice(blob,i,(i+1))=="\n"){
+      ?(cur==idx){^str_slice(blob,start,i)}
+      cur=(cur+1)
+      start=(i+1)
+    }
+    i=(i+1)
+  }
+  ""
+}
+.f line_count(blob:S)>I{
+  ?(str_len(blob)==0){^0}
+  n:=1
+  i:=0
+  m:=str_len(blob)
+  @(i<m){
+    ?(str_slice(blob,i,(i+1))=="\n"){n=(n+1)}
+    i=(i+1)
+  }
+  n
+}
+.f field_at(line:S,idx:I)>S{
+  i:=0
+  start:=0
+  cur:=0
+  n:=str_len(line)
+  @(i<=n){
+    ?(i==n){
+      ?(cur==idx){^str_slice(line,start,n)}
+      ^""
+    }
+    ?(str_slice(line,i,(i+1))=="\t"){
+      ?(cur==idx){^str_slice(line,start,i)}
+      cur=(cur+1)
+      start=(i+1)
+    }
+    i=(i+1)
+  }
+  ""
+}
+.f expand_admin(raw:I)>U/io{
+  ins:=0
+  depth:=(raw_depth(raw)+1)
+  at:=(raw+1)
+  blob:=admin_tree.admin_root_tsv()
+  n:=line_count(blob)
+  i:=0
+  line:=""
+  ftitle:=""
+  slug:=""
+  @(i<n){
+    line=line_at(blob,i)
+    ?(str_len(line)>0){
+      ftitle=field_at(line,0)
+      slug=field_at(line,1)
+      ins=insert_node(at,"admin_folder",ftitle,"","","",slug,"",depth)
+      at=(at+1)
+    }
+    i=(i+1)
+  }
+  set_expanded(raw,1)
+}
+.f hist_short(s:S,max:I)>S{
+  ?(str_len(s)<=max){^s}
+  str_slice(s,0,max)
+}
+.f hist_n()>I/io{diget("studio.hist_n",0)}
+.f hist_at(i:I)>S/io{dget(str_concat("studio.hist.",str_int(i)))}
+.f bm_n()>I/io{diget("studio.bm_n",0)}
+.f bm_at(i:I)>S/io{dget(str_concat("studio.bm.",str_int(i)))}
+.f expand_admin_folder(raw:I)>I/io{
+  ins:=0
+  depth:=(raw_depth(raw)+1)
+  at:=(raw+1)
+  slug:=raw_folder(raw)
+  i:=0
+  sql:=""
+  leaf_title:=""
+  line:=""
+  leafk:=""
+  id:=""
+  ?(slug=="history"){
+    bn:=bm_n()
+    hn:=hist_n()
+    @(i<bn){
+      sql=bm_at(i)
+      leaf_title=str_concat("★ ",hist_short(sql,40))
+      ins=insert_node(at,"admin_query",leaf_title,"","",str_concat("bookmark-",str_int(i)),str_concat("bookmark-",str_int(i)),sql,depth)
+      at=(at+1)
+      i=(i+1)
+    }
+    i=0
+    @(i<hn){
+      ?(i<40){
+        sql=hist_at(i)
+        leaf_title=str_concat("hist ",hist_short(sql,40))
+        ins=insert_node(at,"admin_query",leaf_title,"","",str_concat("hist-",str_int(i)),str_concat("hist-",str_int(i)),sql,depth)
+        at=(at+1)
+      }
+      i=(i+1)
+    }
+    ?(bn==0){
+      ?(hn==0){
+        ins=insert_node(at,"admin_query","(empty history)","","","hist-empty","hist-empty","-- run queries to fill history",depth)
+      }
+    }
+    set_expanded(raw,1)
+    ^1
+  }
+  blob:=""
+  ?(slug=="saved"){blob="q\t(no saved queries)\tsaved-empty\t-- save .sql under ~/.config/zap/queries"}:{blob=admin_tree.admin_leaves_tsv(slug)}
+  n:=line_count(blob)
+  i=0
+  @(i<n){
+    line=line_at(blob,i)
+    ?(str_len(line)>0){
+      leafk=field_at(line,0)
+      leaf_title=field_at(line,1)
+      ?(leafk=="a"){
+        id=field_at(line,2)
+        ins=insert_node(at,"admin_action",leaf_title,"","","",id,"",depth)
+        at=(at+1)
+      }:{
+        ?(leafk=="q"){
+          id=field_at(line,2)
+          sql=field_at(line,3)
+          ins=insert_node(at,"admin_query",leaf_title,"","",id,id,sql,depth)
+          at=(at+1)
+        }
+      }
+    }
+    i=(i+1)
+  }
+  set_expanded(raw,1)
+  1
+}
+.f expand_database(raw:I)>U/io{
+  ins:=0
+  dbn:=raw_database(raw)
+  blob:=packs.schemas_tsv(dbn)
+  n:=line_count(blob)
+  at:=(raw+1)
+  i:=0
+  sch:=""
+  @(i<n){
+    sch=line_at(blob,i)
+    ?(str_len(sch)>0){
+      ins=insert_node(at,"schema",sch,dbn,sch,"","","",2)
+      at=(at+1)
+    }
+    i=(i+1)
+  }
+  set_expanded(raw,1)
+}
+.f expand_schema(raw:I)>U/io{
+  ins:=0
+  dbn:=raw_database(raw)
+  schema:=raw_schema(raw)
+  at:=(raw+1)
+  folders:="Tables\ttables\nViews\tviews\nMaterialized views\tmatviews\nRoutines\troutines\nSequences\tsequences"
+  nf:=line_count(folders)
+  i:=0
+  line:=""
+  ftitle:=""
+  slug:=""
+  rel:=""
+  @(i<nf){
+    line=line_at(folders,i)
+    ftitle=field_at(line,0)
+    slug=field_at(line,1)
+    rel=packs.relations_tsv(dbn,schema,slug)
+    ?(str_len(rel)>0){
+      ins=insert_node(at,"folder",ftitle,dbn,schema,"",slug,"",3)
+      at=(at+1)
+    }
+    i=(i+1)
+  }
+  set_expanded(raw,1)
+}
+.f expand_folder(raw:I)>U/io{
+  ins:=0
+  dbn:=raw_database(raw)
+  schema:=raw_schema(raw)
+  folder:=raw_folder(raw)
+  blob:=packs.relations_tsv(dbn,schema,folder)
+  n:=line_count(blob)
+  at:=(raw+1)
+  as_view:=0
+  ?(folder=="views"){as_view=1}
+  ?(folder=="matviews"){as_view=1}
+  i:=0
+  name:=""
+  k:="table"
+  @(i<n){
+    name=line_at(blob,i)
+    ?(str_len(name)>0){
+      k="table"
+      ?(as_view==1){k="view"}
+      ins=insert_node(at,k,name,dbn,schema,name,folder,"",4)
+      at=(at+1)
+    }
+    i=(i+1)
+  }
+  set_expanded(raw,1)
+}
+.f enter()>S/io{
+  raw:=raw_selected()
+  k:=raw_kind(raw)
+  ?(k=="admin_query"){
+    rebuild()
+    ^"admin_query"
+  }
+  ?(k=="admin_action"){
+    rebuild()
+    ^"admin_action"
+  }
+  ?(k=="table"){
+    rebuild()
+    ^"open_table"
+  }
+  ?(k=="view"){
+    rebuild()
+    ^"open_table"
+  }
+  ?(k=="source"){
+    ?(is_expanded(0)==1){
+      set_expanded(0,0)
+      clear_children()
+      rebuild()
+      ^"collapse"
+    }
+    set_expanded(0,1)
+    fill_root()
+    rebuild()
+    ^"expand"
+  }
+  ?(is_expanded(raw)==1){
+    collapse_at(raw)
+    rebuild()
+    ^"collapse"
+  }
+  ?(k=="admin"){expand_admin(raw) rebuild() ^"expand"}
+  ?(k=="admin_folder"){_ef:=expand_admin_folder(raw) rebuild() ^"expand"}
+  ?(k=="database"){expand_database(raw) rebuild() ^"expand"}
+  ?(k=="schema"){expand_schema(raw) rebuild() ^"expand"}
+  ?(k=="folder"){expand_folder(raw) rebuild() ^"expand"}
+  rebuild()
+  "noop"
+}
+.f action_slug()>S/io{raw_folder(raw_selected())}
+.f collapse_all()>I/io{
+  select_raw(0)
+  set_expanded(0,1)
+  fill_root()
+  rebuild()
+  0
+}

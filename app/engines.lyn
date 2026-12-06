@@ -1,15 +1,21 @@
 m engines
+i studio
+i sql_on
+i result
+i datasources
+i osutil
+.f char_at(s:S,i:I)>S{str_slice(s,i,(i+1))}
 .f driver_count()>I{12}
 .f driver_name(i:I)>S{#i{0>"postgres" 1>"mysql" 2>"mssql" 3>"sqlite" 4>"duckdb" 5>"clickhouse" 6>"redis" 7>"mongo" 8>"snowflake" 9>"bigquery" 10>"elasticsearch" 11>"trino" _>"postgres"}}
 .f workspace_title()>S/io{
-  n:=db_source_count()
+  n:=datasources.source_count()
   str_concat("Sources · ",str_int(n))
 }
 .f source_label(slot:I)>S/io{
-  row:=db_source_at(slot)
+  row:=datasources.source_at(slot)
   ?(row==""){"—"}:{row}
 }
-.f source_driver(slot:I)>I/io{?(slot==0){d:=db_driver() ?(d=="MySQL"){1}:{?(d=="SQLite"){3}:{0}}}:{0}}
+.f source_driver(slot:I)>I/io{?(slot==0){d:=datasources.driver_display(datasources.get_conn("driver_id")) ?(d=="MySQL"){1}:{?(d=="SQLite"){3}:{0}}}:{0}}
 .f table_count()>I{1}
 .f table_name(i:I)>S{#i{0>"users" _>"users"}}
 .f column_count()>I{3}
@@ -18,8 +24,72 @@ m engines
 .f result_meta(lim:I,compact:I,page:I)>S/io{
   dens:="comfortable"
   ?(compact==1){dens="compact"}
-  str_concat(str_concat(db_meta(),str_concat(" · ",dens)),str_concat(str_concat(" · page ",str_int(page)),str_concat(" · lim ",str_int(lim))))
+  str_concat(str_concat(result.meta_text(),str_concat(" · ",dens)),str_concat(str_concat(" · page ",str_int(page)),str_concat(" · lim ",str_int(lim))))
 }
-.f result_row(i:I)>S/io{db_line(i)}
+.f result_row(i:I)>S/io{result.raw_line(i)}
 .f explain_text()>S{"EXPLAIN via F5 · dialect follows active driver"}
-.f run_select(sql:S)>I/io{db_exec(sql)}
+.f run_select(sql:S)>I/io{studio.lyn_exec(sql)}
+
+.f quote_csv_cell(s:S)>S{
+  out:=""
+  i:=0
+  n:=str_len(s)
+  c:=""
+  @(i<n){
+    c=char_at(s,i)
+    ?(c=="\""){out=str_concat(out,"\"\"")}:{out=str_concat(out,c)}
+    i=(i+1)
+  }
+  str_concat("\"",str_concat(out,"\""))
+}
+
+.f tsv_line_to_csv(line:S)>S{
+  out:=""
+  i:=0
+  n:=str_len(line)
+  start:=0
+  part:=""
+  first:=1
+  @(i<=n){
+    ?(i==n){
+      part=str_slice(line,start,n)
+      ?(first==1){out=quote_csv_cell(part) first=0}:{out=str_concat(out,str_concat(",",quote_csv_cell(part)))}
+      i=(n+1)
+    }:{
+      ?(char_at(line,i)=="\t"){
+        part=str_slice(line,start,i)
+        ?(first==1){out=quote_csv_cell(part) first=0}:{out=str_concat(out,str_concat(",",quote_csv_cell(part)))}
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f build_csv_from_grid()>S/io{
+  n:=result.row_count()
+  ?(n<=0){^""}
+  out:=""
+  i:=0
+  line:=""
+  @(i<n){
+    line=result.row_tsv(i)
+    out=str_concat(out,str_concat(tsv_line_to_csv(line),"\n"))
+    i=(i+1)
+  }
+  out
+}
+
+.f export_csv()>S/io,fs{
+  body:=build_csv_from_grid()
+  ?(str_len(body)==0){
+    studio.set_status("export csv · no result grid")
+    ^"err"
+  }
+  path:=osutil.cache_file("zap-export.csv")
+  write_file(path,body)
+  msg:=str_concat("exported ",path)
+  studio.set_status(msg)
+  msg
+}

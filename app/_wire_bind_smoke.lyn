@@ -1,0 +1,16 @@
+m _wire_bind_smoke
+i wire
+i studio
+i datasources
+i tree
+f main()>U/io,fs{
+  _ld:=datasources.load()
+  print(datasources.ping())
+  _r:=datasources.refresh_dbs()
+  _t:=tree.boot()
+  sqlr:=wire.handle("{\"li\":1,\"k\":\"zap.sql\",\"c\":1,\"r\":\"S\",\"b\":\"SELECT 1 AS ok\",\"f\":16}")
+  print(sqlr)
+  b1:=wire.handle("{\"li\":1,\"k\":\"zap.bind\",\"c\":1,\"r\":\"S\",\"b\":\"main||sqlite_master\",\"f\":16}")
+  print(b1)
+  print("bind_smoke_done")
+}

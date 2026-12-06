@@ -1,0 +1,117 @@
+m wire
+i studio
+/// Zap as Lyn wire peer — chat.* + zap.sql / zap.bind (+ dry FORK_WORLD probe).
+/// Inbox: $LYN_ZAP_INBOX or /tmp/lyn_zap_inbox.jsonl (one compact intent per line).
+.f contains(hay:S,needle:S)>B{
+  hn:=str_len(hay)
+  nn:=str_len(needle)
+  ?(nn==0){^true}
+  ?(nn>hn){^false}
+  i:=0
+  @(i<=(hn-nn)){
+    ?(str_slice(hay,i,(i+nn))==needle){^true}
+    i=(i+1)
+  }
+  false
+}
+.f field_at(s:S,idx:I,sep:S)>S{
+  cur:=0
+  start:=0
+  i:=0
+  n:=str_len(s)
+  @(i<=n){
+    ?(i==n){
+      ?(cur==idx){^str_slice(s,start,n)}
+      ^""
+    }
+    ?(str_slice(s,i,(i+1))==sep){
+      ?(cur==idx){^str_slice(s,start,i)}
+      cur=(cur+1)
+      start=(i+1)
+    }
+    i=(i+1)
+  }
+  ""
+}
+.f reply(kind:S,body:S)>S/io{
+  intent_wire(intent(kind,1.0,"S",body,16))
+}
+.f handle(raw:S)>S/io{
+  ?(str_len(raw)==0){^"E540:empty"}
+  p:=intent_parse(raw)
+  ?(intent_ok(p)==false){^"E540:bad-intent"}
+  ?(p.kind=="chat.ping"){^reply("chat.pong","{\"ack\":1,\"app\":\"zap\"}")}
+  ?(p.kind=="zap.status"){^reply("zap.status.r",studio.status())}
+  ?(p.kind=="zap.sql"){
+    q:=p.body
+    ?(str_len(q)==0){^"E541:zap.sql empty body"}
+    href:=mem_put(q)
+    studio.set_console(q)
+    n:=studio.run()
+    ^reply("zap.sql.r",str_concat(str_concat("{\"n\":",str_int(n)),str_concat(",\"mem\":\"",str_concat(mem_hash(href),"\"}"))))
+  }
+  ?(p.kind=="zap.sql.dry"){
+    qd:=p.body
+    ?(str_len(qd)==0){^"E541:zap.sql.dry empty body"}
+    _d:=fork_world()
+    href_d:=mem_put(qd)
+    h:=mem_hash(href_d)
+    abort_world()
+    ^reply("zap.sql.dry.r",str_concat("{\"dry\":1,\"mem\":\"",str_concat(h,"\"}")))
+  }
+  ?(p.kind=="zap.bind"){
+    db:=field_at(p.body,0,"|")
+    schema:=field_at(p.body,1,"|")
+    table:=field_at(p.body,2,"|")
+    ?(str_len(table)==0){^"E541:zap.bind want db|schema|table"}
+    href_b:=mem_put(p.body)
+    studio.bind_table(db,schema,table)
+    studio.sql_bind_table(db,schema,table)
+    studio.set_status(str_concat("bound ",str_concat(schema,str_concat(".",table))))
+    ^reply("zap.bind.r",str_concat("{\"ok\":1,\"table\":\"",str_concat(table,str_concat("\",\"mem\":\"",str_concat(mem_hash(href_b),"\"}")))))
+  }
+  str_concat("E542:unhandled:",p.kind)
+}
+.f ping_self()>S/io{
+  handle("{\"li\":1,\"k\":\"chat.ping\",\"c\":1,\"r\":\"I\",\"b\":\"{}\",\"f\":8}")
+}
+.f inbox_path()>S/io{
+  p:=env_get("LYN_ZAP_INBOX")
+  ?(str_len(p)>0){^p}
+  "/tmp/lyn_zap_inbox.jsonl"
+}
+.f drain_inbox()>I/io,fs{
+  path:=inbox_path()
+  raw:=read_file_soft(path)
+  ?(str_len(raw)==0){^0}
+  _clr:=write_file_soft(path,"")
+  n:=0
+  i:=0
+  start:=0
+  m:=str_len(raw)
+  line:=""
+  out:=""
+  @(i<=m){
+    ?(i==m){
+      line=str_slice(raw,start,m)
+      ?(str_len(line)>0){
+        out=handle(line)
+        studio.set_status(str_concat("wire ",out))
+        n=(n+1)
+      }
+      i=(m+1)
+    }:{
+      ?(str_slice(raw,i,(i+1))=="\n"){
+        line=str_slice(raw,start,i)
+        ?(str_len(line)>0){
+          out=handle(line)
+          studio.set_status(str_concat("wire ",out))
+          n=(n+1)
+        }
+        start=(i+1)
+      }
+      i=(i+1)
+    }
+  }
+  n
+}

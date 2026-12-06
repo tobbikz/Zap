@@ -1,0 +1,22 @@
+m zap_wire_peer_smoke
+i wire
+i studio
+i datasources
+f main()>U/io,fs{
+  _ld:=datasources.load()
+  _p:=datasources.ping()
+  path:=wire.inbox_path()
+  _w:=write_file_soft(path,"{\"li\":1,\"k\":\"chat.ping\",\"c\":1,\"r\":\"I\",\"b\":\"{}\",\"f\":8}\n{\"li\":1,\"k\":\"zap.sql.dry\",\"c\":1,\"r\":\"S\",\"b\":\"SELECT 1\",\"f\":16}\n{\"li\":1,\"k\":\"zap.status\",\"c\":1,\"r\":\"S\",\"b\":\"{}\",\"f\":8}\n")
+  n:=wire.drain_inbox()
+  print(str_concat("drain ",str_int(n)))
+  sqlr:=wire.handle("{\"li\":1,\"k\":\"zap.sql\",\"c\":1,\"r\":\"S\",\"b\":\"SELECT 1 AS ok\",\"f\":16}")
+  print(sqlr)
+  bindr:=wire.handle("{\"li\":1,\"k\":\"zap.bind\",\"c\":1,\"r\":\"S\",\"b\":\"postgres|public|demo\",\"f\":16}")
+  print(bindr)
+  assert(n==3)
+  assert(wire.contains(sqlr,"zap.sql.r"))
+  assert(wire.contains(sqlr,"mem"))
+  assert(wire.contains(bindr,"zap.bind.r"))
+  assert(wire.contains(bindr,"ok"))
+  print("peer_ok")
+}

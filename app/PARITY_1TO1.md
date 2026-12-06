@@ -1,30 +1,25 @@
 # Zap Lyn — parity contract (Definition of Done)
 
-**Ultimate DoD:** Database IDE in **pure `.lyn`** with parity to [`github.com/tobbikz/zap`](https://github.com/tobbikz/zap) DB product — then **delete `zap-host`**.  
-Local mirror: [`archive/rust-v1/`](../archive/rust-v1/). Live: `app/**/*.lyn` (+ thin Lyn runtime kits only).
+**Ultimate DoD:** Database IDE in **pure `.lyn`** with parity to archive DB product.  
+**`zap-host` deleted** — thin launcher only. Local mirror: [`archive/rust-v1/`](../archive/rust-v1/).
 
-Bare **100% / terminado** → DB product works **without** `crates/zap-host` product logic.  
+Bare **engine/Admin parity** still open (mysql/sqlite/cloud deepen). Host-exit architecture: **met**.  
 [[goalpost-honesty]]
 
 ---
 
-## Architecture (human-signed 2026-12-01)
+## Architecture (human-signed 2026-12-01; host-exit 2026-12-05)
 
 | Layer | Allowed | Forbidden |
 |-------|---------|-----------|
-| Zap product (Admin, Studio rules, engines, Explorer, compare, UI flow) | **`.lyn` only** | New logic in `zap-host` |
-| Language runtime (TUI paint, `cli_run`/`which`, fs) | **Lyn generic kits** | A Zap-specific Rust product crate |
-| `zap-host` | **Temporary shim** while porting; shrink → **delete** | Growing Admin/tree/studio/compare in Rust |
+| Zap product (Admin, Studio rules, engines, Explorer, compare, UI flow) | **`.lyn` only** | New Zap-named Rust product crate |
+| Language runtime (TUI paint, `cli_run`/`which`, fs) | **Lyn generic kits** | Hiding product logic in OS kit |
 
 **OOS (do not migrate):** Neovim/Code, SSH/RDP sessions, term/agents/lsp/dap.
 
-### Exit `zap-host` (ordered)
+### Exit `zap-host` — **DONE**
 
-1. **Admin SQL packs** → `app/ide_db/admin_sql/*.sql` + `admin_sql.lyn` (**started**)
-2. Explorer Admin / tree expand → `.lyn`
-3. schema-diff / data-compare → `.lyn`
-4. Studio bridge (`sql_*` / `db_*`) → `.lyn` + Lyn kits
-5. Delete `zap-host`; `crates/zap` only registers Lyn kits + runs `app/`
+Studio bridge lives in `studio.lyn` / `sql_on.lyn` / `conn.lyn` / `tree.lyn` / `packs.lyn`. `crates/zap` → `ensure_os_kit` + `run_path`.
 
 ---
 
@@ -42,11 +37,11 @@ Bare **100% / terminado** → DB product works **without** `crates/zap-host` pro
 
 | Bar | Meaning | Status |
 |-----|---------|--------|
-| **A · Dogfood** | Daily PG Studio | **met** (still via shim host) |
-| **B · Studio 1:1** | Studio/DB shell vs archive | **met** (shim) |
+| **A · Dogfood** | Daily PG Studio | **met** |
+| **B · Studio 1:1** | Studio/DB shell vs archive | **met** (scripted) |
 | **D · Engines / Admin** | Drivers + Admin depth | **in progress** |
-| **E · Host exit** | Product = `.lyn`; `zap-host` gone | **not met** (packs moved to files; host still loads them) |
-| **DB GitHub parity** | A+B+D **and** E | **not met** |
+| **E · Host exit** | Product = `.lyn`; `zap-host` gone | **met** |
+| **DB GitHub parity** | A+B+D **and** E | **partial** (E met; D open) |
 
 ---
 
@@ -79,4 +74,4 @@ LYN_TUI=dump cargo run -p zap -- app/app.lyn
 
 ## Verdict
 
-**DB GitHub parity: not met.** Feature port advanced; **architecture DoD now requires eliminating `zap-host`.** Stop growing Rust product code; finish in `.lyn`.
+**DB GitHub parity: partial.** Host-exit **met**; deepen engines/Admin (bar D) still open. Product stays `.lyn`.

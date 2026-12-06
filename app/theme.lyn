@@ -6,7 +6,6 @@ m theme
   ?(n>=7){0}:{n}
 }
 .f masthead(_theme:I)>S{"Zap"}
-.f footer_db_home()>S{"Enter open · A add · P palette · Space discover · ? help · Tab workspaces"}
-.f footer_studio(pane:I)>S{#pane{0>"Enter open · / filter · F type · z collapse · [ ] source · Tab" 1>"Structure · Enter open · e edit · Tab" 2>"F5 run · Tab complete · ; snippet · E explain · P palette" _>"c chart · n/b page · / WHERE · o ORDER · x/X export · a actions · l lim"}}
+.f footer_db_home()>S{"Enter open · A add · E edit · Group=workspace · W palette · Space keys"}
+.f footer_studio(pane:I)>S{#pane{0>"Enter open · / filter · c/u conn · Ctrl+←→ resize · Tab focus" 1>"Enter open · e edit · n New object · Tab focus" 2>"F5 run · Ctrl-E explain · Alt-L lim · Tab focus" _>"F5 run · n/b page · / WHERE · o ORDER · x export · Tab focus"}}
 .f density_label(compact:I)>S{?(compact==1){"compact"}:{"comfortable"}}
-.f completions_chrome()>S{"▾ completions · ↑↓ · Enter insert · Esc clear · Tab refresh"}

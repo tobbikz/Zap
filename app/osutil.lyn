@@ -1,0 +1,32 @@
+m osutil
+/// Paths built in Lyn on top of OS builtins (`env_get`, `read_file_soft`, `ensure_dir`).
+
+.f home()>S/io{
+  h:=env_get("HOME")
+  ?(str_len(h)>0){^h}
+  "."
+}
+
+.f join(a:S,b:S)>S{
+  ?(str_len(a)==0){^b}
+  n:=str_len(a)
+  ?(str_slice(a,(n-1),n)=="/"){^str_concat(a,b)}
+  str_concat(a,str_concat("/",b))
+}
+
+.f datasources_path()>S/io{
+  h:=home()
+  p:=join(h,".config/zap/datasources.toml")
+  t:=read_file_soft(p)
+  ?(str_len(t)>0){^p}
+  p2:=join(h,".config/tui-ide/datasources.toml")
+  t2:=read_file_soft(p2)
+  ?(str_len(t2)>0){^p2}
+  p
+}
+
+.f cache_file(name:S)>S/io{
+  dir:=join(home(),".cache/zap-lyn")
+  _:=ensure_dir(dir)
+  join(dir,name)
+}

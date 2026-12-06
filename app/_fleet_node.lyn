@@ -1,0 +1,14 @@
+m fleet_zap_node
+/// Headless Zap peer for fleet_wire.sh — gated intent path via $LYN_FLEET_IN.
+i wire
+f main()>U/io,fs{
+  path:=env_get("LYN_FLEET_IN")
+  ?(str_len(path)==0){path="corpus/harness/fleet/out/a_gated.json"}
+  raw:=read_file_soft(path)
+  ?(str_len(raw)==0){
+    print("E541:empty fleet in")
+  }:{
+    out:=wire.handle(raw)
+    print(out)
+  }
+}

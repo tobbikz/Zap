@@ -1,0 +1,349 @@
+m packs
+/// SQL pack loaders in Lyn (read_file_soft).
+i sql_on
+i conn
+
+.f contains(hay:S,needle:S)>B{
+  ?(str_len(needle)==0){^true}
+  n:=str_len(hay)
+  m:=str_len(needle)
+  ?(m>n){^false}
+  i:=0
+  @(i<=(n-m)){
+    ?(str_slice(hay,i,(i+m))==needle){^true}
+    i=(i+1)
+  }
+  false
+}
+.f starts_with(hay:S,prefix:S)>B{
+  p:=str_len(prefix)
+  ?(p>str_len(hay)){^false}
+  ^(str_slice(hay,0,p)==prefix)
+}
+.f index_of(hay:S,needle:S)>I{
+  ?(str_len(needle)==0){^0}
+  n:=str_len(hay)
+  m:=str_len(needle)
+  ?(m>n){^(0-1)}
+  i:=0
+  @(i<=(n-m)){
+    ?(str_slice(hay,i,(i+m))==needle){^i}
+    i=(i+1)
+  }
+  (0-1)
+}
+.f replace_first(hay:S,needle:S,rep:S)>S{
+  ix:=index_of(hay,needle)
+  ?(ix<0){^hay}
+  m:=str_len(needle)
+  str_concat(str_concat(str_slice(hay,0,ix),rep),str_slice(hay,(ix+m),str_len(hay)))
+}
+.f replace_all(hay:S,needle:S,rep:S)>S{
+  ?(str_len(needle)==0){^hay}
+  out:=hay
+  guard:=0
+  @(guard<64){
+    ix:=index_of(out,needle)
+    ?(ix<0){^out}
+    out=replace_first(out,needle,rep)
+    guard=(guard+1)
+  }
+  out
+}
+.f trim_end_spaces(s:S)>S{
+  n:=str_len(s)
+  @(n>0){
+    ?(str_slice(s,(n-1),n)==" "){n=(n-1)}:{^str_slice(s,0,n)}
+  }
+  str_slice(s,0,n)
+}
+.f esc_sql(s:S)>S{replace_all(s,"'","''")}
+
+.f fill1(tpl:S,pkey:S,pval:S)>S{
+  replace_all(tpl,str_concat(str_concat("{",pkey),"}"),esc_sql(pval))
+}
+
+.f fill(tpl:S,schema:S,table:S,database:S,rel_type:S,table_type:S,pknd:S,mssql_kind:S)>S{
+  out:=tpl
+  out=fill1(out,"schema",schema)
+  out=fill1(out,"table",table)
+  out=fill1(out,"database",database)
+  out=fill1(out,"rel_type",rel_type)
+  out=fill1(out,"table_type",table_type)
+  out=fill1(out,"kind",pknd)
+  out=fill1(out,"mssql_kind",mssql_kind)
+  out
+}
+
+.f ascii_lower(s:S)>S{
+  up:="ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+  lo:="abcdefghijklmnopqrstuvwxyz"
+  out:=""
+  i:=0
+  n:=str_len(s)
+  c:=""
+  ix:=0
+  @(i<n){
+    c=str_slice(s,i,(i+1))
+    ix=index_of(up,c)
+    ?(ix>=0){out=str_concat(out,str_slice(lo,ix,(ix+1)))}:{out=str_concat(out,c)}
+    i=(i+1)
+  }
+  out
+}
+.f raw(pknd:S,name:S)>S/io{
+  key:=ascii_lower(name)
+  ?(str_len(key)==0){^""}
+  path:=str_concat("apps/zap/ide_db/",str_concat(pknd,str_concat("/",str_concat(key,".sql"))))
+  read_file_soft(path)
+}
+
+.f explorer_raw(name:S)>S/io{raw("explorer_sql",name)}
+.f admin_raw(name:S)>S/io{raw("admin_sql",name)}
+.f compare_raw(pknd:S,driver:S)>S/io{
+  d:=driver
+  ?(d=="duckdb"){d="sqlite"}
+  raw("compare_sql",str_concat(pknd,str_concat("_",d)))
+}
+
+.f pg_schemas()>S/io{explorer_raw("pg_schemas")}
+
+.f databases(driver:S)>S/io{
+  ?(driver=="postgres"){^explorer_raw("pg_databases")}
+  ?(driver=="mysql"){^explorer_raw("mysql_databases")}
+  ?(driver=="mssql"){^explorer_raw("mssql_databases")}
+  ?(driver=="clickhouse"){^explorer_raw("ch_databases")}
+  ?(driver=="mongo"){^explorer_raw("mongo_databases")}
+  ?(driver=="trino"){^explorer_raw("trino_catalogs")}
+  ?(driver=="snowflake"){^explorer_raw("snowflake_databases")}
+  ?(driver=="sqlite"){^""}
+  ?(driver=="duckdb"){^""}
+  ?(driver=="redis"){^""}
+  ?(driver=="elasticsearch"){^""}
+  ?(driver=="bigquery"){^""}
+  ""
+}
+
+.f relation(driver:S,folder:S,schema:S,database:S)>S/io{
+  rel:="table"
+  table_ty:="BASE TABLE"
+  ?(driver=="sqlite"){
+    ?(folder=="matviews"){^""}
+    rel="table"
+    ?(folder=="views"){rel="view"}
+    ^fill(explorer_raw("sqlite_relations"),schema,"",database,rel,"","","")
+  }
+  ?(driver=="mysql"){
+    ?(folder=="matviews"){^""}
+    table_ty="BASE TABLE"
+    ?(folder=="views"){table_ty="VIEW"}
+    ^fill(explorer_raw("mysql_tables"),schema,"",database,"",table_ty,"","")
+  }
+  ?(driver=="duckdb"){
+    ?(folder=="matviews"){^""}
+    table_ty="BASE TABLE"
+    ?(folder=="views"){table_ty="VIEW"}
+    ^fill(explorer_raw("duckdb_tables"),schema,"",database,"",table_ty,"","")
+  }
+  ?(driver=="clickhouse"){
+    ?(folder=="matviews"){^""}
+    ?(folder=="views"){^""}
+    ^fill(explorer_raw("ch_tables"),schema,"",database,"","","","")
+  }
+  ?(driver=="mssql"){
+    ?(folder=="matviews"){^""}
+    ?(folder=="views"){^fill(explorer_raw("mssql_views"),schema,"",database,"","","","")}
+    ^fill(explorer_raw("mssql_tables"),schema,"",database,"","","","")
+  }
+  ?(driver=="snowflake"){
+    ?(folder=="matviews"){^""}
+    ?(folder=="views"){^fill(explorer_raw("snowflake_views"),schema,"",database,"","","","")}
+    ^fill(explorer_raw("snowflake_tables"),schema,"",database,"","","","")
+  }
+  ?(driver=="redis"){
+    ?(folder=="views"){^""}
+    ?(folder=="matviews"){^""}
+    ^fill(explorer_raw("redis_keys"),schema,"",database,"","","","")
+  }
+  ?(driver=="mongo"){
+    ?(folder=="views"){^""}
+    ?(folder=="matviews"){^""}
+    ^fill(explorer_raw("mongo_collections"),schema,"",database,"","","","")
+  }
+  ?(driver=="elasticsearch"){
+    ?(folder=="views"){^""}
+    ?(folder=="matviews"){^""}
+    ^fill(explorer_raw("es_indices"),schema,"",database,"","","","")
+  }
+  ?(driver=="bigquery"){
+    ?(folder=="views"){^""}
+    ?(folder=="matviews"){^""}
+    ^fill(explorer_raw("bigquery_tables"),schema,"",database,"","","","")
+  }
+  ?(driver=="trino"){
+    ?(folder=="matviews"){^""}
+    ?(folder=="views"){^""}
+    ^fill(explorer_raw("trino_tables"),schema,"",database,"","","","")
+  }
+  pack:="pg_tables"
+  ?(folder=="views"){pack="pg_views"}
+  ?(folder=="matviews"){pack="pg_matviews"}
+  ?(folder=="sequences"){pack="pg_sequences"}
+  ?(folder=="routines"){pack="pg_routines"}
+  ?(folder=="functions"){pack="pg_routines"}
+  fill(explorer_raw(pack),schema,"",database,"","","","")
+}
+
+.f columns(driver:S,schema:S,table:S,database:S)>S/io{
+  pack:="pg_columns"
+  ?(driver=="sqlite"){pack="sqlite_columns"}
+  ?(driver=="duckdb"){pack="sqlite_columns"}
+  ?(driver=="mysql"){pack="mysql_columns"}
+  ?(driver=="redis"){pack="redis_columns"}
+  ?(driver=="mongo"){pack="mongo_columns"}
+  ?(driver=="elasticsearch"){pack="es_columns"}
+  ?(driver=="trino"){pack="trino_columns"}
+  ?(driver=="snowflake"){pack="snowflake_columns"}
+  ?(driver=="bigquery"){pack="bigquery_columns"}
+  ?(driver=="clickhouse"){pack="ch_columns"}
+  ?(driver=="mssql"){pack="mssql_columns"}
+  fill(explorer_raw(pack),schema,table,database,"","","","")
+}
+
+.f columns_blob(driver:S,schema:S)>S/io{
+  ?(driver=="postgres"){^fill(explorer_raw("pg_columns_blob"),schema,"","","","","","")}
+  ?(driver=="mysql"){^fill(explorer_raw("mysql_columns_blob"),schema,"","","","","","")}
+  ""
+}
+
+.f table_list(driver:S,schema:S)>S/io{
+  ?(driver=="postgres"){^fill(explorer_raw("pg_tables"),schema,"","","","","","")}
+  ?(driver=="mysql"){^fill(explorer_raw("mysql_tables"),schema,"","","","BASE TABLE","","")}
+  ?(driver=="sqlite"){^fill(explorer_raw("sqlite_relations"),schema,"","","table","","","")}
+  ?(driver=="duckdb"){^fill(explorer_raw("duckdb_tables_all"),schema,"","","","","","")}
+  ?(driver=="clickhouse"){^fill(explorer_raw("ch_tables"),schema,"",schema,"","","","")}
+  ?(driver=="mssql"){^fill(explorer_raw("mssql_tables"),schema,"","","","","","")}
+  ""
+}
+
+.f probe(driver:S)>S/io{
+  ?(driver=="postgres"){^explorer_raw("probe_postgres")}
+  ?(driver=="mysql"){^explorer_raw("probe_mysql")}
+  ?(driver=="sqlite"){^explorer_raw("probe_sqlite")}
+  t:=explorer_raw("probe_generic")
+  ?(str_len(t)==0){^"SELECT 1"}
+  t
+}
+
+.f compare(pknd:S,driver:S,schema:S,table:S,extra:S)>S/io{
+  mssql_kind:="UQ"
+  ?(extra=="PRIMARY KEY"){mssql_kind="PK"}
+  tpl:=compare_raw(pknd,driver)
+  ?(str_len(tpl)==0){^""}
+  ?(pknd=="columns"){^fill(tpl,schema,table,"","","","","")}
+  ?(pknd=="constraints"){^fill(tpl,schema,"","","","",extra,mssql_kind)}
+  fill(tpl,schema,"","","","","","")
+}
+
+.f explorer_kind(pknd:S,schema:S)>S/io{
+  d:=conn.conn_prop("driver_id")
+  sch:=schema
+  ?(str_len(sch)==0){sch="public"}
+  ?(pknd=="pg_schemas"){^pg_schemas()}
+  ?(pknd=="table_list"){^table_list(d,sch)}
+  ?(pknd=="columns_blob"){^columns_blob(d,sch)}
+  ""
+}
+
+/// Run pack SQL (or STATIC: lines) → newline blob for tree.
+.f exec_lines(dbn:S,sql:S)>S/io{
+  out:=""
+  i:=0
+  n:=0
+  start:=0
+  line:=""
+  text:=""
+  ?(str_len(sql)==0){^""}
+  ?(starts_with(sql,"STATIC:")){
+    out=""
+    i=0
+    n=str_len(sql)
+    start=0
+    @(i<=n){
+      ?(i==n){
+        line=str_slice(sql,start,n)
+        ?(starts_with(line,"STATIC:")){
+          ?(str_len(out)>0){out=str_concat(out,"\n")}
+          out=str_concat(out,str_slice(line,7,str_len(line)))
+        }
+        i=(n+1)
+      }:{
+        ?(str_slice(sql,i,(i+1))=="\n"){
+          line=str_slice(sql,start,i)
+          ?(starts_with(line,"STATIC:")){
+            ?(str_len(out)>0){out=str_concat(out,"\n")}
+            out=str_concat(out,str_slice(line,7,str_len(line)))
+          }
+          start=(i+1)
+          i=(i+1)
+        }:{i=(i+1)}
+      }
+    }
+    ^out
+  }
+  text=sql_on.run(dbn,sql,1)
+  ?(starts_with(text,"err:")){^""}
+  out=""
+  i=0
+  n=str_len(text)
+  start=0
+  @(i<=n){
+    ?(i==n){
+      line=trim_end_spaces(str_slice(text,start,n))
+      ?(str_len(line)>0){
+        ?(str_len(out)>0){out=str_concat(out,"\n")}
+        out=str_concat(out,line)
+      }
+      i=(n+1)
+    }:{
+      ?(str_slice(text,i,(i+1))=="\n"){
+        line=trim_end_spaces(str_slice(text,start,i))
+        ?(str_len(line)>0){
+          ?(str_len(out)>0){out=str_concat(out,"\n")}
+          out=str_concat(out,line)
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+
+.f schemas_tsv(dbn:S)>S/io{
+  d:=conn.conn_prop("driver_id")
+  ?(d=="sqlite"){^"main"}
+  ?(d=="duckdb"){^"main"}
+  ?(d=="mysql"){^dbn}
+  ?(d=="clickhouse"){^dbn}
+  ?(d=="mongo"){^dbn}
+  ?(d=="bigquery"){^dbn}
+  ?(d=="redis"){^"db"}
+  ?(d=="mssql"){^"dbo"}
+  ?(d=="elasticsearch"){^"_all"}
+  ?(d=="trino"){^"default"}
+  ?(d=="snowflake"){^"PUBLIC"}
+  blob:=exec_lines(dbn,pg_schemas())
+  ?(str_len(blob)==0){^"public"}
+  blob
+}
+
+.f relations_tsv(dbn:S,schema:S,folder:S)>S/io{
+  d:=conn.conn_prop("driver_id")
+  exec_lines(dbn,relation(d,folder,schema,dbn))
+}
+
+.f columns_tsv(dbn:S,schema:S,table:S)>S/io{
+  d:=conn.conn_prop("driver_id")
+  exec_lines(dbn,columns(d,schema,table,dbn))
+}

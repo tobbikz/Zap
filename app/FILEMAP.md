@@ -1,10 +1,10 @@
 # Zap → Lyn file map (this repo)
 
-- **Canonical:** `~/Projects/zap` — `app/**/*.lyn` + `crates/zap` + `../lyn/crates/zap-host`
+- **Canonical:** `~/Projects/zap` — `app/**/*.lyn` + thin `crates/zap` (`ensure_os_kit`)
 - **Rust v1 reference:** [`archive/rust-v1/`](../archive/rust-v1/)
-- **Host APIs:** `sql_*` / `db_*` / `db_tree_*` / `tui_*` only (via zap-host). No `zap_*` builtins.
-- **Run:** `cargo run -p zap` · CI seed still mirrored under `lyn/apps/zap` until fully cut over
-- **1:1 DoD:** [`PARITY_1TO1.md`](PARITY_1TO1.md) — dogfood ≠ done ([[goalpost-honesty]])
+- **Product APIs:** Lyn modules (`studio` / `conn` / `sql_on` / `tree` / …) + Lyn TUI/OS kits. **`zap-host` deleted.**
+- **Run:** `cargo run -p zap` · seed also under `lyn/apps/zap`
+- **1:1 DoD:** [`PARITY_1TO1.md`](PARITY_1TO1.md) — dogfood ≠ full engine parity ([[goalpost-honesty]])
 
 ## Why `app/` looks busy
 
@@ -16,7 +16,7 @@ Status: **live** · **partial** · **stub** · **missing** · **oos**
 |----------------|-----|--------|
 | `ide-app/app.rs` | `app/app.lyn` | **live** — Studio 1:1 (palette, discover, completions popup, snippets, ER, vault, oauth/brain) |
 | `ide-app/main.rs` | `app/main.lyn` | compat stub → run `app/app.lyn` |
-| `ide-db` core | `app/ide_db/**` + shrinking `zap-host` shim | **DoD: delete zap-host** — dump/restore Lyn; loaders `packs`+`admin_tree`; exec/tree still host |
+| `ide-db` core | `app/ide_db/**` + `studio`/`sql_on`/`packs`/`tree` | **host-exit met** — deepen engines/Admin still open |
 | `ide-db/engines.rs` | `app/ide_db/engines.lyn` + `app/engines.lyn` (host IO) | **live** |
 | `ide-db/alt_engines` | `app/ide_db/alt_engines.lyn` | **oos** deep session · ping/`cli_run` live |
 | `ide-db/http_engines` | `app/ide_db/http_engines.lyn` | **oos** deep session · `http_get` ping live |
@@ -33,7 +33,7 @@ Status: **live** · **partial** · **stub** · **missing** · **oos**
 | `ide-db/er_canvas` | `app/ide_db/er_canvas.lyn` | **live** · pure Lyn |
 | `ide-db/datagrip` | `app/ide_db/datagrip.lyn` | **live** · pure Lyn (discover→host) |
 | `ide-db/brain_ask` | `app/ide_db/brain_ask.lyn` | **live** helpers · ask→host |
-| `ide-db/lib` | `app/ide_db/lib.lyn` | live facade (I/O in zap-host) |
+| `ide-db/lib` | `app/ide_db/lib.lyn` | live facade → Lyn `sql_on` / OS kit |
 | `ide-ui/keymap` | `app/keymap.lyn` | live |
 | `ide-ui` render | Lyn TUI kit + `widgets.lyn` | live |
 | `ide-ui/theme` | `app/theme.lyn` | live |
