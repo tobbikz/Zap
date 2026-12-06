@@ -91,22 +91,36 @@ i conn
   }
   out
 }
+.f try_pack(path:S)>S/io{
+  ?(str_len(path)==0){^""}
+  t:=read_file_soft(path)
+  ?(str_len(t)>0){^t}
+  ""
+}
 .f raw(pknd:S,name:S)>S/io{
   key:=ascii_lower(name)
   ?(str_len(key)==0){^""}
   rel:=str_concat(pknd,str_concat("/",str_concat(key,".sql")))
-  // Product repo: app/ide_db/… · Lyn mirror: apps/zap/ide_db/…
-  p1:=str_concat("app/ide_db/",rel)
-  t:=read_file_soft(p1)
+  // cwd = zap root · lyn root · app/ · or absolute via ZAP_ROOT / HOME
+  t:=try_pack(str_concat("app/ide_db/",rel))
   ?(str_len(t)>0){^t}
-  p2:=str_concat("apps/zap/ide_db/",rel)
-  t2:=read_file_soft(p2)
-  ?(str_len(t2)>0){^t2}
-  // Absolute fallbacks when cwd ≠ repo root
+  t=try_pack(str_concat("apps/zap/ide_db/",rel))
+  ?(str_len(t)>0){^t}
+  t=try_pack(str_concat("ide_db/",rel))
+  ?(str_len(t)>0){^t}
   root:=env_get("ZAP_ROOT")
   ?(str_len(root)>0){
-    t3:=read_file_soft(str_concat(root,str_concat("/app/ide_db/",rel)))
-    ?(str_len(t3)>0){^t3}
+    t=try_pack(str_concat(root,str_concat("/app/ide_db/",rel)))
+    ?(str_len(t)>0){^t}
+    t=try_pack(str_concat(root,str_concat("/ide_db/",rel)))
+    ?(str_len(t)>0){^t}
+  }
+  home:=env_get("HOME")
+  ?(str_len(home)>0){
+    t=try_pack(str_concat(home,str_concat("/Projects/zap/app/ide_db/",rel)))
+    ?(str_len(t)>0){^t}
+    t=try_pack(str_concat(home,str_concat("/Projects/lyn/apps/zap/ide_db/",rel)))
+    ?(str_len(t)>0){^t}
   }
   ""
 }
