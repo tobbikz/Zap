@@ -1,0 +1,24 @@
+m qa_open_users
+i datasources
+i studio
+i result
+i engines
+f main()>U/io,fs{
+  _:=datasources.load()
+  studio.sql_bind_table("db","public","users")
+  n:=studio.apply_filters()
+  print(str_concat("n=",str_int(n)))
+  print(str_concat("status=",studio.status()))
+  print(str_concat("console=",studio.console()))
+  print(str_concat("headers=",result.headers_tsv()))
+  print(str_concat("rows=",str_int(result.row_count())))
+  ?(result.row_count()>0){print(str_concat("r0=",result.row_tsv(0)))}
+  print(str_concat("meta=",result.meta_text()))
+  print(str_concat("nlines=",str_int(result.nlines())))
+  ?(result.nlines()>0){print(str_concat("line0=",result.raw_line(0)))}
+  ?(result.nlines()>1){print(str_concat("line1=",result.raw_line(1)))}
+  ?(result.nlines()>2){print(str_concat("line2=",result.raw_line(2)))}
+  print(str_concat("yank=",studio.yank()))
+  print(str_concat("csv=",engines.export_csv()))
+  print("qa_open_users_done")
+}

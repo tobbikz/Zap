@@ -1,0 +1,16 @@
+m qa_packs
+i datasources
+i packs
+i conn
+f main()>U/io,fs{
+  _:=datasources.load()
+  print(str_concat("driver_id=",conn.conn_prop("driver_id")))
+  print(str_concat("raw_driver=",conn.conn_prop("raw_driver")))
+  print(str_concat("schemas=",packs.schemas_tsv("db")))
+  print(str_concat("tables_rel=",packs.relations_tsv("db","public","tables")))
+  print(str_concat("views_rel=",packs.relations_tsv("db","public","views")))
+  print(str_concat("cols=",packs.columns_tsv("db","public","users")))
+  sql:=packs.relation(conn.conn_prop("driver_id"),"tables","public","db")
+  print(str_concat("relation_sql=",sql))
+  print("qa_packs_done")
+}

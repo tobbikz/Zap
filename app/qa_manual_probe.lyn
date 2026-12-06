@@ -1,0 +1,62 @@
+m qa_manual_probe
+/// Manual QA probe (2026-12-05).
+i datasources
+i studio
+i tree
+i engines
+i result
+i sql_on
+i conn
+f main()>U/io,fs{
+  _:=datasources.load()
+  print(str_concat("ping=",datasources.ping()))
+  print(str_concat("health=",datasources.health()))
+  print(str_concat("sources=",datasources.sources_label()))
+  print(str_concat("conn_name=",datasources.conn_name()))
+  print(str_concat("raw_driver=",conn.conn_prop("raw_driver")))
+  print(str_concat("driver_display=",conn.conn_prop("driver")))
+  print(str_concat("hostport=",conn.conn_prop("where")))
+  r:=sql_on.run("","SELECT 1 AS ok, current_database() AS db, current_user AS u",0)
+  print(str_concat("exec_select1=",r))
+  r2:=sql_on.run("","SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY 1 LIMIT 8",1)
+  print(str_concat("public_tables=",r2))
+  r3:=sql_on.run("","SELECT version()",1)
+  print(str_concat("pg_version=",r3))
+  _tb:=tree.boot()
+  print(str_concat("tree_count=",str_int(tree.count())))
+  i:=0
+  @(i<tree.count()){
+    ?(i<20){print(str_concat("tree[",str_concat(str_int(i),str_concat("]=",tree.label(i)))))}
+    i=(i+1)
+  }
+  steps:=0
+  opened:=0
+  @(steps<40){
+    ?(opened==0){
+      what:=tree.enter()
+      print(str_concat("enter[",str_concat(str_int(steps),str_concat("]=",what))))
+      ?(what=="open_table"){
+        _ot:=studio.open_selected()
+        opened=1
+        print(str_concat("open_selected_status=",studio.status()))
+      }
+      ?(what=="none"){steps=40}
+    }
+    steps=(steps+1)
+  }
+  nrows:=studio.run()
+  print(str_concat("run_nrows=",str_int(nrows)))
+  print(str_concat("studio_status=",studio.status()))
+  print(str_concat("result_headers=",result.headers_tsv()))
+  print(str_concat("result_rows=",str_int(result.row_count())))
+  ?(result.row_count()>0){print(str_concat("row0=",result.row_tsv(0)))}
+  _ex:=studio.explain()
+  print(str_concat("explain_status=",studio.status()))
+  yank:=studio.yank()
+  print(str_concat("yank_cell=",yank))
+  csv:=engines.export_csv()
+  print(str_concat("export_csv_len=",str_int(str_len(csv))))
+  ?(str_len(csv)>0){print(str_concat("csv_head=",str_slice(csv,0,120)))}
+  print(str_concat("default_sql=",engines.default_sql()))
+  print("qa_probe_done")
+}

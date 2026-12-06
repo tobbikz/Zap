@@ -224,7 +224,8 @@ i datasources
   out
 }
 .f sql_bind_table(db:S,schema:S,table:S)>U/io{
-  _:=sql_pk_tsv(db,schema,table)
+  bind_table(db,schema,table)
+  dset("studio.pk_tsv",sql_pk_tsv(db,schema,table))
 }
 .f table_from()>S/io{
   schema:=dget("studio.table_schema")
