@@ -1,0 +1,21 @@
+# Zap is a Lyn app (https://github.com/tobbikz/lyn). Not Rust.
+#
+# GitHub Linguist has no "Lyn" language yet (needs broad .lyn usage on GitHub).
+# Until Linguist accepts Lyn, .lyn cannot appear as the named bar label — but we
+# must not let stale/heuristic classification show Rust.
+
+# Never count Rust if any leftover paths reappear
+*.rs linguist-vendored=true
+Cargo.toml linguist-vendored=true
+Cargo.lock linguist-vendored=true
+**/target/** linguist-vendored=true
+
+# Product sources — keep in stats as programming once Linguist knows Lyn.
+# Explicit overrides so content heuristics cannot reclassify as Rust.
+*.lyn linguist-detectable=true
+*.lyn linguist-vendored=false
+*.lyn linguist-generated=false
+*.lyn linguist-documentation=false
+
+# SQL packs are supporting data, not the product language
+app/ide_db/**/*.sql linguist-detectable=false
