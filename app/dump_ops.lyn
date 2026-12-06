@@ -1,0 +1,12 @@
+m dump_ops
+/// Thin product face over ide_db dump/compare (keeps studio.lyn free of ide_db.studio import).
+i ide_db.studio
+i ide_db.compare
+
+.f dump()>S/io,fs{ide_db.studio.dump()}
+.f restore()>S/io,fs{ide_db.studio.restore()}
+.f schema_diff(spec:S)>S/io,fs{
+  s:=spec
+  ?(str_len(s)==0){s="public..public"}
+  ide_db.compare.run_schema_diff(s)
+}

@@ -6,6 +6,7 @@ i sql_on
 i admin_tree
 i result
 i datasources
+i osutil
 
 .f lyn_exec(sql:S)>I/io{
   db:=dget("studio.table_db")
@@ -122,12 +123,15 @@ i datasources
   50
 }
 .f page_next()>I/io{
-  n:=(page()+1)
+  n:=diget("studio.page",1)
+  ?(n<1){n=1}
+  n=(n+1)
   diset("studio.page",n)
   n
 }
 .f page_prev()>I/io{
-  n:=page()
+  n:=diget("studio.page",1)
+  ?(n<1){n=1}
   ?(n>1){n=(n-1)}
   diset("studio.page",n)
   n
@@ -333,7 +337,7 @@ i datasources
   diset("studio.txn_n",0)
   dset("studio.txn_buf","")
   set_status(str_concat("ROLLBACK · dropped ",str_concat(str_int(n)," stmts")))
-  
+  1
 }
 .f txn_commit()>I/io{
   buf:=dget("studio.txn_buf")
@@ -802,6 +806,52 @@ i datasources
   set_status(str_concat("applied ",str_concat(str_int(mutn)," mutation(s)")))
   n
 }
+.f dump_out_path()>S/io{
+  osutil.cache_file(str_concat(datasources.conn_prop("name"),"-dump.sql"))
+}
+.f argv_rs(s:S)>S{str_concat(s,"\x1e")}
+.f pg_dump_active()>S/io,fs{
+  d:=datasources.conn_prop("driver_id")
+  outp:=dump_out_path()
+  r:=""
+  ?(d=="sqlite"){
+    dbfile:=datasources.conn_prop("database")
+    r=cli_run_env("","sqlite3",str_concat(argv_rs(dbfile),".dump"),"")
+    ?(str_len(r)>=4){?(str_slice(r,0,4)=="err:"){^str_concat("dump failed: ",str_slice(r,4,str_len(r)))}}
+    write_file(outp,r)
+    ^outp
+  }
+  ?(d!="postgres"){^str_concat("dump unsupported for ",d)}
+  host:=datasources.conn_prop("host")
+  port:=datasources.conn_prop("port")
+  user:=datasources.conn_prop("user")
+  dbn:=tree.active_db()
+  ?(str_len(dbn)==0){dbn=datasources.conn_prop("database")}
+  argv:=str_concat(argv_rs("-h"),str_concat(argv_rs(host),str_concat(argv_rs("-p"),str_concat(argv_rs(port),str_concat(argv_rs("-U"),str_concat(argv_rs(user),str_concat(argv_rs("-d"),str_concat(argv_rs(dbn),str_concat(argv_rs("-f"),argv_rs(outp))))))))))
+  env:=""
+  pw:=datasources.conn_prop("password")
+  ?(str_len(pw)>0){env=str_concat("PGPASSWORD=",pw)}
+  r=cli_run_env("","pg_dump",argv,env)
+  ?(str_len(r)>=4){?(str_slice(r,0,4)=="err:"){^str_concat("dump failed: ",str_slice(r,4,str_len(r)))}}
+  outp
+}
+.f pg_restore_active()>S/io,fs{
+  d:=datasources.conn_prop("driver_id")
+  outp:=dump_out_path()
+  ?(d!="postgres"){^str_concat("restore unsupported for ",d)}
+  host:=datasources.conn_prop("host")
+  port:=datasources.conn_prop("port")
+  user:=datasources.conn_prop("user")
+  dbn:=tree.active_db()
+  ?(str_len(dbn)==0){dbn=datasources.conn_prop("database")}
+  argv:=str_concat(argv_rs("-h"),str_concat(argv_rs(host),str_concat(argv_rs("-p"),str_concat(argv_rs(port),str_concat(argv_rs("-U"),str_concat(argv_rs(user),str_concat(argv_rs("-d"),str_concat(argv_rs(dbn),str_concat(argv_rs("-v"),str_concat(argv_rs("ON_ERROR_STOP=1"),str_concat(argv_rs("-f"),argv_rs(outp))))))))))))
+  env:=""
+  pw:=datasources.conn_prop("password")
+  ?(str_len(pw)>0){env=str_concat("PGPASSWORD=",pw)}
+  r:=cli_run_env("","psql",argv,env)
+  ?(str_len(r)>=4){?(str_slice(r,0,4)=="err:"){^str_concat("restore failed: ",str_slice(r,4,str_len(r)))}}
+  outp
+}
 .f admin_action(slug:S)>S/io,fs{
   r:=""
   body:=""
@@ -821,11 +871,39 @@ i datasources
     ?(str_len(r)>=2){?(str_slice(r,0,2)=="ok"){^"ok"}}
     ^r
   }
-  ?(slug=="dump"){^"lyn"}
-  ?(slug=="restore"){^"lyn"}
-  ?(slug=="schema-diff"){^"lyn"}
-  ?(slug=="schema-diff-ddl"){^"lyn"}
-  ?(slug=="data-compare"){^"lyn"}
+  ?(slug=="dump"){
+    /// Product dump via OS kit (avoid importing ide_db.* into studio — module page clash).
+    r=pg_dump_active()
+    set_console(str_concat("-- dump\n",r))
+    set_status(str_concat("dump · ",r))
+    ^r
+  }
+  ?(slug=="restore"){
+    r=pg_restore_active()
+    set_console(str_concat("-- restore\n",r))
+    set_status(str_concat("restore · ",r))
+    ^r
+  }
+  ?(slug=="schema-diff"){
+    spec:=admin_tree.action_sql("schema-diff-seed",datasources.conn_prop("driver_id"),tree.active_db())
+    ?(str_len(spec)==0){spec="public..public"}
+    set_console(str_concat("-- schema diff seed · ",str_concat(spec,"\n-- run compare_smoke / dump_ops.schema_diff for full diff")))
+    set_status(str_concat("schema-diff · ",spec))
+    ^"prompt"
+  }
+  ?(slug=="schema-diff-ddl"){
+    spec2:=admin_tree.action_sql("schema-diff-seed",datasources.conn_prop("driver_id"),tree.active_db())
+    ?(str_len(spec2)==0){spec2="public..public"}
+    set_console(str_concat("-- schema diff DDL seed · ",spec2))
+    set_status(str_concat("schema-diff-ddl · ",spec2))
+    ^"prompt"
+  }
+  ?(slug=="data-compare"){
+    dspec:=admin_tree.action_sql("data-compare-seed",datasources.conn_prop("driver_id"),tree.active_db())
+    set_console(str_concat("-- data compare seed\n",dspec))
+    set_status("data-compare · seed in console")
+    ^"prompt"
+  }
   sql:=admin_tree.action_sql(slug,datasources.conn_prop("driver_id"),tree.active_db())
   ?(str_len(sql)>0){
     ?(slug=="reset-pg-stat-statements"){_:=lyn_exec(sql) ^"ok"}
@@ -843,6 +921,7 @@ i datasources
   set_console(str_concat("-- Admin · ",str_concat(nlabel,str_concat("\n",sql))))
   n:=lyn_exec(sql)
   note_snapshot()
+  history_push(sql)
   tui_modal_results(nlabel)
   set_status(str_concat("admin · ",nlabel))
   n
