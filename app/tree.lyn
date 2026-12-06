@@ -105,13 +105,16 @@ i zap_icons
   mark:=""
   k:=raw_kind(i)
   ex:=is_expanded(i)
-  ?(k=="admin_folder"){?(ex==1){mark=str_concat(zap_icons.chevron_down()," ")}:{mark=str_concat(zap_icons.chevron_right()," ")}}
-  ?(k=="database"){?(ex==1){mark=str_concat(zap_icons.chevron_down()," ")}:{mark=str_concat(zap_icons.chevron_right()," ")}}
-  ?(k=="schema"){?(ex==1){mark=str_concat(zap_icons.chevron_down()," ")}:{mark=str_concat(zap_icons.chevron_right()," ")}}
-  ?(k=="folder"){?(ex==1){mark=str_concat(zap_icons.chevron_down()," ")}:{mark=str_concat(zap_icons.chevron_right()," ")}}
+  ?(k=="admin_folder"){?(ex==1){mark=str_concat(zap_icons.chevron_down(),str_concat(" ",str_concat(zap_icons.g_folder()," ")))}:{mark=str_concat(zap_icons.chevron_right(),str_concat(" ",str_concat(zap_icons.g_folder()," ")))}}
+  ?(k=="database"){?(ex==1){mark=str_concat(zap_icons.chevron_down(),str_concat(" ",str_concat(zap_icons.g_database()," ")))}:{mark=str_concat(zap_icons.chevron_right(),str_concat(" ",str_concat(zap_icons.g_database()," ")))}}
+  ?(k=="schema"){?(ex==1){mark=str_concat(zap_icons.chevron_down(),str_concat(" ",str_concat(zap_icons.g_schema()," ")))}:{mark=str_concat(zap_icons.chevron_right(),str_concat(" ",str_concat(zap_icons.g_schema()," ")))}}
+  ?(k=="folder"){?(ex==1){mark=str_concat(zap_icons.chevron_down(),str_concat(" ",str_concat(zap_icons.g_folder()," ")))}:{mark=str_concat(zap_icons.chevron_right(),str_concat(" ",str_concat(zap_icons.g_folder()," ")))}}
   ?(k=="admin"){?(ex==1){mark=str_concat(zap_icons.chevron_down(),str_concat(" ",str_concat(zap_icons.g_admin()," ")))}:{mark=str_concat(zap_icons.chevron_right(),str_concat(" ",str_concat(zap_icons.g_admin()," ")))}}
+  ?(k=="source"){mark=str_concat(zap_icons.g_server()," ")}
   ?(k=="table"){mark=str_concat(zap_icons.g_table()," ")}
   ?(k=="view"){mark=str_concat(zap_icons.g_view()," ")}
+  ?(k=="admin_query"){mark=str_concat(zap_icons.g_query()," ")}
+  ?(k=="admin_action"){mark=str_concat(zap_icons.g_action()," ")}
   str_concat(pad,str_concat(mark,node_get(i,"ft")))
 }
 .f select_raw(i:I)>U/io{
@@ -551,7 +554,7 @@ i zap_icons
   raw_kind(raw)
 }
 
-.f move(delta:I)>U/io{
+.f move(delta:I)>U/io,async{
   vn:=diget("tree.vis_n",0)
   ?(vn>0){
     pos:=selected()
@@ -560,8 +563,59 @@ i zap_icons
     ?(pos>=vn){pos=(vn-1)}
     raw:=diget(str_concat("tree.vis.",str_int(pos)),0)
     select_raw(raw)
-    _sm:=structure_rebuild()
+    /// Heavy COLUMNS fetch deferred — keep Explorer snappy while navigating.
+    _sm:=structure_schedule()
   }
+}
+.f structure_schedule()>I/io,async{
+  raw:=raw_selected()
+  k:=raw_kind(raw)
+  ?(k=="table"){
+    structure_placeholder()
+    diset("tree.struct_pending",1)
+    diset("tree.struct_due_ms",(now_ms()+3000))
+    ^1
+  }
+  ?(k=="view"){
+    structure_placeholder()
+    diset("tree.struct_pending",1)
+    diset("tree.struct_due_ms",(now_ms()+3000))
+    ^1
+  }
+  diset("tree.struct_pending",0)
+  structure_rebuild()
+}
+.f structure_placeholder()>U/io{
+  raw:=raw_selected()
+  k:=raw_kind(raw)
+  title:=node_get(raw,"ft")
+  schema:=raw_schema(raw)
+  table:=raw_table(raw)
+  struct_clear()
+  ?(k=="view"){
+    dset("tree.struct_title",str_concat(table," · cols"))
+    struct_push("VIEW")
+  }:{
+    dset("tree.struct_title",str_concat(table," · cols"))
+    struct_push("TABLE")
+  }
+  struct_push(str_concat(schema,str_concat(".",table)))
+  struct_push("")
+  struct_push("COLUMNS")
+  struct_push("… loading after 3s idle")
+  struct_push("(keeps Explorer smooth)")
+}
+.f structure_tick()>I/io,async{
+  ?(diget("tree.struct_pending",0)==0){^0}
+  due:=diget("tree.struct_due_ms",0)
+  ?(now_ms()<due){^0}
+  diset("tree.struct_pending",0)
+  structure_rebuild()
+  1
+}
+.f structure_force()>I/io{
+  diset("tree.struct_pending",0)
+  structure_rebuild()
 }
 
 .f ascii_lower(s:S)>S{

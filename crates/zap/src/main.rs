@@ -21,7 +21,8 @@ fn main() -> ExitCode {
 }
 
 fn app_main() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../app/app.lyn")
+    // Studio entry — `app.lyn` is the library module (no top-level `main`).
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../app/main.lyn")
 }
 
 fn run(path: &Path, check_only: bool) -> u8 {

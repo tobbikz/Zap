@@ -274,6 +274,9 @@ i osutil
   table:=tree.sel_table()
   ?(str_len(table)==0){set_status("open · no table") ^0}
   sql_bind_table(db,schema,table)
+  sql_set_cursor(0,0)
+  /// Opening a table should fill Structure immediately.
+  _sr:=tree.structure_force()
   apply_filters()
 }
 .f apply_filters()>I/io{
@@ -285,6 +288,7 @@ i osutil
   n:=lyn_exec(sql)
   note_snapshot()
   history_push(sql)
+  sql_set_cursor(0,0)
   ?(n<0){set_status("apply filters · err") ^n}
   set_status(str_concat("filters · ",str_concat(str_int(n)," rows")))
   n
