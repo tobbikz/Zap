@@ -1,0 +1,25 @@
+m _nl_eq_probe
+i studio
+i tree
+f main()>U/io{
+  tree.set_console_sql(str_concat("A",str_concat("\n","B")))
+  c:=tree.console_sql()
+  i:=0
+  n:=str_len(c)
+  @(i<n){
+    ch:=str_slice(c,i,(i+1))
+    ?(ch=="\n"){print("EQ_ESCAPED_NL")}
+    i=(i+1)
+  }
+  /// Also test with writing via set that we know works
+  studio.set_console(str_concat("A",str_concat("\n","B")))
+  c=studio.console()
+  i=0
+  n=str_len(c)
+  @(i<n){
+    ch=str_slice(c,i,(i+1))
+    ?(ch=="\n"){print(str_concat("match_at_",str_int(i)))}
+    i=(i+1)
+  }
+  print(str_concat("raw=",c))
+}

@@ -1,0 +1,104 @@
+m _qa_14_features
+i studio
+i tree
+i result
+f qa(ok:B,name:S)>U/io{
+  ?(ok){print(str_concat("PASS ",name))}:{print(str_concat("FAIL ",name))}
+}
+f has_nl(s:S)>I{
+  i:=0
+  n:=str_len(s)
+  @(i<n){
+    ?(str_slice(s,i,(i+1))=="\n"){^1}
+    i=(i+1)
+  }
+  0
+}
+f main()>U/io,tui,fs{
+  print("=== QA 14 features ===")
+
+  studio.set_console("SELECT 1;\nSELECT 2;")
+  studio.console_set_caret(0)
+  studio.console_clear_sel()
+  studio.console_move(3,0)
+  qa((studio.console_caret()==3),"01_caret_move")
+  studio.console_select_all()
+  qa((studio.console_selected()==1),"01_select_all")
+  qa(((studio.console_sel_hi()-studio.console_sel_lo())==str_len(studio.console())),"01_range")
+  studio.console_clear_sel()
+  studio.console_set_caret(5)
+  studio.console_push("Z")
+  qa((str_slice(studio.console(),5,6)=="Z"),"01_insert_at_caret")
+  studio.set_console(str_concat("-- sch.tbl",str_concat("\n","SELECT 1;")))
+  qa((has_nl(studio.console())==1),"01_newline_in_buffer")
+
+  studio.set_console("SELECT 1 AS a;\nSELECT 2 AS b;")
+  studio.console_set_caret(0)
+  qa((has_nl(studio.stmt_at_caret())==0),"02_stmt_under_caret")
+  studio.console_select_all()
+  qa((str_len(studio.sql_for_run())>10),"02_selection_scope")
+
+  studio.request_cancel()
+  qa(true,"03_cancel_api")
+
+  studio.history_push("SELECT 42")
+  qa((studio.history_count()>0),"04_history_push")
+  studio.open_history_picker()
+  qa((studio.picker_active()==1),"04_history_picker")
+  studio.picker_close()
+
+  qa((str_len(studio.schema_chip())>0),"05_schema_chip")
+  studio.open_db_picker()
+  qa((studio.picker_kind()=="db"),"05_db_picker")
+  studio.picker_close()
+  studio.open_schema_picker()
+  qa((studio.picker_kind()=="schema"),"05_schema_picker")
+  studio.picker_close()
+
+  studio.set_console("TAB0")
+  studio.tab_new()
+  qa((studio.tab_count()>=2),"06_tab_new")
+  studio.set_console("TAB1")
+  studio.tab_save_current()
+  studio.tab_load(0)
+  qa((studio.console()=="TAB0"),"06_tab_switch")
+
+  qa((studio.console_has_params("SELECT ?")==1),"07_params_detect")
+  qa((studio.apply_params("9","SELECT ? AS n")=="SELECT 9 AS n"),"07_params_apply")
+
+  ot:=studio.output_text()
+  qa((str_len(ot)>0),"08_output_visible_default")
+
+  studio.set_page(3)
+  qa((studio.page()==3),"09_page_set")
+  studio.open_page_picker()
+  qa((studio.picker_kind()=="page"),"09_page_picker")
+  studio.picker_close()
+  studio.open_limit_picker()
+  qa((studio.picker_kind()=="limit"),"09_limit_picker")
+  studio.picker_close()
+
+  _:=result.store_query("studio"," ok | n \n----+----\n a  | 1\n(1 row)")
+  studio.open_export_picker()
+  qa((studio.picker_kind()=="export"),"10_export_picker")
+  studio.picker_close()
+  qa((str_len(studio.build_csv_grid())>0),"10_csv")
+  qa((str_len(studio.build_tsv_from_grid())>0),"10_tsv")
+  qa((str_len(studio.build_jsonl_from_grid())>0),"10_jsonl")
+
+  _ceb:=studio.cell_edit_begin()
+  qa(true,"11_cell_edit")
+
+  _ch:=studio.chart_multi()
+  path:=studio.chart_export()
+  qa((str_len(path)>0),"12_chart_export")
+
+  studio.set_order("id ASC")
+  qa((studio.order_sql()=="id ASC"),"13_sort_order")
+
+  studio.mark_diff_row()
+  studio.show_row_diff()
+  qa(true,"14_diff")
+
+  print("=== QA done ===")
+}

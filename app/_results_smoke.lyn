@@ -1,0 +1,21 @@
+m _results_smoke
+i studio
+i tree
+i result
+f main()>U/io,tui,fs{
+  /// Minimal grid via store_query-shaped text
+  _:=result.store_query("studio"," ok | n \n----+----\n a  | 1\n b  | 2\n(2 rows)")
+  /// If parse fails, still exercise APIs that don't need perfect grid
+  studio.set_page(2)
+  print(str_concat("page=",str_int(studio.page())))
+  studio.set_page(1)
+  studio.mark_diff_row()
+  print(str_concat("chrome=",studio.results_chrome()))
+  body:=studio.build_tsv_from_grid()
+  print(str_concat("tsv_len=",str_int(str_len(body))))
+  j:=studio.build_jsonl_from_grid()
+  print(str_concat("jsonl_len=",str_int(str_len(j))))
+  c:=studio.build_csv_grid()
+  print(str_concat("csv_len=",str_int(str_len(c))))
+  print("results_smoke_ok")
+}

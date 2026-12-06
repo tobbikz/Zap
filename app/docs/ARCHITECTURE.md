@@ -50,7 +50,7 @@ flowchart TB
   R -->|F / Ctrl-F| FS[Results fullscreen]
 ```
 
-## Module map (live vs stub)
+## Module map
 
 ```mermaid
 flowchart TB
@@ -66,30 +66,19 @@ flowchart TB
     packs.lyn
     engines.lyn
     result.lyn
+    ide_core.lyn
     ide_db
   end
-  subgraph stub [OOS stubs — ignore for DB DoD]
-    ide_git.lyn
-    ide_lsp.lyn
-    ide_nvim.lyn
-    ide_term.lyn
-    ide_search.lyn
-    ide_dap.lyn
-    ide_agents.lyn
-  end
+  app.lyn --> ide_core.lyn
   app.lyn --> studio.lyn
   app.lyn --> tree.lyn
   studio.lyn --> ide_db
   studio.lyn --> sql_on.lyn
 ```
 
-## Why `app/` looks busy
+## Layout note
 
-Each `ide_*.lyn` (+ optional `ide_*/`) **mirrors one archive Rust crate** (`ide-git`, `ide-db`, …) so the migration FILEMAP stays 1:1 with [`archive/rust-v1/`](../../archive/rust-v1/). That is intentional scaffolding — **not** the long-term product layout.
-
-- **Use daily:** root Studio facades + `ide_db/**`
-- **Do not deepen:** Code/SSH crates (`ide_git`, `ide_lsp`, …)
-- **Cleanup later:** collapse stubs + drop the `lyn/apps/zap` mirror once cutover is permanent
+OOS Code/SSH mirrors (`ide_git`, `ide_lsp`, `ide_nvim`, …) were **removed**. What remains under `ide_*` is only **`ide_core`** (pane/product helpers) and **`ide_db/**` (DB depth). Archive Rust still lives in [`archive/rust-v1/`](../../archive/rust-v1/) for reference.
 
 See [FILEMAP.md](../FILEMAP.md) · [RUST_ARCHIVE.md](../RUST_ARCHIVE.md).
 

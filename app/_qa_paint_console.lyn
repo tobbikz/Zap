@@ -1,0 +1,14 @@
+m _qa_paint_console
+i studio
+i app
+f main()>U/io,tui{
+  tui_open()
+  studio.set_console(str_concat("-- quetzal.activity",str_concat("\n","SELECT 1;")))
+  tui_clear()
+  tui_layout("studio")
+  tui_pane("console",1)
+  app.draw_console_body(studio.console(),2)
+  tui_present()
+  tui_close()
+  print("paint_ok")
+}

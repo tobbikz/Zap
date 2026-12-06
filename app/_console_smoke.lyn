@@ -1,0 +1,20 @@
+m _console_smoke
+i studio
+i tree
+f main()>U/io,tui{
+  tree.set_console_sql("SELECT 1 AS ok;")
+  studio.console_select_all()
+  studio.console_backspace()
+  print(str_concat("cleared='",str_concat(studio.console(),"'")))
+  studio.console_push("S")
+  studio.console_push("E")
+  studio.console_push("L")
+  _c:=studio.console_complete()
+  print(str_concat("complete=",studio.console()))
+  studio.console_newline()
+  studio.console_push("x")
+  print(str_concat("nl=",studio.console()))
+  studio.console_push("Up")
+  print(str_concat("no_up=",studio.console()))
+  print("console_smoke_ok")
+}

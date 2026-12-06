@@ -1,4 +1,0 @@
-m ide_ui
-.f name()>S{"ide_ui"}
-.f available()>I{0}
-.f status()>S{"stub"}

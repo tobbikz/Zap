@@ -20,4 +20,4 @@ Legacy Rust Studio crates: [`archive/rust-v1/`](../archive/rust-v1/). The `crate
 
 Then archive or remove `crates/zap` if nothing else needs `ensure_os_kit` outside `lync`.
 
-Do **not** deepen IDE crates (`lsp` / `git` / …) — intentionally out of scope.
+Code/SSH IDE stubs (`ide_git` / `ide_lsp` / …) were **deleted** from `app/` — out of scope for DB Studio.

@@ -1,0 +1,20 @@
+m _console_smoke2
+i studio
+i tree
+f main()>U/io,tui{
+  tree.set_console_sql("")
+  studio.console_push("S")
+  studio.console_push("E")
+  studio.console_push("L")
+  print(str_concat("suggest=",studio.console_suggest()))
+  _c:=studio.console_complete()
+  print(str_concat("after_tab=",studio.console()))
+  studio.console_push(" ")
+  studio.console_push("x")
+  _u:=studio.console_undo()
+  print(str_concat("undo=",studio.console()))
+  _tb:=studio.txn_begin()
+  print(str_concat("txn=",str_int(studio.in_txn())))
+  print(str_concat("status=",studio.status()))
+  print("ok")
+}

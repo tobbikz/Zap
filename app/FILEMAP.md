@@ -13,8 +13,8 @@
 |------|--------|--------|
 | Entry | `main.lyn`, `app.lyn` | Boot + TUI loop |
 | Studio core | `studio.lyn`, `tree.lyn`, `keymap.lyn`, `theme.lyn`, `conn.lyn`, `datasources.lyn`, `sql_on.lyn`, `packs.lyn`, `engines.lyn`, `result.lyn`, `admin_tree.lyn`, … | **Live** daily DB IDE |
+| Core helpers | `ide_core.lyn` | Product name / pane ids |
 | DB depth | `ide_db/**` | Engines, explorer SQL, charts, secrets, dump helpers |
-| OOS stubs | `ide_git*`, `ide_lsp*`, `ide_nvim*`, `ide_term*`, `ide_search*`, `ide_dap*`, `ide_agents*`, … | Keep thin — Code/SSH not in DB DoD |
 | Docs | `README.md`, `docs/ARCHITECTURE.md`, `FILEMAP.md`, `RUST_ARCHIVE.md`, … | Contract + diagrams |
 | Probes | `_*.lyn`, `qa_*.lyn` | Local smoke — not shipped UX |
 
@@ -31,7 +31,7 @@ Status: **live** · **partial** · **stub** · **missing** · **oos**
 | `ide-ui` render | Lyn TUI kit | live |
 | `ide-ui/theme` | `theme.lyn` | live |
 | `ide-core` | `ide_core.lyn` | live |
-| `ide-fs/git/search/nvim/…` | `ide_*.lyn` | **oos** stubs |
+| `ide-fs/git/search/nvim/…` | *(removed)* | oos — deleted stubs |
 
 ## Live studio capabilities
 
