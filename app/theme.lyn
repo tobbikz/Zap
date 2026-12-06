@@ -6,6 +6,6 @@ m theme
   ?(n>=7){0}:{n}
 }
 .f masthead(_theme:I)>S{"Zap"}
-.f footer_db_home()>S{"Enter open · A add · E edit · Group=workspace · W palette · Space keys"}
-.f footer_studio(pane:I)>S{#pane{0>"Enter open · / filter · c/u conn · Ctrl+←→ resize · Tab focus" 1>"Enter open · e edit · n New object · Tab focus" 2>"F5 run · Ctrl-E explain · Alt-L lim · Tab focus" _>"F5 run · n/b page · / WHERE · o ORDER · x export · Tab focus"}}
+.f footer_db_home()>S{"Enter open · a add · Enter SQL · t theme · Tab workspaces · Space keys"}
+.f footer_studio(pane:I)>S{#pane{0>"Enter open · / filter · d db · Ctrl+←→ resize · Ctrl+↑↓ results · Tab focus" 1>"Enter open · e edit · n New object · Tab focus" 2>"Ctrl-Enter · arrows · Ctrl-H hist · Ctrl-B/S db/schema · Ctrl-L lim · Ctrl-U tabs · Esc cancel" _>"Ctrl-Enter/F5 · n/b · / WHERE · o ORDER · ; time · F full · x export · Tab"}}
 .f density_label(compact:I)>S{?(compact==1){"compact"}:{"comfortable"}}

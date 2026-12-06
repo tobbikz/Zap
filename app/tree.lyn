@@ -113,8 +113,18 @@ i zap_icons
   ?(k=="source"){mark=str_concat(zap_icons.g_server()," ")}
   ?(k=="table"){mark=str_concat(zap_icons.g_table()," ")}
   ?(k=="view"){mark=str_concat(zap_icons.g_view()," ")}
+  ?(k=="partition"){mark=str_concat(zap_icons.g_table()," ")}
+  ?(k=="foreign_table"){mark=str_concat(zap_icons.g_table()," ")}
+  ?(k=="sequence"){mark=str_concat(zap_icons.g_pin()," ")}
+  ?(k=="routine"){mark=str_concat(zap_icons.g_routine()," ")}
+  ?(k=="type"){mark=str_concat(zap_icons.g_schema()," ")}
+  ?(k=="domain"){mark=str_concat(zap_icons.g_schema()," ")}
+  ?(k=="trigger"){mark=str_concat(zap_icons.g_action()," ")}
+  ?(k=="index"){mark=str_concat(zap_icons.g_key()," ")}
+  ?(k=="event"){mark=str_concat(zap_icons.g_script()," ")}
   ?(k=="admin_query"){mark=str_concat(zap_icons.g_query()," ")}
   ?(k=="admin_action"){mark=str_concat(zap_icons.g_action()," ")}
+  ?(k=="folder_load"){mark=""}
   str_concat(pad,str_concat(mark,node_get(i,"ft")))
 }
 .f select_raw(i:I)>U/io{
@@ -133,14 +143,24 @@ i zap_icons
   datasources.conn_prop("database")
 }
 .f console_sql()>S/io{
+  /// Once touched, empty is allowed (no zombie SELECT 1).
+  ?(diget("tr.console_set",0)==1){^dget("tr.console")}
   s:=dget("tr.console")
   ?(str_len(s)>0){^s}
   "SELECT 1 AS ok;"
 }
-.f set_console_sql(sql:S)>U/io{dset("tr.console",sql)}
+.f set_console_sql(sql:S)>U/io{
+  dset("tr.console",sql)
+  diset("tr.console_set",1)
+}
 .f sel_db()>S/io{raw_database(raw_selected())}
 .f sel_schema()>S/io{raw_schema(raw_selected())}
 .f sel_table()>S/io{raw_table(raw_selected())}
+.f vis_table(vi:I)>S/io{
+  raw:=diget(str_concat("tree.vis.",str_int(vi)),(0-1))
+  ?(raw<0){^""}
+  raw_table(raw)
+}
 .f clear_children()>U/io{
   n:=raw_count()
   ?(n<=1){0}:{
@@ -370,11 +390,114 @@ i zap_icons
 .f structure_title()>S/io{
   t:=dget("tree.struct_title")
   ?(str_len(t)==0){t="structure · properties"}
-  /// Structure pane is narrow — keep masthead from overlapping Console.
-  clamp_ui(t,22)
+  /// Wider Structure default — allow full object mastheads.
+  clamp_ui(t,48)
 }
 .f structure_count()>I/io{diget("tree.struct_n",0)}
-.f structure_line(i:I)>S/io{clamp_ui(dget(str_concat("tree.struct.",str_int(i))),36)}
+.f structure_pending()>I/io{diget("tree.struct_pending",0)}
+.f structure_line(i:I)>S/io{clamp_ui(dget(str_concat("tree.struct.",str_int(i))),72)}
+.f struct_section(name:S)>U/io{struct_push(str_concat("§",name))}
+.f tsv_has(tsv:S,name:S)>I{
+  ?(str_len(name)==0){^0}
+  ?(str_len(tsv)==0){^0}
+  /// Exact tab-token match.
+  i:=0
+  n:=str_len(tsv)
+  start:=0
+  tok:=""
+  @(i<=n){
+    ?(i==n){
+      tok=str_slice(tsv,start,n)
+      ?(tok==name){^1}
+      i=(n+1)
+    }:{
+      ?(str_slice(tsv,i,(i+1))=="\t"){
+        tok=str_slice(tsv,start,i)
+        ?(tok==name){^1}
+        start=(i+1)
+      }
+      i=(i+1)
+    }
+  }
+  0
+}
+.f first_word(s:S)>S{
+  i:=0
+  n:=str_len(s)
+  @(i<n){
+    ?(str_slice(s,i,(i+1))==" "){^str_slice(s,0,i)}
+    i=(i+1)
+  }
+  s
+}
+.f after_word(s:S)>S{
+  i:=0
+  n:=str_len(s)
+  @(i<n){
+    ?(str_slice(s,i,(i+1))==" "){
+      j:=(i+1)
+      @(j<n){
+        ?(str_slice(s,j,(j+1))==" "){j=(j+1)}:{^str_slice(s,j,n)}
+      }
+      ^""
+    }
+    i=(i+1)
+  }
+  ""
+}
+.f line_before_tab(ln:S)>S{
+  i:=0
+  n:=str_len(ln)
+  @(i<n){
+    ?(str_slice(ln,i,(i+1))=="\t"){^str_slice(ln,0,i)}
+    i=(i+1)
+  }
+  ln
+}
+.f line_after_tab(ln:S)>S{
+  i:=0
+  n:=str_len(ln)
+  @(i<n){
+    ?(str_slice(ln,i,(i+1))=="\t"){^str_slice(ln,(i+1),n)}
+    i=(i+1)
+  }
+  ""
+}
+.f fk_col_names(fk_blob:S)>S{
+  /// First field of each `col\\ttarget` line → tab TSV of FK column names.
+  out:=""
+  first:=1
+  i:=0
+  n:=str_len(fk_blob)
+  start:=0
+  ln:=""
+  col:=""
+  @(i<=n){
+    ?(i==n){
+      ln=str_slice(fk_blob,start,n)
+      ?(str_len(ln)>0){
+        col=line_before_tab(ln)
+        ?(str_len(col)>0){
+          ?(first==1){out=col first=0}:{out=str_concat(out,str_concat("\t",col))}
+        }
+      }
+      i=(n+1)
+    }:{
+      ?(str_slice(fk_blob,i,(i+1))=="\n"){
+        ln=str_slice(fk_blob,start,i)
+        ?(str_len(ln)>0){
+          col=line_before_tab(ln)
+          ?(str_len(col)>0){
+            ?(first==1){out=col first=0}:{out=str_concat(out,str_concat("\t",col))}
+          }
+        }
+        start=(i+1)
+      }
+      i=(i+1)
+    }
+  }
+  out
+}
 .f push_sql_lines(sql:S,max:I)>U/io{
   i:=0
   n:=str_len(sql)
@@ -399,25 +522,126 @@ i zap_icons
     }
   }
 }
-.f push_col_lines(blob:S)>U/io{
+.f push_col_lines(blob:S)>U/io{push_col_lines_marked(blob,"","")}
+.f push_col_lines_marked(blob:S,pks:S,fks:S)>U/io{
   i:=0
   n:=str_len(blob)
   start:=0
   line:=""
+  name:=""
+  typ:=""
+  icon:=""
   @(i<=n){
     ?(i==n){
       line=str_slice(blob,start,n)
-      ?(str_len(line)>0){struct_push(line)}
+      ?(str_len(line)>0){
+        name=first_word(line)
+        typ=after_word(line)
+        icon=zap_icons.g_column()
+        ?(tsv_has(pks,name)==1){icon=zap_icons.g_key()}
+        ?(tsv_has(fks,name)==1){?(tsv_has(pks,name)==0){icon=zap_icons.g_link()}}
+        ?(str_len(typ)>0){struct_push(str_concat(icon,str_concat(" ",str_concat(name,str_concat("  ",typ)))))}:{struct_push(str_concat(icon,str_concat(" ",name)))}
+      }
       i=(n+1)
     }:{
       ?(str_slice(blob,i,(i+1))=="\n"){
         line=str_slice(blob,start,i)
-        ?(str_len(line)>0){struct_push(line)}
+        ?(str_len(line)>0){
+          name=first_word(line)
+          typ=after_word(line)
+          icon=zap_icons.g_column()
+          ?(tsv_has(pks,name)==1){icon=zap_icons.g_key()}
+          ?(tsv_has(fks,name)==1){?(tsv_has(pks,name)==0){icon=zap_icons.g_link()}}
+          ?(str_len(typ)>0){struct_push(str_concat(icon,str_concat(" ",str_concat(name,str_concat("  ",typ)))))}:{struct_push(str_concat(icon,str_concat(" ",name)))}
+        }
         start=(i+1)
         i=(i+1)
       }:{i=(i+1)}
     }
   }
+}
+.f push_fk_lines(blob:S)>U/io{
+  i:=0
+  n:=str_len(blob)
+  start:=0
+  line:=""
+  col:=""
+  tgt:=""
+  @(i<=n){
+    ?(i==n){
+      line=str_slice(blob,start,n)
+      ?(str_len(line)>0){
+        col=line_before_tab(line)
+        tgt=line_after_tab(line)
+        ?(str_len(tgt)>0){struct_push(str_concat(zap_icons.g_link(),str_concat(" ",str_concat(col,str_concat(" → ",tgt)))))}:{struct_push(str_concat(zap_icons.g_link(),str_concat(" ",col)))}
+      }
+      i=(n+1)
+    }:{
+      ?(str_slice(blob,i,(i+1))=="\n"){
+        line=str_slice(blob,start,i)
+        ?(str_len(line)>0){
+          col=line_before_tab(line)
+          tgt=line_after_tab(line)
+          ?(str_len(tgt)>0){struct_push(str_concat(zap_icons.g_link(),str_concat(" ",str_concat(col,str_concat(" → ",tgt)))))}:{struct_push(str_concat(zap_icons.g_link(),str_concat(" ",col)))}
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+}
+.f push_pk_summary(pks:S)>U/io{
+  ?(str_len(pks)==0){
+    struct_push(str_concat(zap_icons.g_key(),"  (none)"))
+  }:{
+    i:=0
+    n:=str_len(pks)
+    start:=0
+    tok:=""
+    @(i<=n){
+      ?(i==n){
+        tok=str_slice(pks,start,n)
+        ?(str_len(tok)>0){struct_push(str_concat(zap_icons.g_key(),str_concat("  ",tok)))}
+        i=(n+1)
+      }:{
+        ?(str_slice(pks,i,(i+1))=="\t"){
+          tok=str_slice(pks,start,i)
+          ?(str_len(tok)>0){struct_push(str_concat(zap_icons.g_key(),str_concat("  ",tok)))}
+          start=(i+1)
+        }
+        i=(i+1)
+      }
+    }
+  }
+}
+.f fill_relation_structure(kind_label:S,dbn:S,schema:S,table:S)>U/io{
+  dset("tree.struct_title",str_concat(table," · cols"))
+  struct_section(kind_label)
+  struct_push(str_concat(schema,str_concat(".",table)))
+  struct_push("")
+  pks:=packs.pk_tsv(dbn,schema,table)
+  fks_blob:=packs.fk_tsv(dbn,schema,table)
+  fks:=fk_col_names(fks_blob)
+  /// Cache for studio cell edits — skip a second PK round-trip on open.
+  dset("studio.pk_tsv",pks)
+  struct_section("KEYS")
+  push_pk_summary(pks)
+  struct_push("")
+  struct_section("COLUMNS")
+  cols:=packs.columns_tsv(dbn,schema,table)
+  ?(str_len(cols)==0){
+    struct_push("(no columns returned)")
+    struct_push(str_concat("schema=",schema))
+  }:{
+    push_col_lines_marked(cols,pks,fks)
+  }
+  ?(str_len(fks_blob)>0){
+    struct_push("")
+    struct_section("FOREIGN KEYS")
+    push_fk_lines(fks_blob)
+  }
+  struct_push("")
+  struct_push("Enter open · SELECT * LIMIT")
 }
 .f structure_rebuild()>I/io{
   struct_clear()
@@ -502,48 +726,22 @@ i zap_icons
   }
   ?(k=="folder"){
     dset("tree.struct_title",str_concat(schema,str_concat(" · ",title)))
-    struct_push("FOLDER")
+    struct_section("FOLDER")
     struct_push(title)
     struct_push(str_concat(dbn,str_concat(".",schema)))
     struct_push("Enter expand · objects")
     ^0
   }
   ?(k=="table"){
-    /// Skeleton first so Structure never looks blank while COLUMNS loads.
-    dset("tree.struct_title",str_concat(table," · cols"))
-    struct_push("TABLE")
-    struct_push(str_concat(schema,str_concat(".",table)))
-    struct_push("")
-    struct_push("COLUMNS")
-    cols:=packs.columns_tsv(dbn,schema,table)
-    ?(str_len(cols)==0){
-      struct_push("(no columns returned)")
-      struct_push(str_concat("schema=",schema))
-    }:{
-      push_col_lines(cols)
-    }
-    struct_push("")
-    struct_push("Enter open · SELECT * LIMIT")
+    fill_relation_structure("TABLE",dbn,schema,table)
     ^0
   }
   ?(k=="view"){
-    dset("tree.struct_title",str_concat(table," · cols"))
-    struct_push("VIEW")
-    struct_push(str_concat(schema,str_concat(".",table)))
-    struct_push("")
-    struct_push("COLUMNS")
-    cols2:=packs.columns_tsv(dbn,schema,table)
-    ?(str_len(cols2)==0){
-      struct_push("(no columns returned)")
-    }:{
-      push_col_lines(cols2)
-    }
-    struct_push("")
-    struct_push("Enter open · SELECT * LIMIT")
+    fill_relation_structure("VIEW",dbn,schema,table)
     ^0
   }
   /// Fallback — never leave Structure empty for unknown kinds.
-  dset("tree.struct_title",clamp_ui(title,22))
+  dset("tree.struct_title",clamp_ui(title,48))
   struct_push(str_concat("kind: ",k))
   struct_push(title)
   0
@@ -570,6 +768,11 @@ i zap_icons
   ?(raw<0){^"none"}
   raw_kind(raw)
 }
+.f vis_depth(vi:I)>I/io{
+  raw:=diget(str_concat("tree.vis.",str_int(vi)),(0-1))
+  ?(raw<0){^0}
+  raw_depth(raw)
+}
 
 .f move(delta:I)>U/io{
   vn:=diget("tree.vis_n",0)
@@ -590,14 +793,14 @@ i zap_icons
   ?(k=="table"){
     structure_placeholder()
     diset("tree.struct_pending",1)
-    /// ~12 idle paints × 250ms poll ≈ 3s
-    diset("tree.struct_wait",12)
+    /// ~6 idle polls × 250ms ≈ 1.5s — long enough to see OpenCode scan.
+    diset("tree.struct_wait",6)
     ^1
   }
   ?(k=="view"){
     structure_placeholder()
     diset("tree.struct_pending",1)
-    diset("tree.struct_wait",12)
+    diset("tree.struct_wait",6)
     ^1
   }
   diset("tree.struct_pending",0)
@@ -609,26 +812,21 @@ i zap_icons
   schema:=raw_schema(raw)
   table:=raw_table(raw)
   struct_clear()
-  ?(k=="view"){
-    dset("tree.struct_title",str_concat(table," · cols"))
-    struct_push("VIEW")
-  }:{
-    dset("tree.struct_title",str_concat(table," · cols"))
-    struct_push("TABLE")
-  }
+  dset("tree.struct_title",str_concat(table," · cols"))
+  ?(k=="view"){struct_section("VIEW")}:{struct_section("TABLE")}
   struct_push(str_concat(schema,str_concat(".",table)))
   struct_push("")
-  struct_push("COLUMNS")
-  struct_push("⏳ loading…")
-  struct_push("idle ~3s then fetch columns")
-  struct_push("(Explorer stays smooth)")
+  struct_section("COLUMNS")
+  /// Marker — app.lyn paints OpenCode blocks via tui_scan_line each frame.
+  struct_push("◆SCAN◆ columns")
 }
 .f structure_tick()>I/io{
   ?(diget("tree.struct_pending",0)==0){^0}
   w:=diget("tree.struct_wait",0)
   ?(w>0){
     diset("tree.struct_wait",(w-1))
-    ^0
+    /// Keep pending; return 1 so idle loop repaints scanner frames.
+    ^1
   }
   diset("tree.struct_pending",0)
   structure_rebuild()
@@ -902,19 +1100,19 @@ i zap_icons
   dbn:=raw_database(raw)
   schema:=raw_schema(raw)
   at:=(raw+1)
-  folders:="Tables\ttables\nViews\tviews\nMaterialized views\tmatviews\nRoutines\troutines\nSequences\tsequences"
+  d:=datasources.conn_prop("driver_id")
+  folders:=packs.schema_folders(d)
   nf:=line_count(folders)
   i:=0
   line:=""
   ftitle:=""
   slug:=""
-  rel:=""
+  /// Always list engine-supported folders (empty OK — shows the catalog surface).
   @(i<nf){
     line=line_at(folders,i)
     ftitle=field_at(line,0)
     slug=field_at(line,1)
-    rel=packs.relations_tsv(dbn,schema,slug)
-    ?(str_len(rel)>0){
+    ?(str_len(slug)>0){
       ins=insert_node(at,"folder",ftitle,dbn,schema,"",slug,"",3)
       at=(at+1)
     }
@@ -922,35 +1120,92 @@ i zap_icons
   }
   set_expanded(raw,1)
 }
-.f expand_folder(raw:I)>U/io{
-  ins:=0
+.f folder_kind_for(folder:S)>S{
+  ?(folder=="views"){^"view"}
+  ?(folder=="matviews"){^"view"}
+  ?(folder=="partitions"){^"partition"}
+  ?(folder=="foreign_tables"){^"foreign_table"}
+  ?(folder=="sequences"){^"sequence"}
+  ?(folder=="routines"){^"routine"}
+  ?(folder=="functions"){^"routine"}
+  ?(folder=="procedures"){^"routine"}
+  ?(folder=="types"){^"type"}
+  ?(folder=="domains"){^"domain"}
+  ?(folder=="triggers"){^"trigger"}
+  ?(folder=="indexes"){^"index"}
+  ?(folder=="events"){^"event"}
+  "table"
+}
+.f apply_folder_blob(raw:I,blob:S)>I/io{
+  /// Insert children under folder node from a newline name blob. Returns count.
   dbn:=raw_database(raw)
   schema:=raw_schema(raw)
   folder:=raw_folder(raw)
-  blob:=packs.relations_tsv(dbn,schema,folder)
   n:=line_count(blob)
   at:=(raw+1)
-  as_view:=0
-  ?(folder=="views"){as_view=1}
-  ?(folder=="matviews"){as_view=1}
   i:=0
   name:=""
   k:="table"
+  ins:=0
   @(i<n){
     name=line_at(blob,i)
     ?(str_len(name)>0){
-      k="table"
-      ?(as_view==1){k="view"}
+      k=folder_kind_for(folder)
       ins=insert_node(at,k,name,dbn,schema,name,folder,"",4)
       at=(at+1)
     }
     i=(i+1)
   }
+  ?(n==0){
+    ins=insert_node(at,"admin_query","(empty)","","","",folder,"-- no objects",4)
+  }
   set_expanded(raw,1)
+  n
+}
+.f folder_loading()>I/io{diget("tree.folder_load_pending",0)}
+.f folder_load_label()>S/io{dget("tree.folder_load_label")}
+.f expand_folder(raw:I)>U/io{
+  /// Non-blocking: show loading row + OpenCode scan, fetch on idle tick.
+  dbn:=raw_database(raw)
+  schema:=raw_schema(raw)
+  folder:=raw_folder(raw)
+  dset("studio.status",str_concat("loading ",str_concat(folder,"…")))
+  dset("tree.folder_load_label",folder)
+  diset("tree.folder_load_raw",raw)
+  diset("tree.folder_load_pending",1)
+  /// Enough glide frames before blocking fetch (~10 × 40ms).
+  diset("tree.folder_load_wait",10)
+  _ins:=insert_node((raw+1),"folder_load","loading…",dbn,schema,"",folder,"-- loading",4)
+  set_expanded(raw,1)
+  rebuild()
+}
+.f folder_load_tick()>I/io{
+  ?(diget("tree.folder_load_pending",0)==0){^0}
+  w:=diget("tree.folder_load_wait",0)
+  ?(w>0){
+    diset("tree.folder_load_wait",(w-1))
+    ^1
+  }
+  diset("tree.folder_load_pending",0)
+  raw:=diget("tree.folder_load_raw",(0-1))
+  ?(raw<0){^0}
+  n:=raw_count()
+  ?(raw>=n){^0}
+  ?(raw_kind(raw)!="folder"){^0}
+  dbn:=raw_database(raw)
+  schema:=raw_schema(raw)
+  folder:=raw_folder(raw)
+  blob:=packs.relations_tsv(dbn,schema,folder)
+  collapse_at(raw)
+  cnt:=apply_folder_blob(raw,blob)
+  rebuild()
+  dset("studio.status",str_concat(folder,str_concat(" · ",str_concat(str_int(cnt)," objects"))))
+  1
 }
 .f enter()>S/io{
   raw:=raw_selected()
   k:=raw_kind(raw)
+  ?(k=="folder_load"){^"loading"}
   ?(k=="admin_query"){
     rebuild()
     ^"admin_query"

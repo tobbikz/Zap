@@ -1,0 +1,3 @@
+SELECT EVENT_NAME FROM information_schema.EVENTS
+WHERE EVENT_SCHEMA = '{schema}'
+ORDER BY 1

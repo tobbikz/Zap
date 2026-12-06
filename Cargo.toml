@@ -4,7 +4,7 @@ members = ["crates/zap"]
 default-members = ["crates/zap"]
 
 [workspace.package]
-version = "1.0.0-lyn"
+version = "2.0.0"
 edition = "2024"
 license = "Apache-2.0"
 
