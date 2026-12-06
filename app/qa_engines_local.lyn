@@ -1,0 +1,61 @@
+m qa_engines_local
+/// Dogfood local non-cloud engines (docker-compose.engines.yml).
+i conn
+i studio
+i result
+i sql_on
+
+.f set_eng(driver:S,host:S,port:S,user:S,pw:S,db:S)>U/io{
+  conn.set_conn("driver_id",driver)
+  conn.set_conn("host",host)
+  conn.set_conn("port",port)
+  conn.set_conn("user",user)
+  conn.set_conn("password",pw)
+  conn.set_conn("database",db)
+}
+
+.f show(tag:S,out:S)>U/io{
+  bad:=0
+  ?(str_len(out)==0){bad=1}
+  ?(str_len(out)>=4){?(str_slice(out,0,4)=="err:"){bad=1}}
+  ?(bad==0){
+    print(str_concat("OK ",str_concat(tag,str_concat(" → ",str_slice(out,0,120)))))
+  }:{
+    print(str_concat("FAIL ",str_concat(tag,str_concat(" → ",str_slice(out,0,200)))))
+  }
+}
+
+f main()>U/io,fs,tui{
+  /// mysql
+  set_eng("mysql","127.0.0.1","3306","zap","zap","zap")
+  show("mysql",sql_on.run("zap","SELECT 1 AS n, 'mysql' AS eng;",0))
+  n:=studio.lyn_exec_db("zap","SELECT 1 AS n;")
+  print(str_concat("mysql_grid_rows=",str_int(n)))
+
+  /// mssql
+  set_eng("mssql","127.0.0.1","1433","sa","Zap_Test_2026!","master")
+  show("mssql",sql_on.run("master","SELECT 1 AS n;",0))
+
+  /// redis
+  set_eng("redis","127.0.0.1","6379","","","")
+  show("redis",sql_on.run("","PING",0))
+  show("redis_dbsize",sql_on.run("","DBSIZE",0))
+
+  /// mongo
+  set_eng("mongo","127.0.0.1","27017","","","test")
+  show("mongo",sql_on.run("test","db.runCommand({ping:1})",0))
+
+  /// clickhouse
+  set_eng("clickhouse","127.0.0.1","8123","zap","zap","default")
+  show("clickhouse",sql_on.run("default","SELECT 1 AS n, 'ch' AS eng",0))
+
+  /// elasticsearch
+  set_eng("elasticsearch","127.0.0.1","9200","","","")
+  show("elasticsearch",sql_on.run("","/_cluster/health",0))
+
+  /// trino
+  set_eng("trino","127.0.0.1","8080","zap","","system")
+  show("trino",sql_on.run("system","SELECT 1",0))
+
+  print("qa_engines_local_done")
+}

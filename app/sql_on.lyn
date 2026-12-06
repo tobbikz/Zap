@@ -99,11 +99,196 @@ i conn
   cli_run_env("", "duckdb", argv, "")
 }
 
+.f mssql(dbn:S,sql:S,tuples:I)>S/io{
+  host:=conn.conn_prop("host")
+  port:=conn.conn_prop("port")
+  user:=conn.conn_prop("user")
+  pw:=conn.conn_prop("password")
+  db:=dbn
+  ?(str_len(db)==0){db=conn.conn_prop("database")}
+  server:=host
+  ?(str_len(port)>0){server=str_concat(host,str_concat(",",port))}
+  argv:=""
+  argv=str_concat(argv,argv_line("-S"))
+  argv=str_concat(argv,argv_line(server))
+  argv=str_concat(argv,argv_line("-U"))
+  argv=str_concat(argv,argv_line(user))
+  argv=str_concat(argv,argv_line("-P"))
+  argv=str_concat(argv,argv_line(pw))
+  argv=str_concat(argv,argv_line("-C"))
+  argv=str_concat(argv,argv_line("-d"))
+  argv=str_concat(argv,argv_line(db))
+  ?(tuples!=0){
+    argv=str_concat(argv,argv_line("-h"))
+    argv=str_concat(argv,argv_line("-1"))
+  }:{
+    argv=str_concat(argv,argv_line("-s"))
+    argv=str_concat(argv,argv_line("|"))
+  }
+  argv=str_concat(argv,argv_line("-Q"))
+  argv=str_concat(argv,argv_line(sql))
+  cli_run_env("", "sqlcmd", argv, "")
+}
+
+.f redis(sql:S)>S/io{
+  host:=conn.conn_prop("host")
+  port:=conn.conn_prop("port")
+  argv:=""
+  argv=str_concat(argv,argv_line("-h"))
+  argv=str_concat(argv,argv_line(host))
+  argv=str_concat(argv,argv_line("-p"))
+  argv=str_concat(argv,argv_line(port))
+  /// Pack body is a redis-cli command line (e.g. PING / DBSIZE).
+  argv=str_concat(argv,argv_line(sql))
+  cli_run_env("", "redis-cli", argv, "")
+}
+
+.f mongo(sql:S)>S/io{
+  host:=conn.conn_prop("host")
+  port:=conn.conn_prop("port")
+  db:=conn.conn_prop("database")
+  ?(str_len(db)==0){db="test"}
+  uri:=str_concat("mongodb://",str_concat(host,str_concat(":",str_concat(port,str_concat("/",db)))))
+  argv:=""
+  argv=str_concat(argv,argv_line(uri))
+  argv=str_concat(argv,argv_line("--quiet"))
+  argv=str_concat(argv,argv_line("--eval"))
+  argv=str_concat(argv,argv_line(sql))
+  cli_run_env("", "mongosh", argv, "")
+}
+
+.f clickhouse(dbn:S,sql:S,tuples:I)>S/io{
+  /// HTTP interface (8123) — no native client required on host.
+  host:=conn.conn_prop("host")
+  port:=conn.conn_prop("port")
+  user:=conn.conn_prop("user")
+  db:=dbn
+  ?(str_len(db)==0){db=conn.conn_prop("database")}
+  ?(str_len(port)==0){port="8123"}
+  ?(port=="9000"){port="8123"}
+  fmt:="TabSeparatedWithNames"
+  ?(tuples!=0){fmt="TabSeparated"}
+  url:=str_concat("http://",str_concat(host,str_concat(":",str_concat(port,str_concat("/?default_format=",fmt)))))
+  ?(str_len(db)>0){url=str_concat(url,str_concat("&database=",db))}
+  argv:=""
+  argv=str_concat(argv,argv_line("-sS"))
+  ?(str_len(user)>0){
+    pw:=conn.conn_prop("password")
+    argv=str_concat(argv,argv_line("-u"))
+    argv=str_concat(argv,argv_line(str_concat(user,str_concat(":",pw))))
+  }
+  argv=str_concat(argv,argv_line("--data-binary"))
+  argv=str_concat(argv,argv_line(sql))
+  argv=str_concat(argv,argv_line(url))
+  cli_run_env("", "curl", argv, "")
+}
+
+.f elasticsearch(sql:S)>S/io{
+  /// Pack body is a path or `METHOD path` (default GET). Host/port from conn.
+  host:=conn.conn_prop("host")
+  port:=conn.conn_prop("port")
+  ?(str_len(port)==0){port="9200"}
+  method:="GET"
+  path:=sql
+  /// optional "GET /_cluster/health"
+  ?(str_len(sql)>=4){
+    ?(str_slice(sql,0,4)=="GET "){method="GET" path=str_slice(sql,4,str_len(sql))}
+  }
+  ?(str_len(sql)>=5){
+    ?(str_slice(sql,0,5)=="POST "){method="POST" path=str_slice(sql,5,str_len(sql))}
+  }
+  ?(str_slice(path,0,1)!="/"){path=str_concat("/",path)}
+  url:=str_concat("http://",str_concat(host,str_concat(":",str_concat(port,path))))
+  argv:=""
+  argv=str_concat(argv,argv_line("-sS"))
+  argv=str_concat(argv,argv_line("-X"))
+  argv=str_concat(argv,argv_line(method))
+  argv=str_concat(argv,argv_line(url))
+  cli_run_env("", "curl", argv, "")
+}
+
+.f json_str_field(blob:S,key:S)>S{
+  /// Tiny extractor for `"key":"value"` (Trino nextUri / data).
+  needle:=str_concat("\"",str_concat(key,"\":\""))
+  p:=0
+  n:=str_len(blob)
+  m:=str_len(needle)
+  @(p<=(n-m)){
+    ?(str_slice(blob,p,(p+m))==needle){
+      start:=(p+m)
+      j:=start
+      @(j<n){
+        ?(str_slice(blob,j,(j+1))=="\""){^str_slice(blob,start,j)}
+        j=(j+1)
+      }
+      ^""
+    }
+    p=(p+1)
+  }
+  ""
+}
+.f trino(dbn:S,sql:S)>S/io{
+  /// Trino HTTP statement API — POST then follow nextUri until data/error.
+  host:=conn.conn_prop("host")
+  port:=conn.conn_prop("port")
+  user:=conn.conn_prop("user")
+  ?(str_len(port)==0){port="8080"}
+  ?(str_len(user)==0){user="zap"}
+  url:=str_concat("http://",str_concat(host,str_concat(":",str_concat(port,"/v1/statement"))))
+  argv:=""
+  argv=str_concat(argv,argv_line("-sS"))
+  argv=str_concat(argv,argv_line("-X"))
+  argv=str_concat(argv,argv_line("POST"))
+  argv=str_concat(argv,argv_line("-H"))
+  argv=str_concat(argv,argv_line(str_concat("X-Trino-User: ",user)))
+  ?(str_len(dbn)>0){
+    argv=str_concat(argv,argv_line("-H"))
+    argv=str_concat(argv,argv_line(str_concat("X-Trino-Catalog: ",dbn)))
+  }
+  argv=str_concat(argv,argv_line("-H"))
+  argv=str_concat(argv,argv_line("Content-Type: text/plain"))
+  argv=str_concat(argv,argv_line("--data"))
+  argv=str_concat(argv,argv_line(sql))
+  argv=str_concat(argv,argv_line(url))
+  body:=cli_run_env("", "curl", argv, "")
+  ?(str_len(body)>=4){?(str_slice(body,0,4)=="err:"){^body}}
+  i:=0
+  @(i<20){
+    ?(has_sub_trino(body,"\"data\"")!=0){^body}
+    ?(has_sub_trino(body,"\"error\"")!=0){^str_concat("err:",body)}
+    next:=json_str_field(body,"nextUri")
+    ?(str_len(next)==0){^body}
+    gargv:=str_concat(argv_line("-sS"),argv_line(next))
+    body=cli_run_env("", "curl", gargv, "")
+    ?(str_len(body)>=4){?(str_slice(body,0,4)=="err:"){^body}}
+    i=(i+1)
+  }
+  body
+}
+.f has_sub_trino(hay:S,needle:S)>I{
+  p:=0
+  n:=str_len(hay)
+  m:=str_len(needle)
+  ?(m==0){^1}
+  ?(n<m){^0}
+  @(p<=(n-m)){
+    ?(str_slice(hay,p,(p+m))==needle){^1}
+    p=(p+1)
+  }
+  0
+}
+
 .f run(dbn:S,sql:S,tuples:I)>S/io{
   d:=conn.conn_prop("driver_id")
   ?(d=="postgres"){^psql(dbn,sql,tuples)}
   ?(d=="mysql"){^mysql(dbn,sql,tuples)}
   ?(d=="sqlite"){^sqlite(sql,tuples)}
   ?(d=="duckdb"){^duckdb(sql,tuples)}
+  ?(d=="mssql"){^mssql(dbn,sql,tuples)}
+  ?(d=="redis"){^redis(sql)}
+  ?(d=="mongo"){^mongo(sql)}
+  ?(d=="clickhouse"){^clickhouse(dbn,sql,tuples)}
+  ?(d=="elasticsearch"){^elasticsearch(sql)}
+  ?(d=="trino"){^trino(dbn,sql)}
   str_concat("err:driver `",str_concat(d,"` parked — use Lyn sql_on"))
 }
