@@ -10,9 +10,11 @@ Not a Rust/Cargo app. Not Ratatui. The product is `app/**/*.lyn`; Lyn is the run
 | | |
 |--|--|
 | **Product SSOT** | [`app/`](app/) in this repo |
-| **Language / runtime** | [Lyn](https://github.com/tobbikz/lyn) (`lyn` / `lync` + `lyn-tui`) |
+| **Language / runtime** | [Lyn](https://github.com/tobbikz/lyn) (`lyn` / `lync` + `lyn-tui`) — **not Rust** |
 | **Optional mirror** | `lyn` repo → `apps/zap/` (not SSOT) |
 | **Config** | `~/.config/zap/datasources.toml` |
+
+> **GitHub language bar:** Linguist does not know **Lyn** yet (`.lyn` is not in [languages.yml](https://github.com/github-linguist/linguist/blob/master/lib/linguist/languages.yml)), so the bar cannot literally say “Lyn” until that lands. This repo’s product sources are `app/**/*.lyn`. `.gitattributes` blocks Rust leftovers / heuristics. Re-index can lag after the Rust-era files were removed.
 
 ```bash
 # one-time: install Lyn → ~/.local/bin/lyn
