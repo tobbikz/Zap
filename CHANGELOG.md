@@ -120,7 +120,7 @@ Zap Studio as a **Lyn application**: product logic in `app/**/*.lyn`, language +
 
 ### Added
 
-- TUI design language port from Hop: tuile `Role` tokens, footer key chips, jackin L0 fill, opaque modal scrim, restrained busy spinner (`ZAP_ANIMATIONS=0` to disable). Multi-theme DataRig palettes stay unlocked. See [docs/TUI-DESIGN.md](docs/TUI-DESIGN.md).
+- TUI design language port from Hop: tuile `Role` tokens, footer key chips, jackin L0 fill, opaque modal scrim, restrained busy spinner (`ZAP_ANIMATIONS=0` to disable). Multi-theme DataRig palettes stay unlocked. See repository README (TUI via Lyn).
 - Inspect Chart keyboard controls: `c` cycles bar/line/pie, `[` `]` adjusts visible rows.
 
 ### Changed
