@@ -1,0 +1,30 @@
+m qa_cloud_packs
+i packs
+i conn
+f assert_nonempty(name:S,s:S)>U/io{
+  ?(str_len(s)==0){print(str_concat("FAIL empty ",name))}:{print(str_concat("ok ",str_concat(name,str_concat(" len=",str_int(str_len(s))))))}
+}
+f main()>U/io,fs{
+  /// Pack file presence / fill only (no live cloud creds).
+  assert_nonempty("bq_tables",packs.explorer_raw("bigquery_tables"))
+  assert_nonempty("bq_cols",packs.explorer_raw("bigquery_columns"))
+  assert_nonempty("ch_dbs",packs.explorer_raw("ch_databases"))
+  assert_nonempty("ch_cols",packs.explorer_raw("ch_columns"))
+  assert_nonempty("es_idx",packs.explorer_raw("es_indices"))
+  assert_nonempty("es_cols",packs.explorer_raw("es_columns"))
+  assert_nonempty("mongo_dbs",packs.explorer_raw("mongo_databases"))
+  assert_nonempty("mongo_cols",packs.explorer_raw("mongo_columns"))
+  assert_nonempty("redis_keys",packs.explorer_raw("redis_keys"))
+  assert_nonempty("sf_tables",packs.explorer_raw("snowflake_tables"))
+  assert_nonempty("trino_tables",packs.explorer_raw("trino_tables"))
+  assert_nonempty("mssql_cols",packs.explorer_raw("mssql_columns"))
+  assert_nonempty("mysql_dbs",packs.explorer_raw("mysql_databases"))
+  /// relation() SQL templates for parked drivers
+  conn.set_conn("driver_id","bigquery")
+  assert_nonempty("rel_bq",packs.relation("bigquery","tables","dataset","proj"))
+  conn.set_conn("driver_id","trino")
+  assert_nonempty("rel_trino",packs.relation("trino","tables","default","cat"))
+  conn.set_conn("driver_id","snowflake")
+  assert_nonempty("rel_sf",packs.relation("snowflake","tables","PUBLIC","DB"))
+  print("qa_cloud_packs_done")
+}

@@ -32,6 +32,11 @@ m conn
   ?(key=="ssl"){^get_conn("ssl_mode")}
   ?(key=="read-only"){^get_conn("read_only")}
   ?(key=="where"){^str_concat(get_conn("host"),str_concat(":",get_conn("port")))}
-  ?(key=="summary"){^str_concat(driver_display(get_conn("driver_id")),str_concat(" · ",str_concat(get_conn("host"),str_concat(":",get_conn("port")))))}
+  ?(key=="summary"){
+    d:=get_conn("driver_id")
+    ?(d=="sqlite"){^str_concat("SQLite · ",get_conn("database"))}
+    ?(d=="duckdb"){^str_concat("DuckDB · ",get_conn("database"))}
+    ^str_concat(driver_display(d),str_concat(" · ",str_concat(get_conn("host"),str_concat(":",get_conn("port")))))
+  }
   get_conn(key)
 }

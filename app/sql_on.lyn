@@ -61,6 +61,8 @@ i conn
 }
 
 .f sqlite(sql:S,tuples:I)>S/io{
+  /// Always `-list` (pipe cells) so `result.parse_pipe_into_rows` can build a grid.
+  /// `-column` space layout has no `|` and leaves Studio without headers/cells.
   path:=conn.conn_prop("database")
   argv:=""
   ?(tuples!=0){
@@ -68,7 +70,7 @@ i conn
     argv=str_concat(argv,argv_line("-noheader"))
   }:{
     argv=str_concat(argv,argv_line("-header"))
-    argv=str_concat(argv,argv_line("-column"))
+    argv=str_concat(argv,argv_line("-list"))
   }
   argv=str_concat(argv,argv_line(path))
   argv=str_concat(argv,argv_line(sql))

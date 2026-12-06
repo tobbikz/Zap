@@ -356,13 +356,20 @@ i zap_icons
   dset(str_concat("tree.struct.",str_int(i)),line)
   diset("tree.struct_n",(i+1))
 }
+.f clamp_ui(s:S,max:I)>S{
+  ?(max<=0){^s}
+  ?(str_len(s)<=max){^s}
+  ?(max<=1){^str_slice(s,0,max)}
+  str_concat(str_slice(s,0,(max-1)),"…")
+}
 .f structure_title()>S/io{
   t:=dget("tree.struct_title")
-  ?(str_len(t)==0){^"structure · properties"}
-  t
+  ?(str_len(t)==0){t="structure · properties"}
+  /// Structure pane is narrow — keep masthead from overlapping Console.
+  clamp_ui(t,22)
 }
 .f structure_count()>I/io{diget("tree.struct_n",0)}
-.f structure_line(i:I)>S/io{dget(str_concat("tree.struct.",str_int(i)))}
+.f structure_line(i:I)>S/io{clamp_ui(dget(str_concat("tree.struct.",str_int(i))),36)}
 .f push_sql_lines(sql:S,max:I)>U/io{
   i:=0
   n:=str_len(sql)
@@ -618,10 +625,11 @@ i zap_icons
   clear_children()
   ?(is_expanded(0)==0){^0}
   _a:=insert_node(1,"admin","Admin","","","","admin","",1)
-  prefer:=datasources.conn_prop("database")
+  prefer:=datasources.default_db()
+  ?(str_len(prefer)==0){prefer=datasources.conn_prop("database")}
   ?(str_len(prefer)==0){prefer="main"}
   at:=2
-  // Configured DB first (not alphabetical cluster dump).
+  // Configured / logical DB first (sqlite/duckdb → main, not file path).
   ?(str_len(prefer)>0){
     _p:=insert_node(at,"database",prefer,prefer,"","","","",1)
     at=(at+1)

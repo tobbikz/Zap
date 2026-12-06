@@ -57,12 +57,12 @@ i datasources
 .f root_tsv(driver:S)>S/io{
   out:=""
   ?(driver=="postgres"){out="Health	health
-Roles & users	roles
+Roles	roles
 Extensions	extensions
 Maintenance	maintenance
 Connection	connection"}
   ?(driver=="mysql"){out="Health	health
-Roles & users	roles
+Roles	roles
 Maintenance	maintenance
 Connection	connection"}
   ?(driver=="sqlite"){out="Health	health
@@ -92,7 +92,7 @@ Maintenance	maintenance
 Connection	connection"}
   ?(str_len(out)==0){
     out="Health	health
-Roles & users	roles
+Roles	roles
 Extensions	extensions
 Maintenance	maintenance
 Connection	connection"
@@ -890,5 +890,5 @@ Connection	connection"
   ""
 }
 
-.f admin_root_tsv()>S/io{root_tsv(datasources.conn_prop("driver"))}
-.f admin_leaves_tsv(slug:S)>S/io{leaves_tsv(datasources.conn_prop("driver"),slug)}
+.f admin_root_tsv()>S/io{root_tsv(datasources.conn_prop("driver_id"))}
+.f admin_leaves_tsv(slug:S)>S/io{leaves_tsv(datasources.conn_prop("driver_id"),slug)}

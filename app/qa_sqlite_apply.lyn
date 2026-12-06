@@ -1,0 +1,37 @@
+m qa_sqlite_apply
+i conn
+i datasources
+i studio
+i result
+i tree
+f main()>U/io,fs{
+  path:="/tmp/zap_qa_20261205/dogfood.sqlite"
+  conn.set_conn("id","sqlite-dogfood")
+  conn.set_conn("name","sqlite-dogfood")
+  conn.set_conn("driver_id","sqlite")
+  conn.set_conn("database",path)
+  conn.set_conn("role","admin")
+  conn.set_conn("read_only","no")
+  _ld:=datasources.ping()
+  _tb:=tree.boot()
+  studio.sql_bind_table("main","main","notes")
+  _af:=studio.apply_filters()
+  print(str_concat("before=",result.row_tsv(0)))
+  studio.sql_set_cursor(0,1)
+  _b:=studio.cell_edit_begin()
+  d:=studio.cell_edit_draft()
+  n:=str_len(d)
+  i:=0
+  @(i<n){studio.cell_edit_backspace() i=(i+1)}
+  studio.cell_edit_push("h")
+  studio.cell_edit_push("i")
+  studio.cell_edit_push("!")
+  _cc:=studio.cell_edit_confirm()
+  print(str_concat("pending=",str_int(studio.pending_count())))
+  print(str_concat("status=",studio.status()))
+  napp:=studio.apply_row_updates()
+  print(str_concat("apply_rows=",str_int(napp)))
+  print(str_concat("status2=",studio.status()))
+  print(str_concat("after_grid=",result.row_tsv(0)))
+  print("qa_sqlite_apply_done")
+}

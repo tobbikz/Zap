@@ -381,13 +381,14 @@ i osutil
 .f conn_name()>S/io{conn.get_conn("name")}
 
 .f default_db()>S/io{
-  db:=conn.get_conn("database")
-  ?(str_len(db)>0){^db}
   d:=conn.get_conn("driver_id")
+  /// File/path drivers: catalog label is logical DB, not the file path in `database`.
   ?(d=="sqlite"){^"main"}
-  ?(d=="duckdb"){^"memory"}
+  ?(d=="duckdb"){^"main"}
   ?(d=="redis"){^"0"}
   ?(d=="mongo"){^"admin"}
+  db:=conn.get_conn("database")
+  ?(str_len(db)>0){^db}
   db
 }
 
