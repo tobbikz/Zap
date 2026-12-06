@@ -1,0 +1,39 @@
+m qa_e2e_sqlite_dump
+i conn
+i datasources
+i studio
+i tree
+i result
+f main()>U/io,fs,tui{
+  path:="/tmp/zap_qa_20261205/dogfood.sqlite"
+  conn.set_conn("id","sqlite-dogfood")
+  conn.set_conn("name","sqlite-dogfood")
+  conn.set_conn("driver_id","sqlite")
+  conn.set_conn("database",path)
+  conn.set_conn("role","admin")
+  conn.set_conn("read_only","no")
+  print(str_concat("ping=",datasources.ping()))
+  out:=studio.pg_dump_active()
+  print(str_concat("dump=",out))
+  /// bind notes, mutate, apply
+  studio.sql_bind_table("main","main","notes")
+  _af:=studio.apply_filters()
+  print(str_concat("before=",result.row_tsv(0)))
+  studio.sql_set_cursor(0,1)
+  _b:=studio.cell_edit_begin()
+  d:=studio.cell_edit_draft()
+  n:=str_len(d)
+  i:=0
+  @(i<n){studio.cell_edit_backspace() i=(i+1)}
+  studio.cell_edit_push("e")
+  studio.cell_edit_push("2")
+  studio.cell_edit_push("e")
+  _cc:=studio.cell_edit_confirm()
+  print(str_concat("pending=",str_int(studio.pending_count())))
+  _ap:=studio.apply_row_updates()
+  print(str_concat("apply_status=",studio.status()))
+  print(str_concat("after=",result.row_tsv(0)))
+  out2:=studio.pg_dump_active()
+  print(str_concat("dump2=",out2))
+  print("qa_e2e_sqlite_dump_ok")
+}

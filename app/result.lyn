@@ -393,14 +393,21 @@ m result
     ln=trim_ws(line_at(blob,i))
     ?(str_len(ln)>0){
       ?(is_sep_line(ln)==0){
-        ?(str_len(header)==0){
-          header=split_cells_tsv(ln)
-        }:{
-          cells=split_cells_tsv(ln)
-          ?(all_empty_tsv(cells)==0){
-            ri=diget("result.nrows",0)
-            set_row(ri,cells)
-            diset("result.nrows",(ri+1))
+        /// Skip txn wrappers / notices that are not result headers.
+        ?(ln=="BEGIN"){}:{
+          ?(ln=="COMMIT"){}:{
+            ?(ln=="ROLLBACK"){}:{
+              ?(str_len(header)==0){
+                header=split_cells_tsv(ln)
+              }:{
+                cells=split_cells_tsv(ln)
+                ?(all_empty_tsv(cells)==0){
+                  ri=diget("result.nrows",0)
+                  set_row(ri,cells)
+                  diset("result.nrows",(ri+1))
+                }
+              }
+            }
           }
         }
       }
@@ -415,6 +422,16 @@ m result
   1
 }
 .f store_query(source:S,text:S)>I/io{
+  /// Explicit error channel from lyn_exec / cli_run_env (`err:…`).
+  ?(source=="err"){
+    clear_all()
+    msg:=text
+    ?(str_len(msg)>=4){?(str_slice(msg,0,4)=="err:"){msg=str_slice(msg,4,str_len(msg))}}
+    store_lines_blob(nonempty_lines(msg))
+    set_meta(str_concat("err · ",trim_ws(line_at(nonempty_lines(msg),0))))
+    set_health("✗")
+    ^(0-1)
+  }
   blob:=nonempty_lines(text)
   n:=line_count(blob)
   row_note:=""

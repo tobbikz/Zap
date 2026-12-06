@@ -1,0 +1,31 @@
+m qa_e2e_pg_apply
+i datasources
+i studio
+i result
+i tree
+f main()>U/io,fs{
+  _ld:=datasources.load()
+  studio.sql_bind_table("db","public","users")
+  _af:=studio.apply_filters()
+  print(str_concat("before=",result.row_tsv(0)))
+  studio.sql_set_cursor(0,1)
+  _b:=studio.cell_edit_begin()
+  d:=studio.cell_edit_draft()
+  n:=str_len(d)
+  i:=0
+  @(i<n){studio.cell_edit_backspace() i=(i+1)}
+  studio.cell_edit_push("t")
+  studio.cell_edit_push("m")
+  studio.cell_edit_push("p")
+  studio.cell_edit_push("@")
+  studio.cell_edit_push("x")
+  _cc:=studio.cell_edit_confirm()
+  print(str_concat("pending=",str_int(studio.pending_count())))
+  print(str_concat("queued_cell=",studio.sql_peek_cell()))
+  /// undo instead of apply — keep DB clean
+  _ud:=studio.undo_cell_edit()
+  print(str_concat("undo=",str_int(_ud)))
+  print(str_concat("restored=",studio.sql_peek_cell()))
+  print(str_concat("pending2=",str_int(studio.pending_count())))
+  print("qa_e2e_pg_apply_ok")
+}

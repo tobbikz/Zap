@@ -108,10 +108,19 @@ i osutil
   }
   n
 }
+.f set_limit(n:I)>U/io{
+  ?(n<0){n=0}
+  diset("studio.limit",n)
+  diset("studio.page",1)
+}
 .f page()>I/io{
   n:=diget("studio.page",1)
   ?(n<1){^1}
   n
+}
+.f set_page(n:I)>U/io{
+  ?(n<1){n=1}
+  diset("studio.page",n)
 }
 .f cycle_limit()>I/io{
   n:=limit()
