@@ -2,7 +2,7 @@
 
 This directory **is** Zap. Everything here is Lyn (`.lyn` + SQL packs). There is no separate Zap binary — install [Lyn](https://github.com/tobbikz/lyn), then run this tree.
 
-Repo overview, install, and screenshots: **[../README.md](../README.md)**.
+Repo overview, install, and agent CLI: **[../README.md](../README.md)**.
 
 ```bash
 lyn ~/Projects/zap/app/main.lyn
@@ -33,7 +33,7 @@ Home (datasources · Workspaces / Recents / Favorites)
 | **Console** | Edit SQL, complete (`Tab`), run (`Ctrl-Enter` / `F5`), history |
 | **Results** | Browse rows, filter, page, edit/apply, fullscreen (`F` / `Ctrl-F`) |
 
-Themes (cycle `t`): **black · dark · nord · mocha · tokyo · dracula · white · opencode** (gray + cobalt).
+Themes (cycle `t`): **black · dark · nord · mocha · tokyo · dracula · white · opencode** (charcoal + peach).
 
 ---
 
