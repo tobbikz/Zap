@@ -2,7 +2,7 @@
 
 ## [2.0.0] — 2026-12-06
 
-Zap Studio as a **Lyn application**: product logic in `app/**/*.lyn`, thin Rust launcher (`crates/zap`), language + TUI from sibling [Lyn](https://github.com/tobbikz/lyn). Rust v1 IDE lives under `archive/rust-v1/`. See [MIGRATE_LYN.md](MIGRATE_LYN.md).
+Zap Studio as a **Lyn application**: product logic in `app/**/*.lyn`, language + TUI from sibling [Lyn](https://github.com/tobbikz/lyn). See [MIGRATE_LYN.md](MIGRATE_LYN.md).
 
 ### Changed
 - Product SSOT is this repo’s `app/` (not a forever parallel under `lyn/apps/zap`).

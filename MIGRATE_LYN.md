@@ -8,15 +8,14 @@
 | Run | `lync --run apps/zap/main.lyn` (from `~/Projects/lyn`) |
 | OS primitives | Lyn `process_cli` (`cli_run_env` / `env_get` / …) |
 | Language + TUI | `~/Projects/lyn` (`lyn` / `lync` / `lyn-tui`) |
-| Old Rust IDE | [`archive/rust-v1/`](archive/rust-v1/) |
 | Thin `crates/zap` | **Deprecated** for Studio — OS-kit launcher only |
-| **zap-host** | **Removed** |
+| **zap-host** / Rust v1 archive | **Removed** from tree (git history / tags if needed) |
 
 ## Docs
 
 - [app/README.md](app/README.md) — run + scope
-- [app/docs/ARCHITECTURE.md](app/docs/ARCHITECTURE.md) — mermaid maps
-- [app/FILEMAP.md](app/FILEMAP.md) — live vs stub modules
+- [app/ARCHITECTURE.md](app/ARCHITECTURE.md) — mermaid maps
+- [app/FILEMAP.md](app/FILEMAP.md) — live modules
 
 ## Check
 

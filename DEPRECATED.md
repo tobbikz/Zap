@@ -1,13 +1,5 @@
 # History note
 
-**v1 Rust Studio** lives under [`archive/rust-v1/`](archive/rust-v1/) (~60k LOC reference).
+**v1 Rust Studio** was removed from this tree (`archive/` deleted). Recover from git history / older tags if needed.
 
-**Canonical Zap is Lyn:** `app/**/*.lyn` + thin launcher `crates/zap` (`ensure_os_kit` — no `zap-host`).
-
-```bash
-cargo run -p zap
-# or
-cargo run -p zap -- --check
-```
-
-Shared config: `~/.config/zap/datasources.toml`.
+**Canonical Zap is Lyn:** `app/**/*.lyn` + **`lync`**. Thin `crates/zap` is deprecated glue only.

@@ -2,8 +2,8 @@
 
 - **Product SSOT:** this directory (`app/**/*.lyn`)
 - **Run:** `lync --run apps/zap/main.lyn` (from Lyn) — **not** `cargo run -p zap`
-- **Rust v1 reference:** [`archive/rust-v1/`](../archive/rust-v1/)
-- **Architecture (mermaid):** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **Architecture (mermaid):** [ARCHITECTURE.md](ARCHITECTURE.md)
+- **Rust v1:** removed from tree (git history / tags)
 - **Thin launcher:** `crates/zap` is deprecated glue (`ensure_os_kit`); dogfood with **`lync`**
 - **1:1 DoD:** [PARITY_1TO1.md](PARITY_1TO1.md) — dogfood ≠ full engine parity
 
@@ -15,7 +15,7 @@
 | Studio core | `studio.lyn`, `tree.lyn`, `keymap.lyn`, `theme.lyn`, `conn.lyn`, `datasources.lyn`, `sql_on.lyn`, `packs.lyn`, `engines.lyn`, `result.lyn`, `admin_tree.lyn`, … | **Live** daily DB IDE |
 | Core helpers | `ide_core.lyn` | Product name / pane ids |
 | DB depth | `ide_db/**` | Engines, explorer SQL, charts, secrets, dump helpers |
-| Docs | `README.md`, `docs/ARCHITECTURE.md`, `FILEMAP.md`, `RUST_ARCHIVE.md`, … | Contract + diagrams |
+| Docs | `README.md`, `ARCHITECTURE.md`, `FILEMAP.md`, `RUST_ARCHIVE.md`, … | Contract + diagrams |
 | Probes | `_*.lyn`, `qa_*.lyn` | Local smoke — not shipped UX |
 
 ## Archive → Lyn (status)
