@@ -1,5 +1,5 @@
-# History note
+# Deprecated
 
-**v1 Rust Studio** was removed from this tree (`archive/` deleted). Recover from git history / older tags if needed.
+Rust Studio / `archive/` / thin `crates/zap` as product binary — gone or glue-only.
 
-**Canonical Zap is Lyn:** `app/**/*.lyn` + **`lync`**. Thin `crates/zap` is deprecated glue only.
+Canonical docs: [`app/README.md`](app/README.md). Run with **`lync`**.
