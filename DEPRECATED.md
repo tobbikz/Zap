@@ -1,5 +1,5 @@
 # Deprecated
 
-Rust Studio / `archive/` / thin `crates/zap` as product binary — gone or glue-only.
+Rust Studio, `archive/`, `crates/zap`, Cargo workspace, and `scripts/install.*` are **gone**.
 
-Canonical docs: [`app/README.md`](app/README.md). Run with **`lync`**.
+Install **Lyn**, then `lyn …/zap/app/main.lyn`. See [README.md](README.md).
