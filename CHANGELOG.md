@@ -2,7 +2,7 @@
 
 ## [2.0.0] — 2026-12-06
 
-Zap Studio as a **Lyn application**: product logic in `app/**/*.lyn`, language + TUI from sibling [Lyn](https://github.com/tobbikz/lyn). See [MIGRATE_LYN.md](MIGRATE_LYN.md).
+Zap Studio as a **Lyn application**: product logic in `app/**/*.lyn`, language + TUI from sibling [Lyn](https://github.com/tobbikz/lyn). See [README.md](README.md).
 
 ### Changed
 - Product SSOT is this repo’s `app/` (not a forever parallel under `lyn/apps/zap`).
