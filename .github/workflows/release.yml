@@ -28,10 +28,17 @@ jobs:
             asset: zap-windows-x86_64.exe
     steps:
       - uses: actions/checkout@v4
+      - name: Checkout Lyn sibling (path dep ../lyn)
+        shell: bash
+        run: |
+          set -euo pipefail
+          dest="${GITHUB_WORKSPACE}/../lyn"
+          rm -rf "$dest"
+          git clone --depth 1 https://github.com/tobbikz/lyn.git "$dest"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build release binary
-        run: cargo build -p ide-app --release
+        run: cargo build -p zap --release
       - name: Stage asset
         shell: bash
         run: cp "${{ matrix.bin }}" "${{ matrix.asset }}"
