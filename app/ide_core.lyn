@@ -1,7 +1,7 @@
 m ide_core
 .f product_name()>S{"Zap"}
 .f product_bin()>S{"zap"}
-.f version()>S{"1.0.0-lyn"}
+.f version()>S{"2.0.0"}
 .f pane_explorer()>I{0}
 .f pane_structure()>I{1}
 .f pane_console()>I{2}

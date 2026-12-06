@@ -39,8 +39,8 @@ cargo test -p lyn --test zap_app
 |------|------|
 | `main.lyn` / `app.lyn` | Entry + paint/event loop |
 | `studio.lyn` `tree.lyn` `keymap.lyn` `theme.lyn` … | Studio core (live) |
+| `ide_core.lyn` | Product name / pane ids |
 | `ide_db/**` | DB deep modules (engines, packs SQL, charts, …) |
-| `ide_git` / `ide_lsp` / … | **OOS stubs** — do not deepen |
 | `docs/` | Architecture (mermaid), features, TUI notes |
 | `_*.lyn` / `qa_*.lyn` | Local probes — not product surface |
 
@@ -48,4 +48,4 @@ Full diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Out of scope (for now)
 
-Full IDE mirrors (`ide_git` / `ide_lsp` / …) stay stubs. Exec/apply: **postgres / mysql / sqlite** CLIs; Explorer tree still PG-shaped for non-PG.
+Code/SSH IDE crates (`git` / `lsp` / `nvim` / …) were dropped — not part of the DB Studio. Exec/apply: **postgres / mysql / sqlite** CLIs; Explorer tree still PG-shaped for non-PG.
