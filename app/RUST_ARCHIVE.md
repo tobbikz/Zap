@@ -1,29 +1,23 @@
 # Rust Zap → Lyn (canonical path)
 
-**Canonical Database Studio:** this directory (`lyn/apps/zap`) + Lyn host (`sql_*` / `db_*` / `tui_*`).
+**Canonical Database Studio:** `app/**/*.lyn` in this repo (and the sync mirror `~/Projects/lyn/apps/zap`) + Lyn host (`sql_*` / `db_*` / `tui_*`) via **`lync`**.
 
-Legacy Rust workspace: `/home/iks/Projects/zap` (and `zap-worktrees`).
+Legacy Rust Studio crates: [`archive/rust-v1/`](../archive/rust-v1/). The `crates/zap` binary is **deprecated** for daily Studio (thin OS-kit launcher only).
 
 ## Status
 
 | Item | State |
 |------|--------|
 | Lyn Studio daily loop | dogfood — see [DELETE_RUST_CHECKLIST.md](DELETE_RUST_CHECKLIST.md) |
-| Rust `ide-app` binary | **deprecated** for Studio; keep only as reference until checklist is fully `live` |
-| Config path | still `~/.config/zap/datasources.toml` (shared) |
+| Rust `ide-app` / workspace smoke CI | **removed** — use `lync` + `LYN_TUI=dump` |
+| Config path | `~/.config/zap/datasources.toml` (shared) |
 
-## When to delete Rust
+## When to delete leftover Rust glue
 
 1. Every row in DELETE_RUST_CHECKLIST **Required live** is `live` in FILEMAP.
-2. `cargo test -p lyn --test zap_app` green.
-3. Manual smoke: Home → Studio → Admin modal → table → WHERE → F5 → cell inspect → export.
+2. `cargo test -p lyn --test zap_app` green (from Lyn tree).
+3. Manual smoke: Home → Studio → Admin → table → WHERE → run → cell inspect → export.
 
-Then:
+Then archive or remove `crates/zap` if nothing else needs `ensure_os_kit` outside `lync`.
 
-```bash
-# optional backup
-mv ~/Projects/zap ~/Projects/zap-rust-archive-$(date +%Y%m%d)
-# or remove worktrees first, then the tree
-```
-
-Do **not** delete until the checklist gate passes — IDE crates (`lsp`/`git`/…) are intentionally not ported.
+Do **not** deepen IDE crates (`lsp` / `git` / …) — intentionally out of scope.

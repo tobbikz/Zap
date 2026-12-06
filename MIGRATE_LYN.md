@@ -1,26 +1,28 @@
-# Zap → Lyn rewrite (this repo)
+# Zap → Lyn rewrite
 
-**Decision:** rewrite **this** product tree in Lyn — not a parallel app forever under `lyn/apps/zap`.
+**Decision:** Studio is a **Lyn app**. Dogfood with **`lync`**, not a Zap Cargo product surface.
 
 | Layer | Location |
 |-------|----------|
-| Product UX (`.lyn`) | [`app/`](app/) |
-| Thin binary | [`crates/zap`](crates/zap/) → `lyn::process_cli::ensure_os_kit()` + `lyn::run_path` |
-| OS primitives (Rust) | sibling `../lyn` — `cli_run_env` / `env_get` / `read_file_soft` / `ensure_dir` via OS kit |
-| Language engine | `../lyn` |
+| Product UX (`.lyn`) | [`app/`](app/) — SSOT in this repo; keep `lyn/apps/zap` synced |
+| Run | `lync --run apps/zap/main.lyn` (from `~/Projects/lyn`) |
+| OS primitives | Lyn `process_cli` (`cli_run_env` / `env_get` / …) |
+| Language + TUI | `~/Projects/lyn` (`lyn` / `lync` / `lyn-tui`) |
 | Old Rust IDE | [`archive/rust-v1/`](archive/rust-v1/) |
-| **zap-host** | **removed** — product kits are `.lyn` (`studio`, `conn`, `sql_on`, `tree`, …) |
+| Thin `crates/zap` | **Deprecated** for Studio — OS-kit launcher only |
+| **zap-host** | **Removed** |
 
-## Port order (dogfood pressure)
+## Docs
 
-1. Home + Studio shell (host-exit live)
-2. Explorer / Structure / Console / Results parity vs archive
-3. Multi-engine + grid edit/apply in Lyn
-4. Agents / sessions / term — only if still needed after Lyn kits
+- [app/README.md](app/README.md) — run + scope
+- [app/docs/ARCHITECTURE.md](app/docs/ARCHITECTURE.md) — mermaid maps
+- [app/FILEMAP.md](app/FILEMAP.md) — live vs stub modules
 
-Each gap → feature in `app/` (not a new Rust product kit). See Lyn [AGENT_STANDARDS_LOOP.md](../lyn/docs/AGENT_STANDARDS_LOOP.md).
+## Check
 
 ```bash
-cd ~/Projects/zap && cargo run -p zap -- --check
-cargo run -p zap
+cd ~/Projects/lyn
+cargo build -p lync
+LYN_TUI=dump ./target/debug/lync --run apps/zap/main.lyn
+cargo test -p lyn --test zap_app
 ```
