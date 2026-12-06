@@ -251,12 +251,7 @@ i datasources
 
 .f filter_bar()>S/io{
   t:=dget("studio.table_name")
-  ?(str_len(t)==0){
-    vi:=tree.selected()
-    lab:=tree.label(vi)
-    ?(str_len(lab)>0){^str_concat("no table bound · sel ",str_concat(lab," · Enter on a table"))}
-    ^"no table bound · pick a table in Explorer"
-  }
+  ?(str_len(t)==0){^"no table bound · Enter a table in Explorer"}
   str_concat(str_concat(dget("studio.table_schema"),str_concat(".",t)),str_concat(" · lim ",str_concat(str_int(limit()),str_concat(" · page ",str_int(page())))))
 }
 
@@ -265,9 +260,7 @@ i datasources
   schema:=tree.sel_schema()
   table:=tree.sel_table()
   ?(str_len(table)==0){set_status("open · no table") ^0}
-  bind_table(db,schema,table)
   sql_bind_table(db,schema,table)
-  dset("studio.pk_tsv",sql_pk_tsv(db,schema,table))
   apply_filters()
 }
 .f apply_filters()>I/io{
@@ -698,7 +691,7 @@ i datasources
   d:=diget("studio.density",0)
   ?(d==0){diset("studio.density",1) ^1}
   diset("studio.density",0)
-  
+  0
 }
 .f insert_result_row()>I/io{
   ?(str_len(dget("studio.table_name"))==0){set_status("insert row · open a table first") ^(0-1)}
@@ -844,7 +837,7 @@ i datasources
 /// AdminQuery Enter — Lyn runs SQL + results modal (host only stashes label/sql).
 .f open_admin_query()>I/io,tui{
   raw:=tree.raw_selected()
-  nlabel:=tree.raw_label(raw)
+  nlabel:=tree.node_get(raw,"ft")
   sql:=tree.raw_sql(raw)
   ?(str_len(sql)==0){set_status("admin · empty query") ^0}
   set_console(str_concat("-- Admin · ",str_concat(nlabel,str_concat("\n",sql))))

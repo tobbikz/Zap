@@ -1,5 +1,10 @@
 m compare_smoke
+i datasources
 i ide_db.compare
-f main()>U/io{
-  print(ide_db.compare.run_schema_diff("a..b"))
+f main()>U/io,fs{
+  _:=datasources.load()
+  // Same-DB schema self-diff (public..public) after packs path + zap_compat.
+  out:=ide_db.compare.run_schema_diff("public..public")
+  print(str_concat("schema_diff=",out))
+  print("compare_smoke_ok")
 }

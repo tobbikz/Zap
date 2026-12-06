@@ -411,13 +411,14 @@ i zap_icons
   struct_clear()
   raw:=raw_selected()
   k:=raw_kind(raw)
-  nlabel:=raw_label(raw)
+  /// Clean title (no explorer pad/glyphs) for Structure pane.
+  title:=node_get(raw,"ft")
   dbn:=raw_database(raw)
   schema:=raw_schema(raw)
   table:=raw_table(raw)
   folder:=raw_folder(raw)
   ?(k=="source"){
-    dset("tree.struct_title",str_concat("structure · ",str_concat(datasources.conn_prop("name")," · properties")))
+    dset("tree.struct_title",str_concat("",str_concat(datasources.conn_prop("name")," props")))
     struct_push("CONNECTION")
     struct_push(str_concat("name: ",datasources.conn_prop("name")))
     struct_push(str_concat("driver: ",datasources.conn_prop("driver")))
@@ -437,7 +438,7 @@ i zap_icons
     ^0
   }
   ?(k=="admin"){
-    dset("tree.struct_title",str_concat("structure · ",str_concat(datasources.conn_prop("name")," · properties")))
+    dset("tree.struct_title","Admin")
     struct_push("CONNECTION")
     struct_push(str_concat("name: ",datasources.conn_prop("name")))
     struct_push(str_concat("driver: ",datasources.conn_prop("driver")))
@@ -446,16 +447,16 @@ i zap_icons
     ^0
   }
   ?(k=="admin_folder"){
-    dset("tree.struct_title",str_concat("structure · Admin · ",nlabel))
+    dset("tree.struct_title",str_concat("Admin · ",title))
     struct_push("ADMIN")
-    struct_push(str_concat("folder: ",nlabel))
+    struct_push(str_concat("folder: ",title))
     struct_push("Enter expand")
     ^0
   }
   ?(k=="admin_query"){
-    dset("tree.struct_title",str_concat("structure · Admin · ",nlabel))
+    dset("tree.struct_title",str_concat("Admin · ",title))
     struct_push("ADMIN QUERY")
-    struct_push(nlabel)
+    struct_push(title)
     struct_push("")
     struct_push("SQL")
     push_sql_lines(raw_sql(raw),12)
@@ -464,15 +465,15 @@ i zap_icons
     ^0
   }
   ?(k=="admin_action"){
-    dset("tree.struct_title",str_concat("structure · Admin · ",nlabel))
+    dset("tree.struct_title",str_concat("Admin · ",title))
     struct_push("ADMIN ACTION")
-    struct_push(nlabel)
+    struct_push(title)
     struct_push(str_concat("slug: ",folder))
     struct_push("Enter run action")
     ^0
   }
   ?(k=="database"){
-    dset("tree.struct_title",str_concat("structure · ",str_concat(dbn," · database")))
+    dset("tree.struct_title",str_concat(dbn," · db"))
     struct_push("DATABASE")
     struct_push(str_concat("name: ",dbn))
     struct_push(str_concat("host: ",datasources.conn_prop("host")))
@@ -480,7 +481,7 @@ i zap_icons
     ^0
   }
   ?(k=="schema"){
-    dset("tree.struct_title",str_concat("structure · ",str_concat(schema," · schema")))
+    dset("tree.struct_title",str_concat(schema," · schema"))
     struct_push("SCHEMA")
     struct_push(str_concat("database: ",dbn))
     struct_push(str_concat("schema: ",schema))
@@ -488,15 +489,15 @@ i zap_icons
     ^0
   }
   ?(k=="folder"){
-    dset("tree.struct_title",str_concat("structure · ",str_concat(schema,str_concat(" · ",nlabel))))
+    dset("tree.struct_title",str_concat(schema,str_concat(" · ",title)))
     struct_push("FOLDER")
-    struct_push(nlabel)
+    struct_push(title)
     struct_push(str_concat(dbn,str_concat(".",schema)))
     struct_push("Enter expand · objects")
     ^0
   }
   ?(k=="table"){
-    dset("tree.struct_title",str_concat("structure · ",str_concat(table," · columns")))
+    dset("tree.struct_title",str_concat(table," · cols"))
     struct_push("TABLE")
     struct_push(str_concat(schema,str_concat(".",table)))
     struct_push("")
@@ -507,7 +508,7 @@ i zap_icons
     ^0
   }
   ?(k=="view"){
-    dset("tree.struct_title",str_concat("structure · ",str_concat(table," · columns")))
+    dset("tree.struct_title",str_concat(table," · cols"))
     struct_push("VIEW")
     struct_push(str_concat(schema,str_concat(".",table)))
     struct_push("")
@@ -617,22 +618,29 @@ i zap_icons
   clear_children()
   ?(is_expanded(0)==0){^0}
   _a:=insert_node(1,"admin","Admin","","","","admin","",1)
+  prefer:=datasources.conn_prop("database")
+  ?(str_len(prefer)==0){prefer="main"}
+  at:=2
+  // Configured DB first (not alphabetical cluster dump).
+  ?(str_len(prefer)>0){
+    _p:=insert_node(at,"database",prefer,prefer,"","","","",1)
+    at=(at+1)
+  }
   i:=0
   n:=datasources.catalog_count()
-  at:=2
   nm:=""
   @(i<n){
     nm=datasources.catalog_name(i)
     ?(str_len(nm)>0){
-      _d:=insert_node(at,"database",nm,nm,"","","","",1)
-      at=(at+1)
+      ?(nm!=prefer){
+        _d:=insert_node(at,"database",nm,nm,"","","","",1)
+        at=(at+1)
+      }
     }
     i=(i+1)
   }
   ?(at==2){
-    dbn:=datasources.conn_prop("database")
-    ?(str_len(dbn)==0){dbn="main"}
-    _f:=insert_node(2,"database",dbn,dbn,"","","","",1)
+    _f:=insert_node(2,"database",prefer,prefer,"","","","",1)
   }
   1
 }
@@ -776,7 +784,7 @@ i zap_icons
       }:{
         ?(leafk=="q"){
           id=field_at(line,2)
-          sql=field_at(line,3)
+          sql=admin_tree.unesc_field(field_at(line,3))
           ins=insert_node(at,"admin_query",leaf_title,"","",id,id,sql,depth)
           at=(at+1)
         }

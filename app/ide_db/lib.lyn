@@ -1,10 +1,8 @@
 m ide_db_lib
-/// Facade note: archive `ide-db/lib.rs` I/O stays in zap-host (spawn/SQL/tree).
-/// Product helpers live in sibling `ide_db/*.lyn` modules. This module is the
-/// intentional thin boundary — not a place to re-port parsers.
-i engines
+/// Thin boundary — product helpers in sibling `ide_db/*.lyn`.
+/// Host-compat builtins: `db_*` / `cli_run*` / `which_tool` (lyn zap_compat kit).
 
-.f host_boundary()>S{"zap-host: db_* sql_* db_tree_* which_tool cli_run open_url zap_*"}
+.f host_boundary()>S{"zap_compat: db_* sql_* which_tool cli_run open_url zap_*"}
 
 .f supported_sql_drivers()>S{"postgres,mysql,sqlite"}
 
@@ -13,4 +11,4 @@ i engines
   false
 }
 
-.f label()>S/io{str_concat("ide_db · ",engines.workspace_title())}
+.f label()>S/io{"ide_db · Zap"}

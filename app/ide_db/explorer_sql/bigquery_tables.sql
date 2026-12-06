@@ -1,0 +1,1 @@
+SELECT table_name FROM `{schema}.INFORMATION_SCHEMA.TABLES`

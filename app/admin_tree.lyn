@@ -126,6 +126,30 @@ Connection	connection"
   }
   out
 }
+.f unesc_field(s:S)>S{
+  out:=""
+  i:=0
+  n:=str_len(s)
+  c:=""
+  n1:=""
+  @(i<n){
+    c=str_slice(s,i,(i+1))
+    ?(c=="\\"){
+      ?(i<(n-1)){
+        n1=str_slice(s,(i+1),(i+2))
+        ?(n1=="n"){out=str_concat(out,"\n") i=(i+2)}:{
+          ?(n1=="t"){out=str_concat(out,"\t") i=(i+2)}:{
+            ?(n1=="\\"){out=str_concat(out,"\\") i=(i+2)}:{
+              out=str_concat(out,c)
+              i=(i+1)
+            }
+          }
+        }
+      }:{out=str_concat(out,c) i=(i+1)}
+    }:{out=str_concat(out,c) i=(i+1)}
+  }
+  out
+}
 
 .f replace_db(tpl:S,db:S)>S{
   packs.replace_all(tpl,"{db}",db)
@@ -141,13 +165,13 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("bq_ping")
-      out=str_concat(out,str_concat("q\\tPing\\thealth-ping\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tPing\thealth-ping\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("bq_datasets")
-      out=str_concat(out,str_concat("q\\tDatasets\\thealth-datasets\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tDatasets\thealth-datasets\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("bq_recent_jobs")
-      out=str_concat(out,str_concat("q\\tRecent jobs\\thealth-jobs\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tRecent jobs\thealth-jobs\t",esc_field(sql)))
       ^out
     }
   }
@@ -156,25 +180,25 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("ch_health_overview")
-      out=str_concat(out,str_concat("q\\tOverview\\thealth-overview\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tOverview\thealth-overview\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("ch_health_activity")
-      out=str_concat(out,str_concat("q\\tActivity\\thealth-activity\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tActivity\thealth-activity\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("ch_merges")
-      out=str_concat(out,str_concat("q\\tMerges\\thealth-merges\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tMerges\thealth-merges\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("ch_replicas")
-      out=str_concat(out,str_concat("q\\tReplicas\\thealth-replicas\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tReplicas\thealth-replicas\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("ch_parts")
-      out=str_concat(out,str_concat("q\\tParts\\thealth-parts\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tParts\thealth-parts\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("ch_databases")
-      out=str_concat(out,str_concat("q\\tDatabases\\thealth-dbs\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tDatabases\thealth-dbs\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("ch_metrics")
-      out=str_concat(out,str_concat("q\\tMetrics\\thealth-metrics\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tMetrics\thealth-metrics\t",esc_field(sql)))
       ^out
     }
   }
@@ -182,9 +206,9 @@ Connection	connection"
     ?(slug=="maintenance"){
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tOPTIMIZE TABLE FINAL…\\tvacuum-analyze")
+      out=str_concat(out,"a\tOPTIMIZE TABLE FINAL…\tvacuum-analyze")
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tFLUSH LOGS…\\tanalyze-table")
+      out=str_concat(out,"a\tFLUSH LOGS…\tanalyze-table")
       ^out
     }
   }
@@ -193,13 +217,13 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("duckdb_tables")
-      out=str_concat(out,str_concat("q\\tTables\\thealth-tables\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tTables\thealth-tables\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("duckdb_version")
-      out=str_concat(out,str_concat("q\\tVersion\\thealth-version\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tVersion\thealth-version\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("duckdb_columns_sample")
-      out=str_concat(out,str_concat("q\\tColumns sample\\thealth-cols\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tColumns sample\thealth-cols\t",esc_field(sql)))
       ^out
     }
   }
@@ -207,11 +231,11 @@ Connection	connection"
     ?(slug=="maintenance"){
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tCHECKPOINT…\\tvacuum-analyze")
+      out=str_concat(out,"a\tCHECKPOINT…\tvacuum-analyze")
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tANALYZE table…\\tanalyze-table")
+      out=str_concat(out,"a\tANALYZE table…\tanalyze-table")
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tFORCE CHECKPOINT…\\tvacuum-full")
+      out=str_concat(out,"a\tFORCE CHECKPOINT…\tvacuum-full")
       ^out
     }
   }
@@ -220,19 +244,19 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("es_cluster_health")
-      out=str_concat(out,str_concat("q\\tCluster health\\thealth-cluster\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tCluster health\thealth-cluster\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("es_cat_indices")
-      out=str_concat(out,str_concat("q\\tIndices\\thealth-indices\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tIndices\thealth-indices\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("es_cat_nodes")
-      out=str_concat(out,str_concat("q\\tNodes\\thealth-nodes\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tNodes\thealth-nodes\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("es_cat_shards")
-      out=str_concat(out,str_concat("q\\tShards\\thealth-shards\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tShards\thealth-shards\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("es_cat_allocation")
-      out=str_concat(out,str_concat("q\\tAllocation\\thealth-alloc\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tAllocation\thealth-alloc\t",esc_field(sql)))
       ^out
     }
   }
@@ -241,19 +265,19 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mongo_ping")
-      out=str_concat(out,str_concat("q\\tPing\\thealth-ping\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tPing\thealth-ping\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mongo_list_dbs")
-      out=str_concat(out,str_concat("q\\tDatabases\\thealth-dbs\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tDatabases\thealth-dbs\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mongo_collections")
-      out=str_concat(out,str_concat("q\\tCollections\\thealth-cols\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tCollections\thealth-cols\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mongo_server_status")
-      out=str_concat(out,str_concat("q\\tServer status\\thealth-status\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tServer status\thealth-status\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mongo_current_op")
-      out=str_concat(out,str_concat("q\\tCurrent ops\\thealth-ops\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tCurrent ops\thealth-ops\t",esc_field(sql)))
       ^out
     }
   }
@@ -262,40 +286,40 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mssql_health_overview")
-      out=str_concat(out,str_concat("q\\tOverview\\thealth-overview\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tOverview\thealth-overview\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mssql_health_activity")
-      out=str_concat(out,str_concat("q\\tActivity\\thealth-activity\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tActivity\thealth-activity\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mssql_health_blocking")
-      out=str_concat(out,str_concat("q\\tBlocking\\thealth-blocking\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tBlocking\thealth-blocking\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mssql_sessions")
-      out=str_concat(out,str_concat("q\\tSessions\\thealth-sessions\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tSessions\thealth-sessions\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mssql_db_sizes")
-      out=str_concat(out,str_concat("q\\tDB sizes\\thealth-sizes\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tDB sizes\thealth-sizes\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mssql_wait_stats")
-      out=str_concat(out,str_concat("q\\tWait stats\\thealth-waits\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tWait stats\thealth-waits\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mssql_health_expensive")
-      out=str_concat(out,str_concat("q\\tExpensive queries\\thealth-expensive\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tExpensive queries\thealth-expensive\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mssql_health_io")
-      out=str_concat(out,str_concat("q\\tI/O by file\\thealth-io\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tI/O by file\thealth-io\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mssql_health_jobs")
-      out=str_concat(out,str_concat("q\\tAgent jobs\\thealth-jobs\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tAgent jobs\thealth-jobs\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mssql_health_indexes")
-      out=str_concat(out,str_concat("q\\tIndex fragmentation\\thealth-indexes\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tIndex fragmentation\thealth-indexes\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mssql_backup_history")
-      out=str_concat(out,str_concat("q\\tBackup history\\thealth-backup\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tBackup history\thealth-backup\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mssql_databases")
-      out=str_concat(out,str_concat("q\\tDatabases\\thealth-dbs\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tDatabases\thealth-dbs\t",esc_field(sql)))
       ^out
     }
   }
@@ -303,11 +327,11 @@ Connection	connection"
     ?(slug=="maintenance"){
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tUPDATE STATS + REBUILD…\\tvacuum-analyze")
+      out=str_concat(out,"a\tUPDATE STATS + REBUILD…\tvacuum-analyze")
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tUPDATE STATISTICS…\\tanalyze-table")
+      out=str_concat(out,"a\tUPDATE STATISTICS…\tanalyze-table")
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tREBUILD indexes…\\treindex-table")
+      out=str_concat(out,"a\tREBUILD indexes…\treindex-table")
       ^out
     }
   }
@@ -316,40 +340,40 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mysql_health_overview")
-      out=str_concat(out,str_concat("q\\tOverview\\thealth-overview\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tOverview\thealth-overview\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mysql_health_processlist")
-      out=str_concat(out,str_concat("q\\tProcesslist\\thealth-activity\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tProcesslist\thealth-activity\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mysql_health_locks")
-      out=str_concat(out,str_concat("q\\tLocks\\thealth-locks\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tLocks\thealth-locks\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mysql_health_innodb")
-      out=str_concat(out,str_concat("q\\tInnoDB\\thealth-innodb\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tInnoDB\thealth-innodb\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mysql_innodb_trx")
-      out=str_concat(out,str_concat("q\\tInnoDB trx\\thealth-innodb-trx\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tInnoDB trx\thealth-innodb-trx\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mysql_health_expensive")
-      out=str_concat(out,str_concat("q\\tExpensive\\thealth-expensive\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tExpensive\thealth-expensive\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mysql_show_status")
-      out=str_concat(out,str_concat("q\\tStatus\\thealth-status\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tStatus\thealth-status\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mysql_open_tables")
-      out=str_concat(out,str_concat("q\\tOpen tables\\thealth-open\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tOpen tables\thealth-open\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mysql_table_sizes")
-      out=str_concat(out,str_concat("q\\tTable sizes\\thealth-sizes\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tTable sizes\thealth-sizes\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mysql_show_databases")
-      out=str_concat(out,str_concat("q\\tDatabases\\thealth-databases\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tDatabases\thealth-databases\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mysql_show_engines")
-      out=str_concat(out,str_concat("q\\tEngines\\thealth-engines\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tEngines\thealth-engines\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mysql_show_variables_core")
-      out=str_concat(out,str_concat("q\\tCore variables\\thealth-vars\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tCore variables\thealth-vars\t",esc_field(sql)))
       ^out
     }
   }
@@ -357,11 +381,11 @@ Connection	connection"
     ?(slug=="maintenance"){
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tOPTIMIZE TABLE…\\tvacuum-analyze")
+      out=str_concat(out,"a\tOPTIMIZE TABLE…\tvacuum-analyze")
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tANALYZE TABLE…\\tanalyze-table")
+      out=str_concat(out,"a\tANALYZE TABLE…\tanalyze-table")
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tOPTIMIZE (reindex)…\\treindex-table")
+      out=str_concat(out,"a\tOPTIMIZE (reindex)…\treindex-table")
       ^out
     }
   }
@@ -370,10 +394,10 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mysql_users")
-      out=str_concat(out,str_concat("q\\tUsers\\troles-users\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tUsers\troles-users\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mysql_show_grants_hint")
-      out=str_concat(out,str_concat("q\\tCurrent grants hint\\troles-grants\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tCurrent grants hint\troles-grants\t",esc_field(sql)))
       ^out
     }
   }
@@ -382,16 +406,16 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mysql_show_variables")
-      out=str_concat(out,str_concat("q\\tmax_connections\\tsettings-vars\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tmax_connections\tsettings-vars\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mysql_show_variables_core")
-      out=str_concat(out,str_concat("q\\tCore variables\\tsettings-vars-core\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tCore variables\tsettings-vars-core\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mysql_show_status")
-      out=str_concat(out,str_concat("q\\tStatus\\tsettings-status\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tStatus\tsettings-status\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("mysql_show_engines")
-      out=str_concat(out,str_concat("q\\tEngines\\tsettings-engines\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tEngines\tsettings-engines\t",esc_field(sql)))
       ^out
     }
   }
@@ -400,14 +424,14 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_extensions_installed")
-      out=str_concat(out,str_concat("q\\tInstalled\\textensions-installed\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tInstalled\textensions-installed\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_extensions_available")
-      out=str_concat(out,str_concat("q\\tAvailable\\textensions-available\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tAvailable\textensions-available\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tCREATE EXTENSION…\\tcreate-extension")
+      out=str_concat(out,"a\tCREATE EXTENSION…\tcreate-extension")
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tDROP EXTENSION…\\tdrop-extension")
+      out=str_concat(out,"a\tDROP EXTENSION…\tdrop-extension")
       ^out
     }
   }
@@ -416,63 +440,63 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_health_overview")
-      out=str_concat(out,str_concat("q\\tOverview\\thealth-overview\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tOverview\thealth-overview\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_health_activity")
-      out=str_concat(out,str_concat("q\\tActivity\\thealth-activity\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tActivity\thealth-activity\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_health_blocking")
-      out=str_concat(out,str_concat("q\\tBlocking\\thealth-blocking\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tBlocking\thealth-blocking\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_health_waits")
-      out=str_concat(out,str_concat("q\\tWaits\\thealth-waits\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tWaits\thealth-waits\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_health_locks")
-      out=str_concat(out,str_concat("q\\tLocks\\thealth-locks\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tLocks\thealth-locks\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_health_bloat")
-      out=str_concat(out,str_concat("q\\tBloat\\thealth-bloat\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tBloat\thealth-bloat\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_health_indexes")
-      out=str_concat(out,str_concat("q\\tIndex health\\thealth-indexes\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tIndex health\thealth-indexes\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_health_statements")
-      out=str_concat(out,str_concat("q\\tTop SQL (pg_stat_statements)\\thealth-statements\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tTop SQL (pg_stat_statements)\thealth-statements\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_unused_indexes")
-      out=str_concat(out,str_concat("q\\tUnused indexes\\thealth-unused-idx\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tUnused indexes\thealth-unused-idx\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_vacuum_progress")
-      out=str_concat(out,str_concat("q\\tVacuum progress\\thealth-vacuum\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tVacuum progress\thealth-vacuum\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_bgwriter")
-      out=str_concat(out,str_concat("q\\tBgwriter\\thealth-bgwriter\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tBgwriter\thealth-bgwriter\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_long_queries")
-      out=str_concat(out,str_concat("q\\tLong queries (>5s)\\thealth-long\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tLong queries (>5s)\thealth-long\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_connections_by_db")
-      out=str_concat(out,str_concat("q\\tConnections by DB\\thealth-conn-db\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tConnections by DB\thealth-conn-db\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_backup_history")
-      out=str_concat(out,str_concat("q\\tBackup / archiver\\thealth-backup\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tBackup / archiver\thealth-backup\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tReset pg_stat_statements…\\treset-pg-stat-statements")
+      out=str_concat(out,"a\tReset pg_stat_statements…\treset-pg-stat-statements")
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_health_databases")
-      out=str_concat(out,str_concat("q\\tDatabases\\thealth-databases\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tDatabases\thealth-databases\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_replication_slots")
-      out=str_concat(out,str_concat("q\\tReplication slots\\thealth-repl-slots\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tReplication slots\thealth-repl-slots\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_stat_replication")
-      out=str_concat(out,str_concat("q\\tStat replication\\thealth-repl\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tStat replication\thealth-repl\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_prepared_xacts")
-      out=str_concat(out,str_concat("q\\tPrepared xacts\\thealth-prepared\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tPrepared xacts\thealth-prepared\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_tablespaces")
-      out=str_concat(out,str_concat("q\\tTablespaces\\thealth-tbs\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tTablespaces\thealth-tbs\t",esc_field(sql)))
       ^out
     }
   }
@@ -480,15 +504,15 @@ Connection	connection"
     ?(slug=="maintenance"){
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tVacuum (analyze) table…\\tvacuum-analyze")
+      out=str_concat(out,"a\tVacuum (analyze) table…\tvacuum-analyze")
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tVacuum FULL table…\\tvacuum-full")
+      out=str_concat(out,"a\tVacuum FULL table…\tvacuum-full")
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tVacuum FULL ANALYZE table…\\tvacuum-full-analyze")
+      out=str_concat(out,"a\tVacuum FULL ANALYZE table…\tvacuum-full-analyze")
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tAnalyze table…\\tanalyze-table")
+      out=str_concat(out,"a\tAnalyze table…\tanalyze-table")
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tReindex table…\\treindex-table")
+      out=str_concat(out,"a\tReindex table…\treindex-table")
       ^out
     }
   }
@@ -497,18 +521,18 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_roles_users")
-      out=str_concat(out,str_concat("q\\tUsers (login)\\troles-users\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tUsers (login)\troles-users\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_roles_cascade")
-      out=str_concat(out,str_concat("q\\tRoles (cascade)\\troles-groups\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tRoles (cascade)\troles-groups\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_roles_flags")
-      out=str_concat(out,str_concat("q\\tRole flags\\troles-flags\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tRole flags\troles-flags\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_roles_table_grants")
-      out=str_concat(out,str_concat("q\\tTable grants\\troles-grants\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tTable grants\troles-grants\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tGRANT / REVOKE…\\tgrant-revoke")
+      out=str_concat(out,"a\tGRANT / REVOKE…\tgrant-revoke")
       ^out
     }
   }
@@ -517,7 +541,7 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("pg_settings_subset")
-      out=str_concat(out,str_concat("q\\tpg_settings (subset)\\tsettings\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tpg_settings (subset)\tsettings\t",esc_field(sql)))
       ^out
     }
   }
@@ -526,25 +550,25 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("redis_ping")
-      out=str_concat(out,str_concat("q\\tPING\\thealth-ping\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tPING\thealth-ping\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("redis_dbsize")
-      out=str_concat(out,str_concat("q\\tDBSIZE\\thealth-dbsize\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tDBSIZE\thealth-dbsize\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("redis_info_server")
-      out=str_concat(out,str_concat("q\\tINFO server\\thealth-info\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tINFO server\thealth-info\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("redis_info_memory")
-      out=str_concat(out,str_concat("q\\tINFO memory\\thealth-mem\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tINFO memory\thealth-mem\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("redis_info_clients")
-      out=str_concat(out,str_concat("q\\tINFO clients\\thealth-clients\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tINFO clients\thealth-clients\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("redis_info_keyspace")
-      out=str_concat(out,str_concat("q\\tINFO keyspace\\thealth-ks\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tINFO keyspace\thealth-ks\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("redis_scan")
-      out=str_concat(out,str_concat("q\\tSCAN keys\\thealth-scan\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tSCAN keys\thealth-scan\t",esc_field(sql)))
       ^out
     }
   }
@@ -553,22 +577,22 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sf_ping")
-      out=str_concat(out,str_concat("q\\tPing\\thealth-ping\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tPing\thealth-ping\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sf_warehouses")
-      out=str_concat(out,str_concat("q\\tWarehouses\\thealth-wh\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tWarehouses\thealth-wh\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sf_databases")
-      out=str_concat(out,str_concat("q\\tDatabases\\thealth-dbs\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tDatabases\thealth-dbs\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sf_schemas")
-      out=str_concat(out,str_concat("q\\tSchemas\\thealth-schemas\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tSchemas\thealth-schemas\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sf_current")
-      out=str_concat(out,str_concat("q\\tCurrent warehouse\\thealth-cur-wh\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tCurrent warehouse\thealth-cur-wh\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sf_query_history")
-      out=str_concat(out,str_concat("q\\tQuery history (recent)\\thealth-qhist\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tQuery history (recent)\thealth-qhist\t",esc_field(sql)))
       ^out
     }
   }
@@ -577,34 +601,34 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sqlite_health_overview")
-      out=str_concat(out,str_concat("q\\tOverview\\thealth-overview\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tOverview\thealth-overview\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sqlite_table_list")
-      out=str_concat(out,str_concat("q\\tTables\\thealth-tables\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tTables\thealth-tables\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sqlite_database_list")
-      out=str_concat(out,str_concat("q\\tDatabase list\\thealth-dblist\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tDatabase list\thealth-dblist\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sqlite_master")
-      out=str_concat(out,str_concat("q\\tsqlite_master\\thealth-master\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tsqlite_master\thealth-master\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sqlite_journal")
-      out=str_concat(out,str_concat("q\\tJournal / FK\\thealth-journal\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tJournal / FK\thealth-journal\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sqlite_compile_options")
-      out=str_concat(out,str_concat("q\\tCompile options\\thealth-compile\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tCompile options\thealth-compile\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sqlite_integrity")
-      out=str_concat(out,str_concat("q\\tIntegrity check\\thealth-integrity\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tIntegrity check\thealth-integrity\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sqlite_wal")
-      out=str_concat(out,str_concat("q\\tWAL / freelist\\thealth-wal\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tWAL / freelist\thealth-wal\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sqlite_stats")
-      out=str_concat(out,str_concat("q\\tStats (sqlite_stat1)\\thealth-stats\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tStats (sqlite_stat1)\thealth-stats\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sqlite_analyze_hint")
-      out=str_concat(out,str_concat("q\\tAnalyze hint\\thealth-analyze\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tAnalyze hint\thealth-analyze\t",esc_field(sql)))
       ^out
     }
   }
@@ -613,10 +637,10 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sqlite_indexes")
-      out=str_concat(out,str_concat("q\\tIndexes\\tindexes-list\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tIndexes\tindexes-list\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sqlite_foreign_keys")
-      out=str_concat(out,str_concat("q\\tFK pragma\\tindexes-fk\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tFK pragma\tindexes-fk\t",esc_field(sql)))
       ^out
     }
   }
@@ -624,11 +648,11 @@ Connection	connection"
     ?(slug=="maintenance"){
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tVACUUM…\\tvacuum-analyze")
+      out=str_concat(out,"a\tVACUUM…\tvacuum-analyze")
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tANALYZE table…\\tanalyze-table")
+      out=str_concat(out,"a\tANALYZE table…\tanalyze-table")
       ?(str_len(out)>0){out=str_concat(out,"\n")}
-      out=str_concat(out,"a\\tREINDEX table…\\treindex-table")
+      out=str_concat(out,"a\tREINDEX table…\treindex-table")
       ^out
     }
   }
@@ -637,10 +661,10 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sqlite_compile_options")
-      out=str_concat(out,str_concat("q\\tCompile options\\tsettings-compile\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tCompile options\tsettings-compile\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("sqlite_journal")
-      out=str_concat(out,str_concat("q\\tJournal / FK\\tsettings-journal\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tJournal / FK\tsettings-journal\t",esc_field(sql)))
       ^out
     }
   }
@@ -649,161 +673,161 @@ Connection	connection"
       out=""
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("trino_info")
-      out=str_concat(out,str_concat("q\\tInfo\\thealth-info\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tInfo\thealth-info\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("trino_catalogs")
-      out=str_concat(out,str_concat("q\\tCatalogs\\thealth-catalogs\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tCatalogs\thealth-catalogs\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("trino_nodes")
-      out=str_concat(out,str_concat("q\\tNodes\\thealth-nodes\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tNodes\thealth-nodes\t",esc_field(sql)))
       ?(str_len(out)>0){out=str_concat(out,"\n")}
       sql=packs.admin_raw("trino_queries")
-      out=str_concat(out,str_concat("q\\tQueries\\thealth-queries\\t",esc_field(sql)))
+      out=str_concat(out,str_concat("q\tQueries\thealth-queries\t",esc_field(sql)))
       ^out
     }
   }
   ?(slug=="compare"){
     out=""
     ?(str_len(out)>0){out=str_concat(out,"\n")}
-    out=str_concat(out,"a\\tSchema diff…\\tschema-diff")
+    out=str_concat(out,"a\tSchema diff…\tschema-diff")
     ?(str_len(out)>0){out=str_concat(out,"\n")}
-    out=str_concat(out,"a\\tSchema diff → DDL…\\tschema-diff-ddl")
+    out=str_concat(out,"a\tSchema diff → DDL…\tschema-diff-ddl")
     ?(str_len(out)>0){out=str_concat(out,"\n")}
-    out=str_concat(out,"a\\tData compare…\\tdata-compare")
+    out=str_concat(out,"a\tData compare…\tdata-compare")
     ?(str_len(out)>0){^out}
   }
   ?(slug=="connection"){
     out=""
     ?(str_len(out)>0){out=str_concat(out,"\n")}
-    out=str_concat(out,"a\\tEdit connection…\\tedit-connection")
+    out=str_concat(out,"a\tEdit connection…\tedit-connection")
     ?(str_len(out)>0){out=str_concat(out,"\n")}
-    out=str_concat(out,"a\\tDuplicate connection…\\tduplicate-connection")
+    out=str_concat(out,"a\tDuplicate connection…\tduplicate-connection")
     ?(str_len(out)>0){out=str_concat(out,"\n")}
-    out=str_concat(out,"a\\tDelete connection…\\tdelete-connection")
+    out=str_concat(out,"a\tDelete connection…\tdelete-connection")
     ?(str_len(out)>0){^out}
   }
   ?(slug=="dump-restore"){
     out=""
     ?(str_len(out)>0){out=str_concat(out,"\n")}
-    out=str_concat(out,"a\\tDump database\\tdump")
+    out=str_concat(out,"a\tDump database\tdump")
     ?(str_len(out)>0){out=str_concat(out,"\n")}
-    out=str_concat(out,"a\\tRestore dump…\\trestore")
+    out=str_concat(out,"a\tRestore dump…\trestore")
     ?(str_len(out)>0){^out}
   }
   ?(slug=="extensions"){
     out=""
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_extensions_installed")
-    out=str_concat(out,str_concat("q\\tInstalled\\textensions-installed\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tInstalled\textensions-installed\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_extensions_available")
-    out=str_concat(out,str_concat("q\\tAvailable\\textensions-available\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tAvailable\textensions-available\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
-    out=str_concat(out,"a\\tCREATE EXTENSION…\\tcreate-extension")
+    out=str_concat(out,"a\tCREATE EXTENSION…\tcreate-extension")
     ?(str_len(out)>0){out=str_concat(out,"\n")}
-    out=str_concat(out,"a\\tDROP EXTENSION…\\tdrop-extension")
+    out=str_concat(out,"a\tDROP EXTENSION…\tdrop-extension")
     ?(str_len(out)>0){^out}
   }
   ?(slug=="health"){
     out=""
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_health_overview")
-    out=str_concat(out,str_concat("q\\tOverview\\thealth-overview\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tOverview\thealth-overview\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_health_activity")
-    out=str_concat(out,str_concat("q\\tActivity\\thealth-activity\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tActivity\thealth-activity\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_health_blocking")
-    out=str_concat(out,str_concat("q\\tBlocking\\thealth-blocking\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tBlocking\thealth-blocking\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_health_waits")
-    out=str_concat(out,str_concat("q\\tWaits\\thealth-waits\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tWaits\thealth-waits\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_health_locks")
-    out=str_concat(out,str_concat("q\\tLocks\\thealth-locks\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tLocks\thealth-locks\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_health_bloat")
-    out=str_concat(out,str_concat("q\\tBloat\\thealth-bloat\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tBloat\thealth-bloat\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_health_indexes")
-    out=str_concat(out,str_concat("q\\tIndex health\\thealth-indexes\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tIndex health\thealth-indexes\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_health_statements")
-    out=str_concat(out,str_concat("q\\tTop SQL (pg_stat_statements)\\thealth-statements\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tTop SQL (pg_stat_statements)\thealth-statements\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_unused_indexes")
-    out=str_concat(out,str_concat("q\\tUnused indexes\\thealth-unused-idx\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tUnused indexes\thealth-unused-idx\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_vacuum_progress")
-    out=str_concat(out,str_concat("q\\tVacuum progress\\thealth-vacuum\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tVacuum progress\thealth-vacuum\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_bgwriter")
-    out=str_concat(out,str_concat("q\\tBgwriter\\thealth-bgwriter\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tBgwriter\thealth-bgwriter\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_long_queries")
-    out=str_concat(out,str_concat("q\\tLong queries (>5s)\\thealth-long\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tLong queries (>5s)\thealth-long\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_connections_by_db")
-    out=str_concat(out,str_concat("q\\tConnections by DB\\thealth-conn-db\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tConnections by DB\thealth-conn-db\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_backup_history")
-    out=str_concat(out,str_concat("q\\tBackup / archiver\\thealth-backup\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tBackup / archiver\thealth-backup\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
-    out=str_concat(out,"a\\tReset pg_stat_statements…\\treset-pg-stat-statements")
+    out=str_concat(out,"a\tReset pg_stat_statements…\treset-pg-stat-statements")
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_health_databases")
-    out=str_concat(out,str_concat("q\\tDatabases\\thealth-databases\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tDatabases\thealth-databases\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_replication_slots")
-    out=str_concat(out,str_concat("q\\tReplication slots\\thealth-repl-slots\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tReplication slots\thealth-repl-slots\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_stat_replication")
-    out=str_concat(out,str_concat("q\\tStat replication\\thealth-repl\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tStat replication\thealth-repl\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_prepared_xacts")
-    out=str_concat(out,str_concat("q\\tPrepared xacts\\thealth-prepared\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tPrepared xacts\thealth-prepared\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_tablespaces")
-    out=str_concat(out,str_concat("q\\tTablespaces\\thealth-tbs\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tTablespaces\thealth-tbs\t",esc_field(sql)))
     ?(str_len(out)>0){^out}
   }
   ?(slug=="maintenance"){
     out=""
     ?(str_len(out)>0){out=str_concat(out,"\n")}
-    out=str_concat(out,"a\\tVacuum (analyze) table…\\tvacuum-analyze")
+    out=str_concat(out,"a\tVacuum (analyze) table…\tvacuum-analyze")
     ?(str_len(out)>0){out=str_concat(out,"\n")}
-    out=str_concat(out,"a\\tVacuum FULL table…\\tvacuum-full")
+    out=str_concat(out,"a\tVacuum FULL table…\tvacuum-full")
     ?(str_len(out)>0){out=str_concat(out,"\n")}
-    out=str_concat(out,"a\\tVacuum FULL ANALYZE table…\\tvacuum-full-analyze")
+    out=str_concat(out,"a\tVacuum FULL ANALYZE table…\tvacuum-full-analyze")
     ?(str_len(out)>0){out=str_concat(out,"\n")}
-    out=str_concat(out,"a\\tAnalyze table…\\tanalyze-table")
+    out=str_concat(out,"a\tAnalyze table…\tanalyze-table")
     ?(str_len(out)>0){out=str_concat(out,"\n")}
-    out=str_concat(out,"a\\tReindex table…\\treindex-table")
+    out=str_concat(out,"a\tReindex table…\treindex-table")
     ?(str_len(out)>0){^out}
   }
   ?(slug=="roles"){
     out=""
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_roles_users")
-    out=str_concat(out,str_concat("q\\tUsers (login)\\troles-users\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tUsers (login)\troles-users\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_roles_cascade")
-    out=str_concat(out,str_concat("q\\tRoles (cascade)\\troles-groups\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tRoles (cascade)\troles-groups\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_roles_flags")
-    out=str_concat(out,str_concat("q\\tRole flags\\troles-flags\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tRole flags\troles-flags\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_roles_table_grants")
-    out=str_concat(out,str_concat("q\\tTable grants\\troles-grants\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tTable grants\troles-grants\t",esc_field(sql)))
     ?(str_len(out)>0){out=str_concat(out,"\n")}
-    out=str_concat(out,"a\\tGRANT / REVOKE…\\tgrant-revoke")
+    out=str_concat(out,"a\tGRANT / REVOKE…\tgrant-revoke")
     ?(str_len(out)>0){^out}
   }
   ?(slug=="settings"){
     out=""
     ?(str_len(out)>0){out=str_concat(out,"\n")}
     sql=packs.admin_raw("pg_settings_subset")
-    out=str_concat(out,str_concat("q\\tpg_settings (subset)\\tsettings\\t",esc_field(sql)))
+    out=str_concat(out,str_concat("q\tpg_settings (subset)\tsettings\t",esc_field(sql)))
     ?(str_len(out)>0){^out}
   }
   ""
