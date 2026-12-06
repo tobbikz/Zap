@@ -81,10 +81,29 @@ i conn
   cli_run_env("", "sqlite3", argv, "")
 }
 
+.f duckdb(sql:S,tuples:I)>S/io{
+  /// DuckDB CLI: `-list` + `-header` mirrors sqlite grid parsing.
+  path:=conn.conn_prop("database")
+  ?(str_len(path)==0){path=":memory:"}
+  argv:=""
+  ?(tuples!=0){
+    argv=str_concat(argv,argv_line("-list"))
+    argv=str_concat(argv,argv_line("-noheader"))
+  }:{
+    argv=str_concat(argv,argv_line("-header"))
+    argv=str_concat(argv,argv_line("-list"))
+  }
+  argv=str_concat(argv,argv_line(path))
+  argv=str_concat(argv,argv_line("-c"))
+  argv=str_concat(argv,argv_line(sql))
+  cli_run_env("", "duckdb", argv, "")
+}
+
 .f run(dbn:S,sql:S,tuples:I)>S/io{
   d:=conn.conn_prop("driver_id")
   ?(d=="postgres"){^psql(dbn,sql,tuples)}
   ?(d=="mysql"){^mysql(dbn,sql,tuples)}
   ?(d=="sqlite"){^sqlite(sql,tuples)}
+  ?(d=="duckdb"){^duckdb(sql,tuples)}
   str_concat("err:driver `",str_concat(d,"` parked — use Lyn sql_on"))
 }

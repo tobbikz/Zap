@@ -1,0 +1,8 @@
+m compare_ops
+/// Schema diff without pulling ide_db.studio (avoids `page` typeclash in studio).
+i ide_db.compare
+.f schema_diff(spec:S)>S/io,fs{
+  s:=spec
+  ?(str_len(s)==0){s="public..public"}
+  ide_db.compare.run_schema_diff(s)
+}

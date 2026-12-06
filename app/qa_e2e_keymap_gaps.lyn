@@ -1,0 +1,35 @@
+m qa_e2e_keymap_gaps
+i datasources
+i studio
+i tree
+i result
+f main()>U/io,fs,tui{
+  _ld:=datasources.load()
+  _tb:=tree.boot()
+  _:=studio.lyn_exec("SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3")
+  print(str_concat("rows=",str_int(result.row_count())))
+  print(str_concat("pin=",str_int(studio.toggle_pin_columns())))
+  print(str_concat("pin2=",str_int(studio.toggle_pin_columns())))
+  print(str_concat("export_sql=",studio.export_sql()))
+  print(str_concat("chart=",studio.chart_results()))
+  studio.toggle_help()
+  print(str_concat("help_modal=",str_int(tui_modal_open())))
+  tui_modal_clear()
+  studio.toggle_discover()
+  print(str_concat("discover_modal=",str_int(tui_modal_open())))
+  tui_modal_clear()
+  studio.open_results_actions()
+  print(str_concat("actions_modal=",str_int(tui_modal_open())))
+  tui_modal_clear()
+  studio.open_console_database()
+  print(str_concat("db_console=",str_slice(studio.console(),0,40)))
+  studio.open_console_schema()
+  print(str_concat("schema_console=",str_slice(studio.console(),0,40)))
+  studio.search_everywhere()
+  tui_modal_clear()
+  dump:=studio.admin_action("dump")
+  print(str_concat("dump=",dump))
+  diff:=studio.admin_action("schema-diff")
+  print(str_concat("schema_diff=",diff))
+  print("qa_e2e_keymap_gaps_ok")
+}

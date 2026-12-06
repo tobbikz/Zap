@@ -303,29 +303,43 @@ m result
 .f set_row(i:I,tsv:S)>U/io{dset(str_concat("result.row.",str_int(i)),tsv)}
 
 .f store_lines_blob(blob:S)>U/io{
+  /// Single-pass split — avoid O(n²) `line_at` rescans.
   clear_lines()
   ?(str_len(blob)>0){
-    n:=line_count(blob)
     i:=0
-    @(i<n){
-      dset(str_concat("result.line.",str_int(i)),line_at(blob,i))
-      i=(i+1)
+    start:=0
+    ri:=0
+    n:=str_len(blob)
+    @(i<=n){
+      ?(i==n){
+        dset(str_concat("result.line.",str_int(ri)),str_slice(blob,start,n))
+        ri=(ri+1)
+        i=(n+1)
+      }:{
+        ?(char_at(blob,i)=="\n"){
+          dset(str_concat("result.line.",str_int(ri)),str_slice(blob,start,i))
+          ri=(ri+1)
+          start=(i+1)
+          i=(i+1)
+        }:{i=(i+1)}
+      }
     }
-    diset("result.nlines",n)
+    diset("result.nlines",ri)
   }
 }
 
 .f parse_pipe_into_rows(blob:S)>I/io{
+  /// Uses cached `result.line.*` from `store_lines_blob` (blob arg kept for API).
   clear_rows()
   dset("result.headers","")
   diset("result.ncols",0)
-  n:=line_count(blob)
+  n:=diget("result.nlines",0)
   ?(n==0){^0}
   pipe_n:=0
   i:=0
   ln:=""
   @(i<n){
-    ln=line_at(blob,i)
+    ln=raw_line(i)
     ?(has_sub(ln,"|")!=0){pipe_n=(pipe_n+1)}
     i=(i+1)
   }
@@ -334,7 +348,7 @@ m result
   got_h:=0
   i=0
   @(i<n){
-    ln=line_at(blob,i)
+    ln=raw_line(i)
     ?(has_sub(ln,"|")!=0){
       ?(got_h==0){
         header=split_cells_tsv(ln)
@@ -361,18 +375,31 @@ m result
 }
 
 .f nonempty_lines(text:S)>S{
+  /// Single-pass filter of blank lines.
   ?(str_len(text)==0){^""}
   out:=""
-  n:=line_count(text)
-  i:=0
-  ln:=""
   first:=1
-  @(i<n){
-    ln=line_at(text,i)
-    ?(str_len(trim_ws(ln))>0){
-      ?(first==1){out=ln first=0}:{out=str_concat(out,str_concat("\n",ln))}
+  i:=0
+  start:=0
+  n:=str_len(text)
+  ln:=""
+  @(i<=n){
+    ?(i==n){
+      ln=str_slice(text,start,n)
+      ?(str_len(trim_ws(ln))>0){
+        ?(first==1){out=ln first=0}:{out=str_concat(out,str_concat("\n",ln))}
+      }
+      i=(n+1)
+    }:{
+      ?(char_at(text,i)=="\n"){
+        ln=str_slice(text,start,i)
+        ?(str_len(trim_ws(ln))>0){
+          ?(first==1){out=ln first=0}:{out=str_concat(out,str_concat("\n",ln))}
+        }
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
     }
-    i=(i+1)
   }
   out
 }
@@ -382,7 +409,7 @@ m result
   clear_rows()
   dset("result.headers","")
   diset("result.ncols",0)
-  n:=line_count(blob)
+  n:=diget("result.nlines",0)
   ?(n==0){^0}
   i:=0
   header:=""
@@ -390,7 +417,7 @@ m result
   cells:=""
   ri:=0
   @(i<n){
-    ln=trim_ws(line_at(blob,i))
+    ln=trim_ws(raw_line(i))
     ?(str_len(ln)>0){
       ?(is_sep_line(ln)==0){
         /// Skip txn wrappers / notices that are not result headers.

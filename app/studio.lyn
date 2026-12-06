@@ -706,6 +706,211 @@ i osutil
   diset("studio.density",0)
   0
 }
+.f toggle_pin_columns()>I/io{
+  p:=diget("studio.pin_cols",0)
+  ?(p==0){
+    diset("studio.pin_cols",1)
+    set_status("pin columns · on")
+    ^1
+  }
+  diset("studio.pin_cols",0)
+  set_status("pin columns · off")
+  0
+}
+.f help_text()>S{
+  "Zap Studio\n\nq quit · ? help · Space discover\nF5/r run · E explain · Tab panes\nx CSV · X SQL export · c chart · a results actions\np pin cols · f density · n/b page · l limit\nT/C/R txn · u apply · U undo · I/D row\nS search · d database SQL · s schema SQL\nDump/Restore/SchemaDiff via Admin or keymap"
+}
+.f toggle_help()>U/io,tui{
+  tui_modal("Help",help_text())
+  set_status("help")
+}
+.f discover_text()>S{
+  "Discover\n\nAdmin: Health · Roles · Extensions · Maintenance\nConnection · Dump & restore · Compare\nSaved · History · Settings\n\nExplorer: tables/views · / filter · z collapse\nResults: yank y/Y · Enter inspect · e edit"
+}
+.f toggle_discover()>U/io,tui{
+  tui_modal("Discover",discover_text())
+  set_status("discover")
+}
+.f open_results_actions()>U/io,tui{
+  body:="Results actions\n\n[x] Export CSV\n[X] Export SQL inserts\n[c] Chart active column\n[p] Pin columns\n[y] Yank cell · [Y] Yank row\n[Enter] Inspect cell\n[u] Apply edits · [U] Undo"
+  tui_modal("Results",body)
+  set_status("results actions")
+}
+.f open_console_database()>U/io{
+  d:=datasources.conn_prop("driver_id")
+  db:=tree.active_db()
+  ?(str_len(db)==0){db=datasources.default_db()}
+  sql:=""
+  ?(d=="postgres"){sql=str_concat("SELECT current_database(), current_schemas(true);\n-- \\c ",db)}
+  ?(d=="mysql"){sql=str_concat("SELECT DATABASE();\nUSE ",str_concat(db,";"))}
+  ?(d=="sqlite"){sql="PRAGMA database_list;"}
+  ?(d=="duckdb"){sql="SELECT current_database();"}
+  ?(str_len(sql)==0){sql=str_concat("-- active database: ",db)}
+  set_console(sql)
+  set_status(str_concat("console · database ",db))
+}
+.f open_console_schema()>U/io{
+  d:=datasources.conn_prop("driver_id")
+  sql:=""
+  ?(d=="postgres"){sql="SHOW search_path;\n-- SET search_path TO public;"}
+  ?(d=="mysql"){sql="SELECT DATABASE();\nSHOW TABLES;"}
+  ?(d=="sqlite"){sql="SELECT name FROM sqlite_master WHERE type='table' ORDER BY 1;"}
+  ?(d=="duckdb"){sql="SHOW TABLES;"}
+  ?(str_len(sql)==0){sql="-- schema helpers follow active driver"}
+  set_console(sql)
+  set_status("console · schema")
+}
+.f search_everywhere()>U/io,tui{
+  /// Reuse Explorer filter entry — type to narrow tree.
+  set_status("search · type in Explorer filter (/)")
+  tui_modal("Search", "Press Esc, then / in Explorer to filter objects.\nPalette (P) for commands.")
+}
+.f col_cells_pipe()>S/io{
+  ?(result.has_grid()==0){^""}
+  col:=sql_result_col()
+  n:=result.row_count()
+  out:=""
+  i:=0
+  line:=""
+  cell:=""
+  @(i<n){
+    line=result.row_tsv(i)
+    /// nth tab-separated field
+    start:=0
+    cidx:=0
+    j:=0
+    m:=str_len(line)
+    @(j<=m){
+      ?(j==m){
+        ?(cidx==col){cell=str_slice(line,start,m)}
+        j=(m+1)
+      }:{
+        ?(str_slice(line,j,(j+1))=="\t"){
+          ?(cidx==col){cell=str_slice(line,start,j) j=(m+1)}:{cidx=(cidx+1) start=(j+1) j=(j+1)}
+        }:{j=(j+1)}
+      }
+    }
+    ?(i==0){out=cell}:{out=str_concat(out,str_concat("|",cell))}
+    i=(i+1)
+  }
+  out
+}
+.f chart_results()>S/io,tui{
+  ?(result.has_grid()==0){set_status("chart · no grid") ^"err"}
+  h:=result.headers_tsv()
+  col:=sql_result_col()
+  /// header name
+  start:=0
+  cidx:=0
+  j:=0
+  m:=str_len(h)
+  cname:="col"
+  @(j<=m){
+    ?(j==m){
+      ?(cidx==col){cname=str_slice(h,start,m)}
+      j=(m+1)
+    }:{
+      ?(str_slice(h,j,(j+1))=="\t"){
+        ?(cidx==col){cname=str_slice(h,start,j) j=(m+1)}:{cidx=(cidx+1) start=(j+1) j=(j+1)}
+      }:{j=(j+1)}
+    }
+  }
+  cells:=col_cells_pipe()
+  /// simple ascii bars for numeric-ish cells
+  body:=str_concat("Chart · ",str_concat(cname,"\n\n"))
+  i:=0
+  n:=str_len(cells)
+  start=0
+  cell:=""
+  ri:=0
+  @(i<=n){
+    ?(i==n){
+      cell=str_slice(cells,start,n)
+      body=str_concat(body,str_concat("#",str_concat(str_int(ri),str_concat(" ",str_concat(cell,"\n")))))
+      i=(n+1)
+    }:{
+      ?(str_slice(cells,i,(i+1))=="|"){
+        cell=str_slice(cells,start,i)
+        body=str_concat(body,str_concat("#",str_concat(str_int(ri),str_concat(" ",str_concat(cell,"\n")))))
+        ri=(ri+1)
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  tui_modal("Chart",body)
+  set_status(str_concat("chart · ",cname))
+  "ok"
+}
+.f export_sql()>S/io,fs{
+  ?(result.has_grid()==0){set_status("export sql · no grid") ^"err"}
+  table:=dget("studio.table_name")
+  ?(str_len(table)==0){table="t"}
+  h:=result.headers_tsv()
+  cols:=""
+  /// rewrite tabs → commas for column list
+  i:=0
+  n:=str_len(h)
+  @(i<n){
+    ?(str_slice(h,i,(i+1))=="\t"){cols=str_concat(cols,",")}:{cols=str_concat(cols,str_slice(h,i,(i+1)))}
+    i=(i+1)
+  }
+  out:=""
+  rn:=result.row_count()
+  r:=0
+  line:=""
+  vals:=""
+  @(r<rn){
+    line=result.row_tsv(r)
+    vals=""
+    i=0
+    n=str_len(line)
+    start:=0
+    first:=1
+    part:=""
+    @(i<=n){
+      ?(i==n){
+        part=str_slice(line,start,n)
+        ?(first==1){vals=str_concat("'",str_concat(part,"'")) first=0}:{vals=str_concat(vals,str_concat(",'",str_concat(part,"'")))}
+        i=(n+1)
+      }:{
+        ?(str_slice(line,i,(i+1))=="\t"){
+          part=str_slice(line,start,i)
+          ?(first==1){vals=str_concat("'",str_concat(part,"'")) first=0}:{vals=str_concat(vals,str_concat(",'",str_concat(part,"'")))}
+          start=(i+1)
+          i=(i+1)
+        }:{i=(i+1)}
+      }
+    }
+    out=str_concat(out,str_concat("INSERT INTO ",str_concat(table,str_concat(" (",str_concat(cols,str_concat(") VALUES (",str_concat(vals,");\n")))))))
+    r=(r+1)
+  }
+  path:=osutil.cache_file("zap-export.sql")
+  write_file(path,out)
+  set_status(str_concat("exported ",path))
+  path
+}
+.f zap_bin()>S/io{
+  b:=env_get("ZAP_BIN")
+  ?(str_len(b)>0){^b}
+  osutil.join(osutil.home(),"Projects/zap/target/debug/zap")
+}
+.f zap_root()>S/io{
+  r:=env_get("ZAP_ROOT")
+  ?(str_len(r)>0){^r}
+  pwd:=env_get("PWD")
+  ?(str_len(pwd)>0){^pwd}
+  osutil.join(osutil.home(),"Projects/zap")
+}
+.f schema_diff_run(spec:S)>S/io,fs{
+  sp:=spec
+  ?(str_len(sp)==0){sp="public..public"}
+  _w:=write_file(osutil.cache_file("schema-diff-spec.txt"),sp)
+  argv:=argv_rs("app/_run_schema_diff.lyn")
+  r:=cli_run_env(zap_root(),zap_bin(),argv,"")
+  ?(str_len(r)>=4){?(str_slice(r,0,4)=="err:"){^r}}
+  r
+}
 .f insert_result_row()>I/io{
   ?(str_len(dget("studio.table_name"))==0){set_status("insert row · open a table first") ^(0-1)}
   ?(result.has_grid()==0){set_status("insert row · no result grid") ^(0-1)}
@@ -836,7 +1041,8 @@ i osutil
   user:=datasources.conn_prop("user")
   dbn:=tree.active_db()
   ?(str_len(dbn)==0){dbn=datasources.conn_prop("database")}
-  argv:=str_concat(argv_rs("-h"),str_concat(argv_rs(host),str_concat(argv_rs("-p"),str_concat(argv_rs(port),str_concat(argv_rs("-U"),str_concat(argv_rs(user),str_concat(argv_rs("-d"),str_concat(argv_rs(dbn),str_concat(argv_rs("-f"),argv_rs(outp))))))))))
+  /// `--clean --if-exists` so Restore dump is idempotent against an existing DB.
+  argv:=str_concat(argv_rs("-h"),str_concat(argv_rs(host),str_concat(argv_rs("-p"),str_concat(argv_rs(port),str_concat(argv_rs("-U"),str_concat(argv_rs(user),str_concat(argv_rs("-d"),str_concat(argv_rs(dbn),str_concat(argv_rs("--clean"),str_concat(argv_rs("--if-exists"),str_concat(argv_rs("-f"),argv_rs(outp))))))))))))
   env:=""
   pw:=datasources.conn_prop("password")
   ?(str_len(pw)>0){env=str_concat("PGPASSWORD=",pw)}
@@ -847,17 +1053,27 @@ i osutil
 .f pg_restore_active()>S/io,fs{
   d:=datasources.conn_prop("driver_id")
   outp:=dump_out_path()
+  r:=""
+  argv:=""
+  ?(d=="sqlite"){
+    dbfile:=datasources.conn_prop("database")
+    /// sqlite3 `.read` loads SQL dump into the file DB.
+    argv=str_concat(argv_rs(dbfile),str_concat(argv_rs(".read"),argv_rs(outp)))
+    r=cli_run_env("","sqlite3",argv,"")
+    ?(str_len(r)>=4){?(str_slice(r,0,4)=="err:"){^str_concat("restore failed: ",str_slice(r,4,str_len(r)))}}
+    ^outp
+  }
   ?(d!="postgres"){^str_concat("restore unsupported for ",d)}
   host:=datasources.conn_prop("host")
   port:=datasources.conn_prop("port")
   user:=datasources.conn_prop("user")
   dbn:=tree.active_db()
   ?(str_len(dbn)==0){dbn=datasources.conn_prop("database")}
-  argv:=str_concat(argv_rs("-h"),str_concat(argv_rs(host),str_concat(argv_rs("-p"),str_concat(argv_rs(port),str_concat(argv_rs("-U"),str_concat(argv_rs(user),str_concat(argv_rs("-d"),str_concat(argv_rs(dbn),str_concat(argv_rs("-v"),str_concat(argv_rs("ON_ERROR_STOP=1"),str_concat(argv_rs("-f"),argv_rs(outp))))))))))))
+  argv=str_concat(argv_rs("-h"),str_concat(argv_rs(host),str_concat(argv_rs("-p"),str_concat(argv_rs(port),str_concat(argv_rs("-U"),str_concat(argv_rs(user),str_concat(argv_rs("-d"),str_concat(argv_rs(dbn),str_concat(argv_rs("-v"),str_concat(argv_rs("ON_ERROR_STOP=1"),str_concat(argv_rs("-f"),argv_rs(outp))))))))))))
   env:=""
   pw:=datasources.conn_prop("password")
   ?(str_len(pw)>0){env=str_concat("PGPASSWORD=",pw)}
-  r:=cli_run_env("","psql",argv,env)
+  r=cli_run_env("","psql",argv,env)
   ?(str_len(r)>=4){?(str_slice(r,0,4)=="err:"){^str_concat("restore failed: ",str_slice(r,4,str_len(r)))}}
   outp
 }
@@ -896,16 +1112,18 @@ i osutil
   ?(slug=="schema-diff"){
     spec:=admin_tree.action_sql("schema-diff-seed",datasources.conn_prop("driver_id"),tree.active_db())
     ?(str_len(spec)==0){spec="public..public"}
-    set_console(str_concat("-- schema diff seed · ",str_concat(spec,"\n-- run compare_smoke / dump_ops.schema_diff for full diff")))
-    set_status(str_concat("schema-diff · ",spec))
-    ^"prompt"
+    r=schema_diff_run(spec)
+    set_console(str_concat("-- schema diff · ",str_concat(spec,str_concat("\n",r))))
+    set_status(str_concat("schema-diff · ",r))
+    ^r
   }
   ?(slug=="schema-diff-ddl"){
     spec2:=admin_tree.action_sql("schema-diff-seed",datasources.conn_prop("driver_id"),tree.active_db())
     ?(str_len(spec2)==0){spec2="public..public"}
-    set_console(str_concat("-- schema diff DDL seed · ",spec2))
-    set_status(str_concat("schema-diff-ddl · ",spec2))
-    ^"prompt"
+    r=schema_diff_run(spec2)
+    set_console(str_concat("-- schema diff DDL · ",str_concat(spec2,str_concat("\n-- ",str_concat(r,"\n-- review before applying DDL")))))
+    set_status(str_concat("schema-diff-ddl · ",r))
+    ^r
   }
   ?(slug=="data-compare"){
     dspec:=admin_tree.action_sql("data-compare-seed",datasources.conn_prop("driver_id"),tree.active_db())

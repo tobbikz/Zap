@@ -1,0 +1,17 @@
+m _run_schema_diff
+/// One-shot schema-diff runner (invoked by studio via `zap app/_run_schema_diff.lyn`).
+/// Spec file: ~/.cache/zap-lyn/schema-diff-spec.txt (default public..public).
+i datasources
+i ide_db.compare
+i osutil
+f main()>U/io,fs{
+  _:=datasources.load()
+  spec:=read_file_soft(osutil.cache_file("schema-diff-spec.txt"))
+  ?(str_len(spec)==0){spec="public..public"}
+  /// trim trailing newline
+  n:=str_len(spec)
+  ?(n>0){
+    ?(str_slice(spec,(n-1),n)=="\n"){spec=str_slice(spec,0,(n-1))}
+  }
+  print(ide_db.compare.run_schema_diff(spec))
+}
