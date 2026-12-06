@@ -22,7 +22,13 @@ i wire
   tui_footer(theme.footer_db_home())
 }
 .f status_chrome()>S/io,tui{
+  /// Busy scans own their chrome — keep footer clean.
+  ?(tree.folder_loading()==1){^""}
+  ?(studio.open_loading()==1){^""}
+  ?(tree.structure_pending()==1){^""}
   st:=studio.status()
+  ?(str_len(st)>=7){?(str_slice(st,0,7)=="loading"){^st}}
+  ?(str_len(st)>=7){?(str_slice(st,0,7)=="opening"){^st}}
   ?(str_len(st)>=3){?(str_slice(st,0,3)=="err"){^str_concat(str_concat(zap_icons.err()," "),st)}}
   n:=str_len(st)
   ?(n>=3){?(str_slice(st,(n-3),n)=="err"){^str_concat(str_concat(zap_icons.err()," "),st)}}
@@ -30,37 +36,77 @@ i wire
   str_concat(str_concat(zap_icons.ok()," "),st)
 }
 
-.f draw_console_body(sql:S,edit_mode:I)>U/tui{
-  /// Split on newlines so each console line is its own TUI node.
+.f draw_console_body(sql:S,edit_mode:I)>U/tui,io{
+  /// Caret + range selection via tui_sql_edit_line.
+  caret:=studio.console_caret()
+  slo:=studio.console_sel_lo()
+  shi:=studio.console_sel_hi()
   i:=0
   n:=str_len(sql)
   start:=0
   lines:=0
   part:=""
+  cc:=(0-1)
+  a:=(0-1)
+  b:=(0-1)
   @(i<=n){
     ?(i==n){
       part=str_slice(sql,start,n)
-      ?(edit_mode==2){tui_line(str_concat(part,"▌"))}:{tui_line(part)}
+      ?(edit_mode==2){
+        cc=(0-1)
+        ?(caret>=start){?(caret<=n){cc=(caret-start)}}
+        a=(0-1)
+        b=(0-1)
+        ?(slo>=0){
+          ?(shi>start){?(slo<n){
+            a=(slo-start)
+            ?(a<0){a=0}
+            b=(shi-start)
+            ?(b<0){b=0}
+            ?(b>str_len(part)){b=str_len(part)}
+          }}
+        }
+        tui_sql_edit_line(part,cc,a,b)
+      }:{tui_sql_line(part,0,0)}
       lines=(lines+1)
       i=(n+1)
     }:{
       ?(str_slice(sql,i,(i+1))=="\n"){
         part=str_slice(sql,start,i)
-        tui_line(part)
+        ?(edit_mode==2){
+          cc=(0-1)
+          ?(caret>=start){?(caret<=i){cc=(caret-start)}}
+          a=(0-1)
+          b=(0-1)
+          ?(slo>=0){
+            ?(shi>start){?(slo<i){
+              a=(slo-start)
+              ?(a<0){a=0}
+              b=(shi-start)
+              ?(b<0){b=0}
+              ?(b>str_len(part)){b=str_len(part)}
+            }}
+          }
+          tui_sql_edit_line(part,cc,a,b)
+        }:{tui_sql_line(part,0,0)}
         lines=(lines+1)
         start=(i+1)
         i=(i+1)
       }:{i=(i+1)}
     }
   }
-  ?(lines==0){?(edit_mode==2){tui_line("▌")}:{tui_line("")}}
+  ?(lines==0){?(edit_mode==2){tui_sql_edit_line("",0,(0-1),(0-1))}:{tui_sql_line("",0,0)}}
+  ?(edit_mode==2){
+    g:=studio.console_suggest()
+    ?(str_len(g)>0){tui_line(str_concat("Tab → ",g))}
+  }
 }
 
 .f draw_studio(theme_i:I,pane:I,edit_mode:I)>U/tui,io{
-  /// Resolve deferred Structure (COLUMNS) after 3s idle.
-  _st:=tree.structure_tick()
+  /// Ticks run on idle only — never block mid-paint (keeps scan fluid).
   tui_clear()
   tui_layout("studio")
+  studio.apply_layout(pane)
   tui_theme(theme.theme_name(theme_i))
   tui_masthead("Zap")
   tui_header_right(datasources.conn_name())
@@ -79,33 +125,73 @@ i wire
   filt:=tree.filter()
   tui_pane("Explorer",fe)
   ?(filt!=""){tui_line(str_concat("/ ",filt))}
-  ti:=0
-  @(ti<ntree){mark:=0 ?(ti==sel){mark=1} tui_list_row(mark,tree.label(ti)) ti=(ti+1)}
+  /// Paint a window around selection — full tree every frame caused flicker.
+  view_h:=24
+  start:=(sel-(view_h/2))
+  ?(start<0){start=0}
+  end:=(start+view_h)
+  ?(end>ntree){end=ntree start=(end-view_h) ?(start<0){start=0}}
+  ti:=start
+  @(ti<end){
+    ?(tree.kind(ti)=="folder_load"){
+      /// Same OpenCode ■/⬝ scan as Structure.
+      tui_scan_indented(2,str_concat("loading ",tree.folder_load_label()))
+    }:{
+      mark:=0 ?(ti==sel){mark=1}
+      tui_list_row(mark,tree.label(ti))
+    }
+    ti=(ti+1)
+  }
   ?(tree.structure_count()==0){
     sk:=tree.kind(sel)
     ?(sk=="table"){_ph:=tree.structure_placeholder()}:{?(sk=="view"){_ph2:=tree.structure_placeholder()}:{0}}
   }
-  tui_pane(tree.structure_title(),fs)
+  /// Prefix keeps lyn-tui pane router on Structure even for dynamic mastheads.
+  stitle:=tree.structure_title()
+  ?(str_len(stitle)>=9){?(str_slice(stitle,0,9)=="structure"){tui_pane(stitle,fs)}:{tui_pane(str_concat("structure · ",stitle),fs)}}:{tui_pane(str_concat("structure · ",stitle),fs)}
+  /// OpenCode blocks live in Structure (folder expand + columns dwell).
+  ?(tree.folder_loading()==1){tui_scan_line(str_concat("loading ",tree.folder_load_label()))}
+  ?(tree.structure_pending()==1){tui_scan_line("loading structure")}
   sn:=tree.structure_count()
-  ?(sn==0){tui_line("· no structure ·")}
+  ?(sn==0){?(tree.folder_loading()==0){?(tree.structure_pending()==0){tui_line("· no structure ·")}}}
   si:=0
-  @(si<sn){tui_line(tree.structure_line(si)) si=(si+1)}
+  ln:=""
+  @(si<sn){
+    ln=tree.structure_line(si)
+    ?(str_len(ln)>0){
+      ?(str_slice(ln,0,1)=="§"){tui_section(str_slice(ln,1,str_len(ln)))}:{
+        ?(str_len(ln)>=6){?(str_slice(ln,0,6)=="◆SCAN◆"){tui_scan_line(str_slice(ln,7,str_len(ln)))}:{tui_line(ln)}}:{tui_line(ln)}
+      }
+    }
+    si=(si+1)
+  }
   lim:=studio.limit()
   sql:=studio.console()
   tui_pane("console",fc)
-  tui_line("1:Query")
-  tui_line(str_concat(str_concat(zap_icons.run_glyph()," F5 · t begin · b "),str_concat(tree.active_db(),str_concat(" · lim ",str_concat(str_int(lim)," Alt-L")))))
+  tui_line(str_concat(str_concat("tab ",str_concat(str_int((studio.tab_index()+1)),str_concat("/",str_int(studio.tab_count())))),str_concat(" · schema ",studio.schema_chip())))
+  tui_line(str_concat(str_concat(zap_icons.run_glyph()," Ctrl-Enter · Ctrl-T/Y/R · Ctrl-B "),str_concat(tree.active_db(),str_concat(" · lim ",str_concat(str_int(lim)," Ctrl-L")))))
+  lr:=studio.last_run_summary()
+  ?(str_len(lr)>0){tui_line(str_concat(str_concat(zap_icons.ok()," last run · "),lr))}
   draw_console_body(sql,edit_mode)
   page:=studio.page()
   tui_pane("results",fr)
-  tui_line(studio.filter_bar())
-  ?(edit_mode==3){tui_line(str_concat("WHERE ▌",studio.where_sql()))}
-  ?(edit_mode==4){tui_line(str_concat("ORDER ▌",studio.order_sql()))}
-  ?(edit_mode==5){tui_line(str_concat("CELL ▌",studio.cell_edit_draft()))}
-  n:=result.nlines()
-  ?(n==0){tui_line("F5 run · Enter open table/Admin")}:{tui_results_grid() tui_line(str_concat("page ",str_concat(str_int(page),str_concat(" · lim ",str_int(lim)))))}
+  ?(studio.open_loading()==1){
+    tui_scan_line(str_concat("loading ",studio.open_label()))
+    tui_line(str_concat(studio.open_label()," · fetching rows…"))
+  }:{
+    tui_line(studio.results_chrome())
+    _lr2:=studio.last_run_summary()
+    ?(str_len(_lr2)>0){tui_line(str_concat(str_concat(zap_icons.ok()," last run · "),_lr2))}
+    tui_line(str_concat("▸ output · ",studio.output_text()))
+    ?(edit_mode==3){tui_line(str_concat("WHERE ▌",studio.where_sql()))}
+    ?(edit_mode==4){tui_line(str_concat("ORDER ▌",studio.order_sql()))}
+    ?(edit_mode==5){tui_line(str_concat("CELL ▌",studio.cell_edit_draft()))}
+    n:=result.nlines()
+    ?(n==0){tui_line("F5 run · Enter open table/Admin")}:{tui_results_grid() tui_line(str_concat("page ",str_concat(str_int(page),str_concat(" · lim ",str_int(lim)))))}
+  }
   tui_footer_brand("Zap")
-  ?(filt!=""){tui_footer(str_concat("filter / ",str_concat(filt," · Esc clear · Enter keep")))}:{?(edit_mode==3){tui_footer("WHERE edit · Enter apply · Esc cancel · Backspace")}:{?(edit_mode==4){tui_footer("ORDER BY edit · Enter apply · Esc cancel · Backspace")}:{?(edit_mode==5){tui_footer("cell edit · Enter queue · u apply pending · Esc cancel")}:{?(edit_mode==2){tui_footer("console insert · Esc normal · F5 run")}:{tui_footer(theme.footer_studio(pane))}}}}}
+  ?(filt!=""){tui_footer(str_concat("filter / ",str_concat(filt," · Esc clear · Enter keep")))}:{?(edit_mode==3){tui_footer("WHERE edit · Enter apply · Esc cancel · Backspace")}:{?(edit_mode==4){tui_footer("ORDER BY edit · Enter apply · Esc cancel · Backspace")}:{?(edit_mode==5){tui_footer("cell edit · Enter write · u apply pending · Esc cancel")}:{?(edit_mode==2){?(studio.console_selected()==1){tui_footer("console · SELECTED · Backspace clear all · Esc · F5")}:{?(studio.in_txn()==1){tui_footer("TXN · Ctrl-Y commit · Ctrl-R rollback · Tab complete · Ctrl-Z undo · F5 · Esc")}:{tui_footer("console · Tab → hint · Ctrl-B db · Ctrl-L lim · Ctrl-Enter run · Ctrl-Z undo")}}}:{tui_footer(theme.footer_studio(pane))}}}}}
+  ?(studio.picker_active()==1){studio.picker_paint()}
 }
 .f draw_palette()>U/tui{
   tui_clear()
@@ -151,7 +237,7 @@ i wire
   paint(surface,pane,theme_i,home_tab,palette_on,edit_mode)
   tui_present()
   ?(live==0){tui_push_key("Enter") tui_push_key("Down") tui_push_key("Enter") tui_push_key("Down") tui_push_key("Enter") tui_push_key("Down") tui_push_key("Enter") tui_push_key("r") tui_push_key("E") tui_push_key("?") tui_push_key("Esc") tui_push_key(" ") tui_push_key("Esc") tui_push_key("c") tui_push_key("Esc") tui_push_key("a") tui_push_key("Esc") tui_push_key("p") tui_push_key("P") tui_push_key("Esc") tui_push_key("h") tui_push_key("q")}
-  @(running==1){#tui_poll_key(){Some(k)>{?(filter_on==1){?(k=="Esc"){filter_on=0 tree.filter_clear()}:{?(k=="Enter"){filter_on=0}:{?(k=="Backspace"){tree.filter_backspace()}:{tree.filter_push(k)}}}}:{?(edit_mode==3){?(k=="Esc"){edit_mode=0}:{?(k=="Enter"){_af:=studio.apply_filters() edit_mode=0 pane=3}:{?(k=="Backspace"){studio.where_backspace()}:{studio.where_push(k)}}}}:{?(edit_mode==4){?(k=="Esc"){edit_mode=0}:{?(k=="Enter"){_ao:=studio.apply_filters() edit_mode=0 pane=3}:{?(k=="Backspace"){studio.order_backspace()}:{studio.order_push(k)}}}}:{?(edit_mode==5){?(k=="Esc"){edit_mode=0}:{?(k=="Enter"){_cc:=studio.cell_edit_confirm() edit_mode=0 pane=3}:{?(k=="Backspace"){studio.cell_edit_backspace()}:{studio.cell_edit_push(k)}}}}:{?(edit_mode==2){?(k=="Esc"){edit_mode=0}:{?(k=="F5"){_r:=studio.run() pane=3}:{?(k=="Backspace"){studio.console_backspace()}:{studio.console_push(k)}}}}:{?(k=="q"){running=0} ?(k=="Esc"){?(tui_modal_open()==1){tui_modal_clear()}:{palette_on=0 tree.filter_clear() edit_mode=0}} ?(k=="P"){?(palette_on==0){palette_on=1}:{palette_on=0}} ?(palette_on==1){?(k=="Enter"){_pr:=studio.run() palette_on=0 surface=1 pane=3} ?(k=="1"){_pr1:=studio.run() palette_on=0 surface=1 pane=3} ?(k=="2"){_pe:=studio.explain() palette_on=0 surface=1 pane=3} ?(k=="3"){_tb:=studio.txn_begin() palette_on=0} ?(k=="4"){_ex:=engines.export_csv() palette_on=0} ?(k=="5"){_bm:=studio.bookmark() palette_on=0} ?(k=="6"){theme_i=theme.theme_next(theme_i) palette_on=0} ?(k=="7"){_pi:=studio.insert_result_row() palette_on=0 pane=3} ?(k=="8"){_pd:=studio.delete_result_row() palette_on=0 pane=3} ?(k=="9"){_pu:=studio.undo_cell_edit() palette_on=0 pane=3}}:{act:="None" ?(surface==0){act=keymap.map_db_home(k)}:{act=keymap.map_db_studio(pane,k)} ?(act=="EnterSql"){surface=1 pane=0 enter_boot:=tree.boot() _eb:=enter_boot} ?(act=="GoHome"){surface=0} ?(act=="FocusDbExplorer"){surface=1 pane=0 edit_mode=0} ?(act=="FocusStructure"){surface=1 pane=1 edit_mode=0 _fs:=tree.structure_rebuild()} ?(act=="FocusConsole"){surface=1 pane=2 edit_mode=2} ?(act=="FocusResults"){surface=1 pane=3 edit_mode=0} ?(act=="CycleDbPane"){surface=1 pane=ide_core.pane_next(pane) ?(pane==2){edit_mode=2}:{?(edit_mode==2){edit_mode=0}}} ?(act=="CycleTheme"){theme_i=theme.theme_next(theme_i)} ?(act=="ToggleProductMode"){home_tab=(home_tab+1) ?(home_tab>2){home_tab=0}} ?(act=="Confirm"){?(tui_modal_open()==1){tui_modal_clear()}:{?(pane==0){what:=tree.enter() ?(what=="open_table"){_ot:=studio.open_selected() pane=3} ?(what=="admin_query"){_aq:=studio.open_admin_query() pane=3} ?(what=="open_admin"){_aq2:=studio.open_admin_query() pane=3} ?(what=="admin_action"){_aa:=studio.admin_action(tree.action_slug()) pane=2}} ?(pane==2){edit_mode=2}}} ?(act=="ExplorerFilter"){filter_on=1 pane=0} ?(act=="CollapseAll"){collapsed:=tree.collapse_all() _c:=collapsed pane=0} ?(act=="CycleExplorerTypeFilter"){_tf:=tree.cycle_type_filter() pane=0} ?(act=="RunQuery"){nrows:=studio.run() ?(nrows>=0){surface=1 pane=3}} ?(act=="ExplainQuery"){_ex2:=studio.explain() surface=1 pane=3} ?(act=="EditTableWhere"){edit_mode=3 pane=3} ?(act=="EditTableOrderBy"){edit_mode=4 pane=3} ?(act=="BeginTransaction"){_t0:=studio.txn_begin()} ?(act=="CommitTransaction"){_t1:=studio.txn_commit() pane=3} ?(act=="RollbackTransaction"){_t2:=studio.txn_rollback()} ?(act=="ExportCsv"){_xc:=engines.export_csv()} ?(act=="YankResultCell"){_y:=studio.yank()} ?(act=="YankResultRow"){_y2:=studio.yank_row()} ?(act=="OpenCellModal"){_ic:=studio.inspect_cell()} ?(act=="CycleSelectLimit"){_lim:=studio.cycle_limit() _raf:=studio.apply_filters() pane=3} ?(act=="ToggleResultsDensity"){_den:=studio.toggle_density()} ?(act=="ResultPageNext"){_pn:=studio.page_next() _raf2:=studio.apply_filters() pane=3} ?(act=="ResultPagePrev"){_pp:=studio.page_prev() _raf3:=studio.apply_filters() pane=3} ?(act=="OpenPalette"){palette_on=1} ?(act=="EditCell"){?(pane==0){_ed:=studio.admin_action("edit-connection") pane=2}:{?(pane==3){_ceb:=studio.cell_edit_begin() edit_mode=5 pane=3}:{edit_mode=2 pane=2}}} ?(act=="ApplyRowUpdates"){_aru:=studio.apply_row_updates() pane=3} ?(act=="InsertResultRow"){_ins:=studio.insert_result_row() pane=3} ?(act=="DeleteResultRow"){_del:=studio.delete_result_row() pane=3} ?(act=="UndoCellEdit"){_und:=studio.undo_cell_edit() pane=3} ?(act=="ToggleHelp"){_th:=studio.toggle_help()} ?(act=="ToggleDiscover"){_td:=studio.toggle_discover()} ?(act=="TogglePinColumns"){_tp:=studio.toggle_pin_columns()} ?(act=="ExportSql"){_xs:=studio.export_sql()} ?(act=="ChartResults"){_ch:=studio.chart_results()} ?(act=="OpenResultsActions"){_ora:=studio.open_results_actions()} ?(act=="OpenConsoleDatabase"){_ocd:=studio.open_console_database() pane=2 edit_mode=2} ?(act=="OpenConsoleSchema"){_ocs:=studio.open_console_schema() pane=2 edit_mode=2} ?(act=="SearchEverywhere"){_se:=studio.search_everywhere()} ?(act=="ProductTab"){_pt:=studio.toggle_discover()} ?(act=="DumpDatabase"){_dd:=studio.admin_action("dump") pane=2} ?(act=="RestoreDump"){_rd:=studio.admin_action("restore") pane=2} ?(act=="SchemaDiff"){_sd:=studio.admin_action("schema-diff") pane=2} ?(act=="Save"){studio.set_status("save · datasources auto-persist")} ?(act=="CloseTab"){studio.set_status("close tab · n/a in single-surface")} ?(act=="Cancel"){?(tui_modal_open()==1){tui_modal_clear()}:{edit_mode=0}} ?(act=="ForceQuit"){running=0} ?(act=="OpenCreateMenu"){studio.set_console("-- create\nCREATE TABLE /* name */ (\n  id bigserial PRIMARY KEY\n);") pane=2 edit_mode=2} ?(act=="MoveDown"){?(pane==0){tree.move(1)} ?(pane==3){_rm:=studio.result_move(1,0)}} ?(act=="MoveUp"){?(pane==0){tree.move((0-1))} ?(pane==3){_rmu:=studio.result_move((0-1),0)}} ?(act=="MoveLeft"){?(pane==3){_rml:=studio.result_move(0,(0-1))}} ?(act=="MoveRight"){?(pane==3){_rmr:=studio.result_move(0,1)}} ?(act=="OpenDbSourceSlot"){surface=1 pane=0 slot_boot:=tree.boot() _sb:=slot_boot} ?(act=="AddDataSource"){_add:=studio.admin_action("edit-connection") pane=2 edit_mode=2}}}}}}} _wi:=wire.drain_inbox() paint(surface,pane,theme_i,home_tab,palette_on,edit_mode) tui_present() frames=(frames+1)} None>{_wi2:=wire.drain_inbox() ?(live==0){running=0}:{_st2:=tree.structure_tick() ?(_st2==1){paint(surface,pane,theme_i,home_tab,palette_on,edit_mode) tui_present()} frames=(frames+1)}}}}
+  @(running==1){#tui_poll_key(){Some(k)>{?(studio.picker_active()==1){?(k=="Esc"){studio.picker_close()}:{?(k=="Enter"){_pk:=studio.picker_confirm() ?(_pk==1){_rafp:=studio.refresh_bound_table()}:{?(_pk==2){_rafp2:=studio.refresh_bound_table()}}}:{?(k=="Up"){studio.picker_move((0-1))}:{?(k=="Down"){studio.picker_move(1)}:{?(k=="Backspace"){studio.picker_backspace()}:{studio.picker_digit(k)}}}}}}:{?(filter_on==1){?(k=="Esc"){filter_on=0 tree.filter_clear()}:{?(k=="Enter"){filter_on=0}:{?(k=="Backspace"){tree.filter_backspace()}:{tree.filter_push(k)}}}}:{?(edit_mode==3){?(k=="Esc"){edit_mode=0}:{?(k=="Enter"){_af:=studio.apply_filters() edit_mode=0 pane=3}:{?(k=="Backspace"){studio.where_backspace()}:{studio.where_push(k)}}}}:{?(edit_mode==4){?(k=="Esc"){edit_mode=0}:{?(k=="Enter"){_ao:=studio.apply_filters() edit_mode=0 pane=3}:{?(k=="Backspace"){studio.order_backspace()}:{studio.order_push(k)}}}}:{?(edit_mode==5){?(k=="Esc"){edit_mode=0}:{?(k=="Enter"){_cc:=studio.cell_edit_confirm() edit_mode=0 pane=3}:{?(k=="Backspace"){studio.cell_edit_backspace()}:{studio.cell_edit_push(k)}}}}:{?(edit_mode==2){?(k=="Esc"){?(studio.executing()==1){studio.request_cancel()}:{edit_mode=0 studio.console_clear_sel() ?(tui_modal_open()==1){tui_modal_clear()}}}:{?(k=="Ctrl-A"){studio.console_select_all()}:{?(k=="F5"){_r:=studio.run_or_params() studio.console_clear_sel() pane=3 edit_mode=0}:{?(k=="Ctrl-Enter"){_rce:=studio.run_or_params() studio.console_clear_sel() pane=3 edit_mode=0}:{?(k=="Backspace"){studio.console_backspace()}:{?(k=="Enter"){?(studio.console_selected()==1){_rse:=studio.run_or_params() studio.console_clear_sel() pane=3 edit_mode=0}:{studio.console_newline()}}:{?(k=="Tab"){_ac:=studio.console_complete()}:{?(k=="Up"){studio.console_vert((0-1),0)}:{?(k=="Down"){studio.console_vert(1,0)}:{?(k=="Left"){studio.console_move((0-1),0)}:{?(k=="Right"){studio.console_move(1,0)}:{?(k=="Shift-Up"){studio.console_vert((0-1),1)}:{?(k=="Shift-Down"){studio.console_vert(1,1)}:{?(k=="Shift-Left"){studio.console_move((0-1),1)}:{?(k=="Shift-Right"){studio.console_move(1,1)}:{?(k=="Home"){studio.console_home(0)}:{?(k=="End"){studio.console_end(0)}:{?(k=="Shift-Home"){studio.console_home(1)}:{?(k=="Shift-End"){studio.console_end(1)}:{?(k=="Delete"){studio.console_delete()}:{?(k=="Ctrl-H"){_oh:=studio.open_history_picker()}:{?(k=="Ctrl-N"){_tn:=studio.tab_new()}:{?(k=="Ctrl-T"){_tbegin:=studio.txn_begin()}:{?(k=="Ctrl-Y"){_tcom:=studio.txn_commit() pane=3}:{?(k=="Ctrl-R"){_trb:=studio.txn_rollback()}:{?(k=="Ctrl-B"){_odb:=studio.open_db_picker()}:{?(k=="Ctrl-S"){_osc:=studio.open_console_schema()}:{?(k=="Ctrl-L"){_limp:=studio.open_limit_picker()}:{?(k=="Ctrl-Z"){_undc:=studio.console_undo()}:{?(k=="Alt-L"){_limp2:=studio.open_limit_picker()}:{?(k=="Ctrl-U"){_otabs:=studio.open_tabs_picker()}:{?(str_len(k)==1){studio.console_push(k)}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}:{?(k=="q"){running=0} ?(k=="Esc"){?(tui_modal_open()==1){tui_modal_clear()}:{palette_on=0 tree.filter_clear() edit_mode=0}} ?(k=="P"){?(palette_on==0){palette_on=1}:{palette_on=0}} ?(palette_on==1){?(k=="Enter"){_pr:=studio.run_or_params() palette_on=0 surface=1 pane=3} ?(k=="1"){_pr1:=studio.run_or_params() palette_on=0 surface=1 pane=3} ?(k=="2"){_pe:=studio.explain() palette_on=0 surface=1 pane=3} ?(k=="3"){_tb:=studio.txn_begin() palette_on=0} ?(k=="4"){_ex:=engines.export_csv() palette_on=0} ?(k=="5"){_bm:=studio.bookmark() palette_on=0} ?(k=="6"){theme_i=theme.theme_next(theme_i) palette_on=0} ?(k=="7"){_pi:=studio.insert_result_row() palette_on=0 pane=3} ?(k=="8"){_pd:=studio.delete_result_row() palette_on=0 pane=3} ?(k=="9"){_pu:=studio.undo_cell_edit() palette_on=0 pane=3}}:{act:="None" ?(surface==0){act=keymap.map_db_home(k)}:{act=keymap.map_db_studio(pane,k)} ?(act=="EnterSql"){surface=1 pane=0 enter_boot:=tree.boot() _eb:=enter_boot} ?(act=="GoHome"){surface=0} ?(act=="FocusDbExplorer"){surface=1 pane=0 edit_mode=0} ?(act=="FocusStructure"){surface=1 pane=1 edit_mode=0 _fs:=tree.structure_rebuild()} ?(act=="FocusConsole"){surface=1 pane=2 edit_mode=2} ?(act=="FocusResults"){surface=1 pane=3 edit_mode=0} ?(act=="CycleDbPane"){surface=1 pane=ide_core.pane_next(pane) ?(pane==2){edit_mode=2}:{?(edit_mode==2){edit_mode=0}}} ?(act=="CycleTheme"){theme_i=theme.theme_next(theme_i)} ?(act=="ToggleProductMode"){home_tab=(home_tab+1) ?(home_tab>2){home_tab=0}} ?(act=="Confirm"){?(tui_modal_open()==1){tui_modal_clear()}:{?(pane==0){what:=tree.enter() ?(what=="open_table"){_ot:=studio.open_selected() pane=3} ?(what=="admin_query"){_aq:=studio.open_admin_query() pane=3} ?(what=="open_admin"){_aq2:=studio.open_admin_query() pane=3} ?(what=="admin_action"){_aa:=studio.admin_action(tree.action_slug()) pane=2}} ?(pane==2){edit_mode=2}}} ?(act=="ExplorerFilter"){filter_on=1 pane=0} ?(act=="CollapseAll"){collapsed:=tree.collapse_all() _c:=collapsed pane=0} ?(act=="CycleExplorerTypeFilter"){?(pane==3){_tfs2:=studio.toggle_results_fullscreen()}:{_tf:=tree.cycle_type_filter() pane=0}} ?(act=="RunQuery"){nrows:=studio.run_or_params() ?(nrows>=0){surface=1 pane=3 edit_mode=0}} ?(act=="ExplainQuery"){_ex2:=studio.explain() surface=1 pane=3} ?(act=="EditTableWhere"){edit_mode=3 pane=3} ?(act=="EditTableOrderBy"){edit_mode=4 pane=3} ?(act=="OpenTimeRange"){_otr:=studio.open_time_picker()} ?(act=="ToggleResultsFullscreen"){_tfs:=studio.toggle_results_fullscreen() pane=3} ?(act=="BeginTransaction"){_t0:=studio.txn_begin()} ?(act=="ConsoleUndo"){_cu:=studio.console_undo()} ?(act=="CommitTransaction"){_t1:=studio.txn_commit() pane=3} ?(act=="RollbackTransaction"){_t2:=studio.txn_rollback()} ?(act=="ExportCsv"){_xc:=engines.export_csv()} ?(act=="OpenExportPicker"){_xep:=studio.open_export_picker()} ?(act=="JumpPage"){_jp:=studio.open_page_picker()} ?(act=="SortByColumn"){_sbc:=studio.sort_by_focused_col() pane=3} ?(act=="MarkDiffRow"){studio.mark_diff_row()} ?(act=="ShowRowDiff"){studio.show_row_diff()} ?(act=="ChartExport"){_ce:=studio.chart_export()} ?(act=="YankResultCell"){_y:=studio.yank()} ?(act=="YankResultRow"){_y2:=studio.yank_row()} ?(act=="OpenCellModal"){_ic:=studio.inspect_cell()} ?(act=="CycleSelectLimit"){_limp3:=studio.open_limit_picker()} ?(act=="ToggleResultsDensity"){_den:=studio.toggle_density()} ?(act=="ResultPageNext"){_pn:=studio.page_next() _raf2:=studio.apply_filters() pane=3} ?(act=="ResultPagePrev"){_pp:=studio.page_prev() _raf3:=studio.apply_filters() pane=3} ?(act=="OpenPalette"){palette_on=1} ?(act=="EditCell"){?(pane==0){_ed:=studio.admin_action("edit-connection") pane=2}:{?(pane==3){_ceb:=studio.cell_edit_begin() edit_mode=5 pane=3}:{edit_mode=2 pane=2}}} ?(act=="ApplyRowUpdates"){_aru:=studio.apply_row_updates() pane=3} ?(act=="InsertResultRow"){_ins:=studio.insert_result_row() pane=3} ?(act=="DeleteResultRow"){_del:=studio.delete_result_row() pane=3} ?(act=="UndoCellEdit"){_und:=studio.undo_cell_edit() pane=3} ?(act=="ToggleHelp"){_th:=studio.toggle_help()} ?(act=="ToggleDiscover"){_td:=studio.toggle_discover()} ?(act=="TogglePinColumns"){_tp:=studio.toggle_pin_columns()} ?(act=="ExportSql"){_xs:=studio.export_sql()} ?(act=="ChartResults"){_ch:=studio.chart_multi()} ?(act=="OpenResultsActions"){_ora:=studio.open_results_actions()} ?(act=="OpenConsoleDatabase"){_ocd:=studio.open_db_picker() pane=2 edit_mode=2} ?(act=="OpenConsoleSchema"){_ocs:=studio.open_console_schema() pane=2 edit_mode=2} ?(act=="SearchEverywhere"){_se:=studio.search_everywhere()} ?(act=="ProductTab"){_pt:=studio.toggle_discover()} ?(act=="DumpDatabase"){_dd:=studio.admin_action("dump") pane=2} ?(act=="RestoreDump"){_rd:=studio.admin_action("restore") pane=2} ?(act=="SchemaDiff"){_sd:=studio.admin_action("schema-diff") pane=2} ?(act=="Save"){studio.set_status("save · datasources auto-persist")} ?(act=="CloseTab"){studio.set_status("close tab · n/a in single-surface")} ?(act=="Cancel"){?(tui_modal_open()==1){tui_modal_clear()}:{edit_mode=0}} ?(act=="ForceQuit"){running=0} ?(act=="OpenCreateMenu"){studio.set_console("-- create\nCREATE TABLE /* name */ (\n  id bigserial PRIMARY KEY\n);") pane=2 edit_mode=2} ?(act=="ResizeStudioLeft"){_rh:=studio.resize_h((0-1))} ?(act=="ResizeStudioRight"){_rh2:=studio.resize_h(1)} ?(act=="ResizeResultsUp"){_rv:=studio.resize_v((0-1))} ?(act=="ResizeResultsDown"){_rv2:=studio.resize_v(1)} ?(act=="MoveDown"){?(pane==0){tree.move(1)} ?(pane==3){_rm:=studio.result_move(1,0)}} ?(act=="MoveUp"){?(pane==0){tree.move((0-1))} ?(pane==3){_rmu:=studio.result_move((0-1),0)}} ?(act=="MoveLeft"){?(pane==3){_rml:=studio.result_move(0,(0-1))}} ?(act=="MoveRight"){?(pane==3){_rmr:=studio.result_move(0,1)}} ?(act=="OpenDbSourceSlot"){surface=1 pane=0 slot_boot:=tree.boot() _sb:=slot_boot} ?(act=="AddDataSource"){_add:=studio.admin_action("edit-connection") pane=2 edit_mode=2}}}}}}}} _wi:=wire.drain_inbox() paint(surface,pane,theme_i,home_tab,palette_on,edit_mode) tui_present() frames=(frames+1)} None>{_wi2:=wire.drain_inbox() ?(live==0){running=0}:{_st2:=tree.structure_tick() _fl2:=tree.folder_load_tick() _ot2:=studio.open_tick() ?((_st2+_fl2+_ot2)>0){paint(surface,pane,theme_i,home_tab,palette_on,edit_mode) tui_present()}:{?(tui_animating()==1){paint(surface,pane,theme_i,home_tab,palette_on,edit_mode) tui_present()}} frames=(frames+1)}}}}
   tui_close()
   frames
 }

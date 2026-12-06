@@ -8,7 +8,7 @@ A truecolor terminal studio — Explorer · Structure · Console · Results — 
 [![Release](https://img.shields.io/github/v/release/tobbikz/zap)](https://github.com/tobbikz/zap/releases)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
-**v1.0.0** · Linux & Windows · Postgres · MySQL · MSSQL · SQLite · DuckDB · ClickHouse · Redis · Mongo · Snowflake · BigQuery · Elasticsearch · Trino
+**v2.0.0** · Lyn app · Linux & Windows · Postgres · MySQL · MSSQL · SQLite · DuckDB · ClickHouse · Redis · Mongo · Snowflake · BigQuery · Elasticsearch · Trino
 
 ---
 

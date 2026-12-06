@@ -137,23 +137,98 @@ i conn
   ""
 }
 
+/// Schema Explorer folders for this driver: `Title\\tslug` lines.
+/// Only folders the engine can list — empty is OK (still shown).
+.f schema_folders(driver:S)>S{
+  ?(driver=="postgres"){
+    ^"Tables\ttables\nPartitions\tpartitions\nViews\tviews\nMaterialized views\tmatviews\nForeign tables\tforeign_tables\nSequences\tsequences\nFunctions\tfunctions\nProcedures\tprocedures\nTypes\ttypes\nDomains\tdomains\nTriggers\ttriggers\nIndexes\tindexes"
+  }
+  ?(driver=="mysql"){
+    ^"Tables\ttables\nViews\tviews\nRoutines\troutines\nTriggers\ttriggers\nEvents\tevents"
+  }
+  ?(driver=="sqlite"){
+    ^"Tables\ttables\nViews\tviews\nIndexes\tindexes"
+  }
+  ?(driver=="duckdb"){
+    ^"Tables\ttables\nViews\tviews"
+  }
+  ?(driver=="mssql"){
+    ^"Tables\ttables\nViews\tviews\nProcedures\tprocedures\nFunctions\tfunctions\nSequences\tsequences"
+  }
+  ?(driver=="clickhouse"){
+    ^"Tables\ttables"
+  }
+  ?(driver=="snowflake"){
+    ^"Tables\ttables\nViews\tviews"
+  }
+  ?(driver=="trino"){
+    ^"Tables\ttables"
+  }
+  ?(driver=="bigquery"){
+    ^"Tables\ttables"
+  }
+  ?(driver=="redis"){
+    ^"Keys\ttables"
+  }
+  ?(driver=="mongo"){
+    ^"Collections\ttables"
+  }
+  ?(driver=="elasticsearch"){
+    ^"Indices\ttables"
+  }
+  "Tables\ttables\nViews\tviews"
+}
+
 .f relation(driver:S,folder:S,schema:S,database:S)>S/io{
   rel:="table"
   table_ty:="BASE TABLE"
   ?(driver=="sqlite"){
+    ?(folder=="indexes"){^fill(explorer_raw("sqlite_indexes"),schema,"",database,"","","","")}
     ?(folder=="matviews"){^""}
+    ?(folder=="sequences"){^""}
+    ?(folder=="routines"){^""}
+    ?(folder=="functions"){^""}
+    ?(folder=="procedures"){^""}
+    ?(folder=="types"){^""}
+    ?(folder=="domains"){^""}
+    ?(folder=="triggers"){^""}
+    ?(folder=="partitions"){^""}
+    ?(folder=="foreign_tables"){^""}
+    ?(folder=="events"){^""}
     rel="table"
     ?(folder=="views"){rel="view"}
     ^fill(explorer_raw("sqlite_relations"),schema,"",database,rel,"","","")
   }
   ?(driver=="mysql"){
+    ?(folder=="routines"){^fill(explorer_raw("mysql_routines"),schema,"",database,"","","","")}
+    ?(folder=="triggers"){^fill(explorer_raw("mysql_triggers"),schema,"",database,"","","","")}
+    ?(folder=="events"){^fill(explorer_raw("mysql_events"),schema,"",database,"","","","")}
     ?(folder=="matviews"){^""}
+    ?(folder=="sequences"){^""}
+    ?(folder=="partitions"){^""}
+    ?(folder=="foreign_tables"){^""}
+    ?(folder=="types"){^""}
+    ?(folder=="domains"){^""}
+    ?(folder=="indexes"){^""}
+    ?(folder=="functions"){^""}
+    ?(folder=="procedures"){^""}
     table_ty="BASE TABLE"
     ?(folder=="views"){table_ty="VIEW"}
     ^fill(explorer_raw("mysql_tables"),schema,"",database,"",table_ty,"","")
   }
   ?(driver=="duckdb"){
     ?(folder=="matviews"){^""}
+    ?(folder=="sequences"){^""}
+    ?(folder=="routines"){^""}
+    ?(folder=="functions"){^""}
+    ?(folder=="procedures"){^""}
+    ?(folder=="types"){^""}
+    ?(folder=="domains"){^""}
+    ?(folder=="triggers"){^""}
+    ?(folder=="partitions"){^""}
+    ?(folder=="foreign_tables"){^""}
+    ?(folder=="indexes"){^""}
+    ?(folder=="events"){^""}
     table_ty="BASE TABLE"
     ?(folder=="views"){table_ty="VIEW"}
     ^fill(explorer_raw("duckdb_tables"),schema,"",database,"",table_ty,"","")
@@ -161,49 +236,65 @@ i conn
   ?(driver=="clickhouse"){
     ?(folder=="matviews"){^""}
     ?(folder=="views"){^""}
+    ?(folder!="tables"){^""}
     ^fill(explorer_raw("ch_tables"),schema,"",database,"","","","")
   }
   ?(driver=="mssql"){
-    ?(folder=="matviews"){^""}
     ?(folder=="views"){^fill(explorer_raw("mssql_views"),schema,"",database,"","","","")}
+    ?(folder=="procedures"){^fill(explorer_raw("mssql_procedures"),schema,"",database,"","","","")}
+    ?(folder=="functions"){^fill(explorer_raw("mssql_functions"),schema,"",database,"","","","")}
+    ?(folder=="sequences"){^fill(explorer_raw("mssql_sequences"),schema,"",database,"","","","")}
+    ?(folder=="matviews"){^""}
+    ?(folder=="routines"){^""}
+    ?(folder=="partitions"){^""}
+    ?(folder=="foreign_tables"){^""}
+    ?(folder=="types"){^""}
+    ?(folder=="domains"){^""}
+    ?(folder=="triggers"){^""}
+    ?(folder=="indexes"){^""}
+    ?(folder=="events"){^""}
     ^fill(explorer_raw("mssql_tables"),schema,"",database,"","","","")
   }
   ?(driver=="snowflake"){
     ?(folder=="matviews"){^""}
     ?(folder=="views"){^fill(explorer_raw("snowflake_views"),schema,"",database,"","","","")}
+    ?(folder!="tables"){?(folder!="views"){^""}}
     ^fill(explorer_raw("snowflake_tables"),schema,"",database,"","","","")
   }
   ?(driver=="redis"){
-    ?(folder=="views"){^""}
-    ?(folder=="matviews"){^""}
+    ?(folder!="tables"){^""}
     ^fill(explorer_raw("redis_keys"),schema,"",database,"","","","")
   }
   ?(driver=="mongo"){
-    ?(folder=="views"){^""}
-    ?(folder=="matviews"){^""}
+    ?(folder!="tables"){^""}
     ^fill(explorer_raw("mongo_collections"),schema,"",database,"","","","")
   }
   ?(driver=="elasticsearch"){
-    ?(folder=="views"){^""}
-    ?(folder=="matviews"){^""}
+    ?(folder!="tables"){^""}
     ^fill(explorer_raw("es_indices"),schema,"",database,"","","","")
   }
   ?(driver=="bigquery"){
-    ?(folder=="views"){^""}
-    ?(folder=="matviews"){^""}
+    ?(folder!="tables"){^""}
     ^fill(explorer_raw("bigquery_tables"),schema,"",database,"","","","")
   }
   ?(driver=="trino"){
-    ?(folder=="matviews"){^""}
-    ?(folder=="views"){^""}
+    ?(folder!="tables"){^""}
     ^fill(explorer_raw("trino_tables"),schema,"",database,"","","","")
   }
+  /// Postgres (default SQL dialect packs).
   pack:="pg_tables"
   ?(folder=="views"){pack="pg_views"}
   ?(folder=="matviews"){pack="pg_matviews"}
   ?(folder=="sequences"){pack="pg_sequences"}
   ?(folder=="routines"){pack="pg_routines"}
-  ?(folder=="functions"){pack="pg_routines"}
+  ?(folder=="functions"){pack="pg_functions"}
+  ?(folder=="procedures"){pack="pg_procedures"}
+  ?(folder=="partitions"){pack="pg_partitions"}
+  ?(folder=="foreign_tables"){pack="pg_foreign_tables"}
+  ?(folder=="types"){pack="pg_types"}
+  ?(folder=="domains"){pack="pg_domains"}
+  ?(folder=="triggers"){pack="pg_triggers"}
+  ?(folder=="indexes"){pack="pg_indexes"}
   fill(explorer_raw(pack),schema,"",database,"","","","")
 }
 
@@ -359,4 +450,74 @@ i conn
 .f columns_tsv(dbn:S,schema:S,table:S)>S/io{
   d:=conn.conn_prop("driver_id")
   exec_lines(dbn,columns(d,schema,table,dbn))
+}
+
+/// Primary-key column names as tab-separated blob (empty on err / none).
+.f pk_sql(driver:S,schema:S,table:S)>S{
+  ?(driver=="mysql"){
+    ^str_concat("SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = '",str_concat(esc_sql(schema),str_concat("' AND TABLE_NAME = '",str_concat(esc_sql(table)," AND CONSTRAINT_NAME = 'PRIMARY' ORDER BY ORDINAL_POSITION"))))
+  }
+  ?(driver=="sqlite"){
+    ^str_concat("SELECT name FROM pragma_table_info('",str_concat(esc_sql(table),"') WHERE pk > 0 ORDER BY pk"))
+  }
+  ?(driver=="mssql"){
+    ^str_concat("SELECT c.name FROM sys.indexes i JOIN sys.index_columns ic ON i.object_id = ic.object_id AND i.index_id = ic.index_id JOIN sys.columns c ON ic.object_id = c.object_id AND ic.column_id = c.column_id JOIN sys.tables t ON i.object_id = t.object_id JOIN sys.schemas s ON t.schema_id = s.schema_id WHERE i.is_primary_key = 1 AND s.name = '",str_concat(esc_sql(schema),str_concat("' AND t.name = '",str_concat(esc_sql(table),"' ORDER BY ic.key_ordinal"))))
+  }
+  reg:=str_concat("\"",str_concat(schema,str_concat("\".\"",str_concat(table,"\""))))
+  str_concat("SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey) WHERE i.indrelid = to_regclass('",str_concat(reg,"') AND i.indisprimary ORDER BY array_position(i.indkey, a.attnum)"))
+}
+
+.f fk_sql(driver:S,schema:S,table:S)>S{
+  ?(driver=="mysql"){
+    ^str_concat("SELECT CONCAT(COLUMN_NAME, CHAR(9), REFERENCED_TABLE_SCHEMA, '.', REFERENCED_TABLE_NAME, '(', REFERENCED_COLUMN_NAME, ')') FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = '",str_concat(esc_sql(schema),str_concat("' AND TABLE_NAME = '",str_concat(esc_sql(table),"' AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY ORDINAL_POSITION"))))
+  }
+  ?(driver=="sqlite"){
+    ^str_concat("SELECT \"from\" || char(9) || \"table\" || '(' || \"to\" || ')' FROM pragma_foreign_key_list('",str_concat(esc_sql(table),"')"))
+  }
+  ?(driver=="mssql"){
+    ^str_concat("SELECT c.name + CHAR(9) + OBJECT_SCHEMA_NAME(fk.referenced_object_id) + '.' + OBJECT_NAME(fk.referenced_object_id) + '(' + rc.name + ')' FROM sys.foreign_keys fk JOIN sys.foreign_key_columns fkc ON fk.object_id = fkc.constraint_object_id JOIN sys.columns c ON fkc.parent_object_id = c.object_id AND fkc.parent_column_id = c.column_id JOIN sys.columns rc ON fkc.referenced_object_id = rc.object_id AND fkc.referenced_column_id = rc.column_id JOIN sys.tables t ON fk.parent_object_id = t.object_id JOIN sys.schemas s ON t.schema_id = s.schema_id WHERE s.name = '",str_concat(esc_sql(schema),str_concat("' AND t.name = '",str_concat(esc_sql(table),"'"))))
+  }
+  str_concat("SELECT kcu.column_name || chr(9) || ccu.table_schema || '.' || ccu.table_name || '(' || ccu.column_name || ')' FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = '",str_concat(esc_sql(schema),str_concat("' AND tc.table_name = '",str_concat(esc_sql(table),"' ORDER BY kcu.ordinal_position"))))
+}
+
+.f lines_to_tsv(blob:S)>S{
+  out:=""
+  first:=1
+  i:=0
+  n:=str_len(blob)
+  start:=0
+  ln:=""
+  @(i<=n){
+    ?(i==n){
+      ln=str_slice(blob,start,n)
+      ?(str_len(ln)>0){
+        ?(first==1){out=ln first=0}:{out=str_concat(out,str_concat("\t",ln))}
+      }
+      i=(n+1)
+    }:{
+      ?(str_slice(blob,i,(i+1))=="\n"){
+        ln=str_slice(blob,start,i)
+        ?(str_len(ln)>0){
+          ?(first==1){out=ln first=0}:{out=str_concat(out,str_concat("\t",ln))}
+        }
+        start=(i+1)
+      }
+      i=(i+1)
+    }
+  }
+  out
+}
+
+.f pk_tsv(dbn:S,schema:S,table:S)>S/io{
+  ?(str_len(table)==0){^""}
+  d:=conn.conn_prop("driver_id")
+  blob:=exec_lines(dbn,pk_sql(d,schema,table))
+  lines_to_tsv(blob)
+}
+
+/// Newline blob: `col<TAB>schema.table(col)` per FK.
+.f fk_tsv(dbn:S,schema:S,table:S)>S/io{
+  ?(str_len(table)==0){^""}
+  d:=conn.conn_prop("driver_id")
+  exec_lines(dbn,fk_sql(d,schema,table))
 }

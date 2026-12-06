@@ -7,6 +7,7 @@ i admin_tree
 i result
 i datasources
 i osutil
+i packs
 
 .f lyn_exec(sql:S)>I/io{
   db:=dget("studio.table_db")
@@ -74,6 +75,85 @@ i osutil
 }
 .f set_status(msg:S)>U/io{dset("studio.status",msg)}
 
+/// Studio column % (Explorer | Structure | Console). Defaults favor names over console width.
+.f split_e()>I/io{diget("studio.split_e",36)}
+.f split_s()>I/io{diget("studio.split_s",34)}
+.f split_c()>I/io{diget("studio.split_c",30)}
+.f top_pct()>I/io{diget("studio.top_pct",58)}
+.f view_e()>I/io{diget("studio.view_e",36)}
+.f view_s()>I/io{diget("studio.view_s",34)}
+.f view_c()>I/io{diget("studio.view_c",30)}
+.f apply_layout(pane:I)>U/io,tui{
+  /// Snap immediately — no transition animation.
+  e:=split_e()
+  s:=split_s()
+  c:=split_c()
+  ?(pane==0){e=42 s=30 c=28}
+  ?(pane==1){e=28 s=44 c=28}
+  ?(pane==2){e=22 s=24 c=54}
+  ?(pane==3){e=34 s=32 c=34}
+  diset("studio.view_e",e)
+  diset("studio.view_s",s)
+  diset("studio.view_c",c)
+  tui_studio_split(e,s,c)
+  ?(diget("studio.results_fs",0)==1){tui_studio_top(10)}:{tui_studio_top(top_pct())}
+}
+.f resize_h(dir:I)>U/io,tui{
+  /// dir<0 Ctrl-Left grow Explorer/Structure; dir>0 Ctrl-Right grow Console.
+  e:=split_e()
+  s:=split_s()
+  c:=split_c()
+  ?(dir<0){
+    ?(c>18){c=(c-3) e=(e+2) s=(s+1)}
+  }:{
+    ?(e>24){?(c<55){e=(e-2) s=(s-1) c=(c+3)}}
+  }
+  diset("studio.split_e",e)
+  diset("studio.split_s",s)
+  diset("studio.split_c",c)
+  /// Snap view to new base immediately on manual resize.
+  diset("studio.view_e",e)
+  diset("studio.view_s",s)
+  diset("studio.view_c",c)
+  tui_studio_split(e,s,c)
+  tui_studio_top(top_pct())
+  set_status(str_concat("split ",str_concat(str_int(e),str_concat("/",str_concat(str_int(s),str_concat("/",str_int(c)))))))
+}
+.f resize_v(dir:I)>U/io,tui{
+  /// dir<0 Ctrl-Up more top band; dir>0 Ctrl-Down more Results.
+  pct:=top_pct()
+  ?(diget("studio.results_fs",0)==1){
+    diset("studio.results_fs",0)
+    pct=diget("studio.top_pct_saved",58)
+    diset("studio.top_pct",pct)
+    tui_studio_top(pct)
+    set_status(str_concat("top ",str_concat(str_int(pct),"% · exit FS")))
+  }:{
+    ?(dir<0){?(pct<92){pct=(pct+3)}}:{?(pct>8){pct=(pct-3)}}
+    diset("studio.top_pct",pct)
+    tui_studio_top(pct)
+    set_status(str_concat("top ",str_concat(str_int(pct),"%")))
+  }
+}
+.f results_fullscreen()>I/io{diget("studio.results_fs",0)}
+.f toggle_results_fullscreen()>U/io,tui{
+  ?(results_fullscreen()==1){
+    diset("studio.results_fs",0)
+    pct:=diget("studio.top_pct_saved",58)
+    ?(pct<8){pct=58}
+    ?(pct>92){pct=58}
+    diset("studio.top_pct",pct)
+    tui_studio_top(pct)
+    set_status("results · exit fullscreen")
+  }:{
+    diset("studio.top_pct_saved",top_pct())
+    diset("studio.results_fs",1)
+    diset("studio.top_pct",10)
+    tui_studio_top(10)
+    set_status("results · fullscreen · F / Ctrl-F exit")
+  }
+}
+
 .f where_sql()>S/io{dget("studio.where")}
 .f order_sql()>S/io{dget("studio.order")}
 .f set_where(sql:S)>U/io{dset("studio.where",sql)}
@@ -92,12 +172,360 @@ i osutil
 }
 
 .f console()>S/io{tree.console_sql()}
-.f set_console(sql:S)>U/io{tree.set_console_sql(sql)}
-.f console_push(ch:S)>U/io{set_console(str_concat(console(),ch))}
+.f set_console(sql:S)>U/io{
+  tree.set_console_sql(sql)
+  n:=str_len(sql)
+  c:=diget("studio.console_caret",n)
+  ?(c>n){c=n}
+  ?(c<0){c=0}
+  diset("studio.console_caret",c)
+}
+.f console_caret()>I/io{
+  n:=str_len(console())
+  c:=diget("studio.console_caret",n)
+  ?(c<0){^0}
+  ?(c>n){^n}
+  c
+}
+.f console_anchor()>I/io{diget("studio.console_anchor",(0-1))}
+.f console_set_caret(c:I)>U/io{
+  n:=str_len(console())
+  ?(c<0){c=0}
+  ?(c>n){c=n}
+  diset("studio.console_caret",c)
+}
+.f console_clear_sel()>U/io{
+  diset("studio.console_anchor",(0-1))
+  diset("studio.console_sel",0)
+}
+.f console_selected()>I/io{
+  a:=console_anchor()
+  ?(a<0){^0}
+  ?(a==console_caret()){^0}
+  1
+}
+.f console_sel_lo()>I/io{
+  ?(console_selected()==0){^(0-1)}
+  a:=console_anchor()
+  c:=console_caret()
+  ?(a<c){^a}
+  c
+}
+.f console_sel_hi()>I/io{
+  ?(console_selected()==0){^(0-1)}
+  a:=console_anchor()
+  c:=console_caret()
+  ?(a<c){^c}
+  a
+}
+.f console_select_all()>U/io{
+  diset("studio.console_anchor",0)
+  diset("studio.console_caret",str_len(console()))
+  diset("studio.console_sel",1)
+}
+.f console_delete_range()>U/io{
+  ?(console_selected()==1){
+    lo:=console_sel_lo()
+    hi:=console_sel_hi()
+    s:=console()
+    set_console(str_concat(str_slice(s,0,lo),str_slice(s,hi,str_len(s))))
+    console_set_caret(lo)
+    console_clear_sel()
+  }
+}
+.f console_undo_push()>U/io{
+  n:=diget("studio.console_undo_n",0)
+  ?(n>48){n=0}
+  dset(str_concat("studio.console_undo.",str_int(n)),console())
+  diset(str_concat("studio.console_undo_c.",str_int(n)),console_caret())
+  diset("studio.console_undo_n",(n+1))
+}
+.f console_undo()>I/io{
+  n:=diget("studio.console_undo_n",0)
+  ?(n<=0){set_status("undo · empty") ^0}
+  n=(n-1)
+  diset("studio.console_undo_n",n)
+  set_console(dget(str_concat("studio.console_undo.",str_int(n))))
+  console_set_caret(diget(str_concat("studio.console_undo_c.",str_int(n)),str_len(console())))
+  console_clear_sel()
+  set_status("undo")
+  1
+}
+.f console_push(ch:S)>U/io{
+  ?(str_len(ch)==1){
+    console_undo_push()
+    ?(console_selected()==1){console_delete_range()}
+    c:=console_caret()
+    s:=console()
+    set_console(str_concat(str_slice(s,0,c),str_concat(ch,str_slice(s,c,str_len(s)))))
+    console_set_caret((c+1))
+    console_clear_sel()
+  }
+}
+.f console_newline()>U/io{
+  console_undo_push()
+  ?(console_selected()==1){console_delete_range()}
+  c:=console_caret()
+  s:=console()
+  set_console(str_concat(str_slice(s,0,c),str_concat("\n",str_slice(s,c,str_len(s)))))
+  console_set_caret((c+1))
+  console_clear_sel()
+}
 .f console_backspace()>U/io{
+  console_undo_push()
+  ?(console_selected()==1){console_delete_range()}:{
+    c:=console_caret()
+    ?(c>0){
+      s:=console()
+      set_console(str_concat(str_slice(s,0,(c-1)),str_slice(s,c,str_len(s))))
+      console_set_caret((c-1))
+      console_clear_sel()
+    }
+  }
+}
+.f console_delete()>U/io{
+  console_undo_push()
+  ?(console_selected()==1){console_delete_range()}:{
+    c:=console_caret()
+    s:=console()
+    n:=str_len(s)
+    ?(c<n){
+      set_console(str_concat(str_slice(s,0,c),str_slice(s,(c+1),n)))
+      console_clear_sel()
+    }
+  }
+}
+.f console_delete_sel()>U/io{
+  ?(console_selected()==1){console_undo_push() console_delete_range()}
+}
+.f console_move(delta:I,extend:I)>U/io{
+  c:=console_caret()
+  ?(extend==1){
+    ?(console_anchor()<0){diset("studio.console_anchor",c)}
+  }:{console_clear_sel()}
+  console_set_caret((c+delta))
+}
+.f console_line_start(off:I)>I/io{
+  s:=console()
+  i:=off
+  @(i>0){
+    ?(str_slice(s,(i-1),i)=="\n"){^i}
+    i=(i-1)
+  }
+  0
+}
+.f console_line_end(off:I)>I/io{
+  s:=console()
+  n:=str_len(s)
+  i:=off
+  @(i<n){
+    ?(str_slice(s,i,(i+1))=="\n"){^i}
+    i=(i+1)
+  }
+  n
+}
+.f console_home(extend:I)>U/io{
+  c:=console_caret()
+  ?(extend==1){?(console_anchor()<0){diset("studio.console_anchor",c)}}:{console_clear_sel()}
+  console_set_caret(console_line_start(c))
+}
+.f console_end(extend:I)>U/io{
+  c:=console_caret()
+  ?(extend==1){?(console_anchor()<0){diset("studio.console_anchor",c)}}:{console_clear_sel()}
+  console_set_caret(console_line_end(c))
+}
+.f console_vert(dir:I,extend:I)>U/io{
+  /// dir -1 up / +1 down — keep column when possible.
+  c:=console_caret()
+  ?(extend==1){?(console_anchor()<0){diset("studio.console_anchor",c)}}:{console_clear_sel()}
+  ls:=console_line_start(c)
+  col:=(c-ls)
+  ?(dir<0){
+    ?(ls==0){console_set_caret(0)}:{
+      prev_end:=(ls-1)
+      prev_start:=console_line_start(prev_end)
+      plen:=(prev_end-prev_start)
+      ?(col>plen){col=plen}
+      console_set_caret((prev_start+col))
+    }
+  }:{
+    le:=console_line_end(c)
+    n:=str_len(console())
+    ?(le>=n){console_set_caret(n)}:{
+      next_start:=(le+1)
+      next_end:=console_line_end(next_start)
+      nlen:=(next_end-next_start)
+      ?(col>nlen){col=nlen}
+      console_set_caret((next_start+col))
+    }
+  }
+}
+.f console_last_word()>S/io{
   c:=console()
-  n:=str_len(c)
-  ?(n>0){set_console(str_slice(c,0,(n-1)))}
+  caret:=console_caret()
+  ?(caret==0){^""}
+  i:=(caret-1)
+  @(i>=0){
+    ch:=str_slice(c,i,(i+1))
+    ?(ch==" "){^(str_slice(c,(i+1),caret))}
+    ?(ch=="\n"){^(str_slice(c,(i+1),caret))}
+    ?(ch=="\t"){^(str_slice(c,(i+1),caret))}
+    ?(ch=="("){^(str_slice(c,(i+1),caret))}
+    ?(ch==","){^(str_slice(c,(i+1),caret))}
+    ?(ch=="."){^(str_slice(c,(i+1),caret))}
+    ?(i==0){^str_slice(c,0,caret)}
+    i=(i-1)
+  }
+  ""
+}
+.f console_try_cand(cand:S,w:S,wl:I)>S{
+  ?(str_len(cand)<wl){^""}
+  ?(tree.ascii_lower(str_slice(cand,0,wl))==tree.ascii_lower(w)){^cand}
+  ""
+}
+.f console_suggest()>S/io{
+  w:=console_last_word()
+  ?(str_len(w)==0){^""}
+  ?(str_len(w)<2){^""}
+  wl:=str_len(w)
+  cand:=""
+  kws:="SELECT,FROM,WHERE,INSERT,UPDATE,DELETE,CREATE,DROP,ALTER,TABLE,JOIN,LEFT,RIGHT,INNER,OUTER,ON,INTO,VALUES,AND,OR,NOT,AS,LIMIT,OFFSET,ORDER,GROUP,BY,HAVING,WITH,UNION,ALL,DISTINCT,SET,BEGIN,COMMIT,ROLLBACK,EXPLAIN,ANALYZE,NULL,TRUE,FALSE,CASE,WHEN,THEN,ELSE,END,IN,IS,LIKE,BETWEEN,EXISTS,RETURNING,DEFAULT,INDEX,VIEW,SCHEMA,DATABASE"
+  i:=0
+  n:=str_len(kws)
+  start:=0
+  tok:=""
+  hit:=""
+  @(i<=n){
+    ?(i==n){
+      tok=str_slice(kws,start,n)
+      hit=console_try_cand(tok,w,wl)
+      ?(str_len(cand)==0){?(str_len(hit)>0){cand=hit}}
+      i=(n+1)
+    }:{
+      ?(str_slice(kws,i,(i+1))==","){
+        tok=str_slice(kws,start,i)
+        hit=console_try_cand(tok,w,wl)
+        ?(str_len(cand)==0){?(str_len(hit)>0){cand=hit}}
+        start=(i+1)
+      }
+      i=(i+1)
+    }
+  }
+  ?(str_len(cand)==0){
+    ti:=0
+    tn:=tree.count()
+    tname:=""
+    @(ti<tn){
+      ?(tree.kind(ti)=="table"){
+        tname=tree.vis_table(ti)
+        hit=console_try_cand(tname,w,wl)
+        ?(str_len(cand)==0){?(str_len(hit)>0){cand=hit}}
+      }
+      ti=(ti+1)
+    }
+  }
+  ?(cand==w){^""}
+  cand
+}
+.f console_complete()>S/io{
+  cand:=console_suggest()
+  ?(str_len(cand)==0){set_status("complete · no match") ^""}
+  w:=console_last_word()
+  wl:=str_len(w)
+  console_undo_push()
+  c:=console()
+  caret:=console_caret()
+  set_console(str_concat(str_slice(c,0,(caret-wl)),str_concat(cand,str_slice(c,caret,str_len(c)))))
+  console_set_caret(((caret-wl)+str_len(cand)))
+  console_clear_sel()
+  set_status(str_concat("complete · ",cand))
+  cand
+}
+.f stmt_at_caret()>S/io{
+  /// Statement containing caret (split on ; outside simple quotes). Rough DataGrip-ish.
+  s:=console()
+  n:=str_len(s)
+  caret:=console_caret()
+  ?(n==0){^""}
+  i:=0
+  start:=0
+  in_s:=0
+  q:=""
+  @(i<=n){
+    ?(i==n){
+      ?(caret>=start){?(caret<=n){^str_slice(s,start,n)}}
+      i=(n+1)
+    }:{
+      ch:=str_slice(s,i,(i+1))
+      ?(in_s==1){
+        ?(ch==q){in_s=0}
+        ?(ch=="\\"){i=(i+1)}
+      }:{
+        ?(ch=="'"){in_s=1 q="'"}:{
+          ?(ch=="\""){in_s=1 q="\""}:{
+            ?(ch==";"){
+              ?(caret>=start){?(caret<=i){^str_slice(s,start,i)}}
+              start=(i+1)
+            }
+          }
+        }
+      }
+      i=(i+1)
+    }
+  }
+  str_slice(s,start,n)
+}
+.f sql_for_run()>S/io{
+  ?(console_selected()==1){
+    ^str_slice(console(),console_sel_lo(),console_sel_hi())
+  }
+  st:=stmt_at_caret()
+  ?(str_len(st)>0){^st}
+  console()
+}
+.f console_has_params(sql:S)>I{
+  i:=0
+  n:=str_len(sql)
+  @(i<n){
+    ?(str_slice(sql,i,(i+1))=="?"){^1}
+    i=(i+1)
+  }
+  0
+}
+.f open_params_prompt(sql:S)>U/io,tui{
+  dset("studio.param_sql",sql)
+  dset("studio.picker_kind","params")
+  diset("studio.picker_sel",0)
+  dset("studio.picker_draft","")
+  tui_modal("Parameters","Statement has ? placeholders.\nType values separated by commas, then Enter.\nEsc cancel.\n\nSQL kept in console — will substitute left-to-right.")
+  set_status("params · enter values")
+}
+.f next_csv_token(blob:S,start:I)>S{
+  n:=str_len(blob)
+  i:=start
+  @(i<n){
+    ?(str_slice(blob,i,(i+1))==","){^str_slice(blob,start,i)}
+    i=(i+1)
+  }
+  str_slice(blob,start,n)
+}
+.f apply_params(values:S,sql:S)>S{
+  out:=""
+  i:=0
+  n:=str_len(sql)
+  vi:=0
+  vn:=str_len(values)
+  tok:=""
+  @(i<n){
+    ?(str_slice(sql,i,(i+1))=="?"){
+      tok=next_csv_token(values,vi)
+      out=str_concat(out,tok)
+      vi=(vi+str_len(tok))
+      ?(vi<vn){?(str_slice(values,vi,(vi+1))==","){vi=(vi+1)}}
+    }:{out=str_concat(out,str_slice(sql,i,(i+1)))}
+    i=(i+1)
+  }
+  out
 }
 
 .f limit()>I/io{
@@ -152,9 +580,11 @@ i osutil
   diset("studio.undo_n",0)
 }
 .f note_snapshot()>U/io{
-  
   diset("studio.original_nrows",result.row_count())
-  dset("studio.pk_tsv",sql_pk_tsv(dget("studio.table_db"),dget("studio.table_schema"),dget("studio.table_name")))
+  /// Reuse Structure-cached PKs when present (avoids a second round-trip on open).
+  ?(str_len(dget("studio.pk_tsv"))==0){
+    dset("studio.pk_tsv",sql_pk_tsv(dget("studio.table_db"),dget("studio.table_schema"),dget("studio.table_name")))
+  }
   clear_mut()
 }
 .f bind_table(db:S,schema:S,table:S)>U/io{
@@ -238,7 +668,9 @@ i osutil
 }
 .f sql_bind_table(db:S,schema:S,table:S)>U/io{
   bind_table(db,schema,table)
-  dset("studio.pk_tsv",sql_pk_tsv(db,schema,table))
+  /// PK filled by Structure rebuild (or note_snapshot fallback) — avoid double fetch.
+  dset("studio.pk_tsv","")
+  clear_time_range()
 }
 .f table_from()>S/io{
   schema:=dget("studio.table_schema")
@@ -247,11 +679,93 @@ i osutil
   sql_table_qual(schema,table)
 }
 
+.f looks_like_time_col(name:S)>I{
+  ?(str_len(name)==0){^0}
+  ?(name=="created_at"){^1}
+  ?(name=="updated_at"){^1}
+  ?(name=="inserted_at"){^1}
+  ?(name=="modified_at"){^1}
+  ?(name=="timestamp"){^1}
+  ?(name=="datetime"){^1}
+  ?(name=="ts"){^1}
+  ?(name=="time"){^1}
+  ?(name=="event_time"){^1}
+  n:=str_len(name)
+  ?(n>=3){?(str_slice(name,(n-3),n)=="_at"){^1}}
+  ?(n>=5){?(str_slice(name,(n-5),n)=="_time"){^1}}
+  0
+}
+.f detect_time_col()>S/io{
+  forced:=dget("studio.time_col")
+  ?(str_len(forced)>0){^forced}
+  ?(result.has_grid()==0){^"created_at"}
+  foc:=sql_result_col_name()
+  ?(looks_like_time_col(foc)==1){^foc}
+  h:=result.headers_tsv()
+  n:=tsv_count(h)
+  i:=0
+  nm:=""
+  @(i<n){
+    nm=tsv_at(h,i)
+    ?(looks_like_time_col(nm)==1){^nm}
+    i=(i+1)
+  }
+  "created_at"
+}
+.f time_range_clause()>S/io{
+  n:=diget("studio.time_n",0)
+  ?(n<=0){^""}
+  col:=detect_time_col()
+  ?(str_len(col)==0){^""}
+  unit:=dget("studio.time_unit")
+  ?(str_len(unit)==0){unit="d"}
+  q:=sql_quote_ident(col)
+  d:=datasources.conn_prop("driver_id")
+  ?(d=="mysql"){
+    ?(unit=="h"){^str_concat(q,str_concat(" >= NOW() - INTERVAL ",str_concat(str_int(n)," HOUR")))}
+    ^str_concat(q,str_concat(" >= NOW() - INTERVAL ",str_concat(str_int(n)," DAY")))
+  }
+  ?(d=="sqlite"){
+    pref:=" >= datetime("
+    ?(unit=="h"){^str_concat(q,str_concat(pref,str_concat("'now', '-",str_concat(str_int(n)," hours')"))))}
+    ^str_concat(q,str_concat(pref,str_concat("'now', '-",str_concat(str_int(n)," days')"))))
+  }
+  ?(d=="duckdb"){
+    ?(unit=="h"){^str_concat(q,str_concat(" >= now() - INTERVAL ",str_concat("'",str_concat(str_int(n)," hours'"))))}
+    ^str_concat(q,str_concat(" >= now() - INTERVAL ",str_concat("'",str_concat(str_int(n)," days'"))))
+  }
+  ?(unit=="h"){^str_concat(q,str_concat(" >= NOW() - INTERVAL ",str_concat("'",str_concat(str_int(n)," hours'"))))}
+  str_concat(q,str_concat(" >= NOW() - INTERVAL ",str_concat("'",str_concat(str_int(n)," days'"))))
+}
+.f time_range_label()>S/io{
+  n:=diget("studio.time_n",0)
+  ?(n<=0){^""}
+  unit:=dget("studio.time_unit")
+  ?(str_len(unit)==0){unit="d"}
+  str_concat(str_int(n),unit)
+}
+.f clear_time_range()>U/io{
+  diset("studio.time_n",0)
+  dset("studio.time_unit","")
+  dset("studio.time_col","")
+}
+.f set_time_range(n:I,unit:S)>U/io{
+  ?(n<=0){clear_time_range()}:{
+    diset("studio.time_n",n)
+    dset("studio.time_unit",unit)
+    dset("studio.time_col",detect_time_col())
+  }
+}
+
 .f build_table_sql()>S/io{
   from:=table_from()
   ?(str_len(from)==0){^console()}
   sql:=str_concat("SELECT * FROM ",from)
   w:=where_sql()
+  tr:=time_range_clause()
+  ?(str_len(tr)>0){
+    ?(str_len(w)>0){w=str_concat(str_concat("(",w),str_concat(") AND (",str_concat(tr,")")))}:{w=tr}
+  }
   ?(str_len(w)>0){sql=str_concat(sql,str_concat(" WHERE ",w))}
   o:=order_sql()
   ?(str_len(o)>0){sql=str_concat(sql,str_concat(" ORDER BY ",o))}
@@ -265,19 +779,51 @@ i osutil
 .f filter_bar()>S/io{
   t:=dget("studio.table_name")
   ?(str_len(t)==0){^"no table bound · Enter a table in Explorer"}
-  str_concat(str_concat(dget("studio.table_schema"),str_concat(".",t)),str_concat(" · lim ",str_concat(str_int(limit()),str_concat(" · page ",str_int(page())))))
+  out:=str_concat(str_concat(dget("studio.table_schema"),str_concat(".",t)),str_concat(" · lim ",str_concat(str_int(limit()),str_concat(" · page ",str_int(page())))))
+  tl:=time_range_label()
+  ?(str_len(tl)>0){
+    out=str_concat(out,str_concat(" · ",tl))
+    tc:=dget("studio.time_col")
+    ?(str_len(tc)==0){tc=detect_time_col()}
+    ?(str_len(tc)>0){out=str_concat(out,str_concat("@",tc))}
+  }
+  ?(results_fullscreen()==1){out=str_concat(out," · FS")}
+  out
 }
 
+.f open_loading()>I/io{diget("studio.open_pending",0)}
+.f open_label()>S/io{dget("studio.open_label")}
 .f open_selected()>I/io{
   db:=tree.sel_db()
   schema:=tree.sel_schema()
   table:=tree.sel_table()
   ?(str_len(table)==0){set_status("open · no table") ^0}
+  /// Defer blocking SELECT so Results can paint a clean scan first.
+  dset("studio.open_db",db)
+  dset("studio.open_schema",schema)
+  dset("studio.open_label",table)
+  diset("studio.open_pending",1)
+  diset("studio.open_wait",6)
+  set_status(str_concat("loading ",str_concat(table,"…")))
+  1
+}
+.f open_tick()>I/io{
+  ?(diget("studio.open_pending",0)==0){^0}
+  w:=diget("studio.open_wait",0)
+  ?(w>0){
+    diset("studio.open_wait",(w-1))
+    ^1
+  }
+  diset("studio.open_pending",0)
+  db:=dget("studio.open_db")
+  schema:=dget("studio.open_schema")
+  table:=dget("studio.open_label")
+  ?(str_len(table)==0){^0}
   sql_bind_table(db,schema,table)
   sql_set_cursor(0,0)
-  /// Opening a table should fill Structure immediately.
   _sr:=tree.structure_force()
-  apply_filters()
+  _n:=apply_filters()
+  1
 }
 .f apply_filters()>I/io{
   sql:=build_table_sql()
@@ -289,8 +835,8 @@ i osutil
   note_snapshot()
   history_push(sql)
   sql_set_cursor(0,0)
-  ?(n<0){set_status("apply filters · err") ^n}
-  set_status(str_concat("filters · ",str_concat(str_int(n)," rows")))
+  ?(n<0){note_run(0,0) ^n}
+  note_run(1,n)
   n
 }
 
@@ -340,7 +886,7 @@ i osutil
   diset("studio.in_txn",1)
   diset("studio.txn_n",0)
   dset("studio.txn_buf","")
-  set_status("BEGIN · statements buffer until C commit / R rollback")
+  set_status("BEGIN · Ctrl-Y commit · Ctrl-R rollback · F5 runs buffer")
   1
 }
 .f in_txn()>I/io{diget("studio.in_txn",0)}
@@ -365,9 +911,40 @@ i osutil
   r
 }
 
+.f last_run_summary()>S/io{dget("studio.last_run")}
+.f note_run(ok:I,rows:I)>U/io{
+  ?(ok==0){
+    dset("studio.last_run","failed")
+    set_status("run · failed")
+  }:{
+    dset("studio.last_run",str_concat(str_int(rows)," rows"))
+    set_status(str_concat("ran · ",str_concat(str_int(rows)," rows")))
+  }
+}
 .f run()>I/io{
-  sql:=console()
-  ?(str_len(sql)==0){sql=tree.console_sql()}
+  /// Returns -2 when statement has ? params — caller should open_params_prompt.
+  sql:=sql_for_run()
+  ?(str_len(sql)==0){
+    dset("studio.last_run","empty")
+    set_status("run · empty — type SQL or move caret into a statement")
+    ^(0-1)
+  }
+  /// Strip trailing ;
+  ln:=str_len(sql)
+  ?(ln>0){?(str_slice(sql,(ln-1),ln)==";"){sql=str_slice(sql,0,(ln-1))}}
+  ?(console_has_params(sql)==1){
+    dset("studio.param_sql",sql)
+    ^(0-2)
+  }
+  run_sql(sql)
+}
+.f run_or_params()>I/io,tui{
+  n:=run()
+  ?(n==(0-2)){open_params_prompt(dget("studio.param_sql")) ^n}
+  n
+}
+.f run_sql(sql:S)>I/io{
+  ?(str_len(sql)==0){set_status("run · empty") ^(0-1)}
   ?(in_txn()==1){
     buf:=dget("studio.txn_buf")
     dset("studio.txn_buf",str_concat(buf,str_concat(sql,";\n")))
@@ -375,12 +952,48 @@ i osutil
     set_status(str_concat("txn · buffered stmt ",str_int(diget("studio.txn_n",0))))
     ^0
   }
+  set_status("running… Esc cancels")
+  diset("studio.executing",1)
   n:=lyn_exec(sql)
+  diset("studio.executing",0)
+  ?(n<0){
+    dset("studio.output",dget("result.meta"))
+    note_run(0,0)
+    ^n
+  }
   note_snapshot()
   history_push(sql)
-  ?(n<0){set_status("run · err") ^n}
-  set_status(str_concat("ok · ",str_concat(str_int(n)," rows")))
+  ?(result.has_grid()==0){
+    meta:=dget("result.meta")
+    ?(str_len(meta)==0){meta=str_concat("ok · ",str_concat(str_int(n)," rows (no grid)"))}
+    dset("studio.output",meta)
+  }:{
+    /// Keep prior DDL/DML output visible; annotate last SELECT separately.
+    dset("studio.output_select",str_concat("SELECT · ",str_concat(str_int(n)," rows")))
+  }
+  note_run(1,n)
   n
+}
+.f output_text()>S/io{
+  o:=dget("studio.output")
+  s:=dget("studio.output_select")
+  ?(str_len(o)>0){
+    ?(str_len(s)>0){^str_concat(o,str_concat(" · ",s))}
+    ^o
+  }
+  ?(str_len(s)>0){^s}
+  "(empty — run DDL/DML or SELECT)"
+}
+.f executing()>I/io{diget("studio.executing",0)}
+.f request_cancel()>U/io{
+  cli_request_cancel()
+  set_status("cancel requested…")
+}
+.f refresh_bound_table()>I/io{
+  /// Re-SELECT the Explorer-bound table (limit/db change). No-op if freehand SQL only.
+  t:=dget("studio.table_name")
+  ?(str_len(t)==0){^0}
+  apply_filters()
 }
 
 .f hist_esc(s:S)>S{
@@ -722,7 +1335,7 @@ i osutil
   0
 }
 .f help_text()>S{
-  "Zap Studio\n\nq quit · ? help · Space discover\nF5/r run · E explain · Tab panes\nx CSV · X SQL export · c chart · a results actions\np pin cols · f density · n/b page · l limit\nT/C/R txn · u apply · U undo · I/D row\nS search · d database SQL · s schema SQL\nDump/Restore/SchemaDiff via Admin or keymap"
+  "Zap Studio\n\nq quit · ? help · Space discover\nF5/Ctrl-Enter run · E explain · Tab panes\nConsole: Ctrl-H hist · Ctrl-B/S db/schema · Ctrl-L lim · Ctrl-U tabs\nResults: n/b page · G jump · . sort · X export · c chart · = chart file\nm mark · M diff · e edit · u/U apply/undo · x CSV · a actions\nT/C/R txn · I/D row · Dump/Restore via Admin"
 }
 .f toggle_help()>U/io,tui{
   tui_modal("Help",help_text())
@@ -736,33 +1349,826 @@ i osutil
   set_status("discover")
 }
 .f open_results_actions()>U/io,tui{
-  body:="Results actions\n\n[x] Export CSV\n[X] Export SQL inserts\n[c] Chart active column\n[p] Pin columns\n[y] Yank cell · [Y] Yank row\n[Enter] Inspect cell\n[u] Apply edits · [U] Undo"
+  body:="Results actions\n\n[x]/X] Export picker · [c] Chart (+ multi)\n[G] Jump page · [.] Sort by column\n[;] Time range · [F]/Ctrl-F] Fullscreen\n[m] Mark row · [M] Diff vs mark\n[e] Edit cell · [u]/U] Apply/Undo\n[y]/Y] Yank · [Enter] Inspect · [p] Pin"
+  pend:=pending_count()
+  ?(pend>0){body=str_concat(body,str_concat("\n\npending mutations: ",str_int(pend)))}
+  pks:=dget("studio.pk_tsv")
+  ?(str_len(pks)>0){body=str_concat(body,str_concat("\nPK: ",pks))}:{body=str_concat(body,"\nPK: (none — edits need PRIMARY KEY)")}
   tui_modal("Results",body)
   set_status("results actions")
 }
-.f open_console_database()>U/io{
-  d:=datasources.conn_prop("driver_id")
-  db:=tree.active_db()
-  ?(str_len(db)==0){db=datasources.default_db()}
-  sql:=""
-  ?(d=="postgres"){sql=str_concat("SELECT current_database(), current_schemas(true);\n-- \\c ",db)}
-  ?(d=="mysql"){sql=str_concat("SELECT DATABASE();\nUSE ",str_concat(db,";"))}
-  ?(d=="sqlite"){sql="PRAGMA database_list;"}
-  ?(d=="duckdb"){sql="SELECT current_database();"}
-  ?(str_len(sql)==0){sql=str_concat("-- active database: ",db)}
-  set_console(sql)
-  set_status(str_concat("console · database ",db))
+.f results_chrome()>S/io{
+  out:=filter_bar()
+  pend:=pending_count()
+  ?(pend>0){out=str_concat(out,str_concat(" · pending ",str_int(pend)))}
+  pks:=dget("studio.pk_tsv")
+  ?(str_len(pks)==0){
+    ?(str_len(dget("studio.table_name"))>0){out=str_concat(out," · no PK")}
+  }
+  out
 }
-.f open_console_schema()>U/io{
+.f open_page_picker()>U/io,tui{
+  dset("studio.picker_kind","page")
+  diset("studio.picker_sel",0)
+  dset("studio.picker_draft",str_int(page()))
+  picker_paint()
+  set_status("jump page · type number · Enter")
+}
+.f export_format_count()>I{5}
+.f export_format_label(i:I)>S{#i{0>"CSV" 1>"SQL INSERTs" 2>"TSV" 3>"JSONL" 4>"Custom path… (type after pick)" _>"CSV"}}
+.f open_export_picker()>U/io,tui{
+  ?(result.has_grid()==0){set_status("export · no grid")}:{
+    dset("studio.picker_kind","export")
+    diset("studio.picker_sel",0)
+    dset("studio.picker_draft","")
+    picker_paint()
+    set_status("export format")
+  }
+}
+.f build_tsv_from_grid()>S/io{
+  ?(result.has_grid()==0){^""}
+  out:=result.headers_tsv()
+  out=str_concat(out,"\n")
+  i:=0
+  n:=result.row_count()
+  @(i<n){
+    out=str_concat(out,str_concat(result.row_tsv(i),"\n"))
+    i=(i+1)
+  }
+  out
+}
+.f json_escape(s:S)>S{
+  out:=""
+  i:=0
+  n:=str_len(s)
+  c:=""
+  @(i<n){
+    c=str_slice(s,i,(i+1))
+    ?(c=="\\"){out=str_concat(out,"\\\\")}:{
+      ?(c=="\""){out=str_concat(out,"\\\"")}:{
+        ?(c=="\n"){out=str_concat(out,"\\n")}:{out=str_concat(out,c)}
+      }
+    }
+    i=(i+1)
+  }
+  out
+}
+.f build_jsonl_from_grid()>S/io{
+  ?(result.has_grid()==0){^""}
+  h:=result.headers_tsv()
+  ncols:=tsv_count(h)
+  out:=""
+  r:=0
+  rn:=result.row_count()
+  obj:=""
+  key:=""
+  val:=""
+  c:=0
+  first:=0
+  @(r<rn){
+    obj="{"
+    c=0
+    first=1
+    @(c<ncols){
+      key=tsv_at(h,c)
+      val=tsv_at(result.row_tsv(r),c)
+      ?(first==1){
+        obj=str_concat(obj,str_concat("\"",str_concat(json_escape(key),str_concat("\":\"",str_concat(json_escape(val),"\"")))))
+        first=0
+      }:{
+        obj=str_concat(obj,str_concat(",\"",str_concat(json_escape(key),str_concat("\":\"",str_concat(json_escape(val),"\"")))))
+      }
+      c=(c+1)
+    }
+    out=str_concat(out,str_concat(obj,"}\n"))
+    r=(r+1)
+  }
+  out
+}
+.f quote_csv_cell(s:S)>S{
+  out:=""
+  i:=0
+  n:=str_len(s)
+  c:=""
+  @(i<n){
+    c=str_slice(s,i,(i+1))
+    ?(c=="\""){out=str_concat(out,"\"\"")}:{out=str_concat(out,c)}
+    i=(i+1)
+  }
+  str_concat("\"",str_concat(out,"\""))
+}
+.f tsv_line_to_csv(line:S)>S{
+  out:=""
+  i:=0
+  n:=str_len(line)
+  start:=0
+  part:=""
+  first:=1
+  @(i<=n){
+    ?(i==n){
+      part=str_slice(line,start,n)
+      ?(first==1){out=quote_csv_cell(part) first=0}:{out=str_concat(out,str_concat(",",quote_csv_cell(part)))}
+      i=(n+1)
+    }:{
+      ?(str_slice(line,i,(i+1))=="\t"){
+        part=str_slice(line,start,i)
+        ?(first==1){out=quote_csv_cell(part) first=0}:{out=str_concat(out,str_concat(",",quote_csv_cell(part)))}
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  out
+}
+.f build_csv_grid()>S/io{
+  ?(result.has_grid()==0){^""}
+  out:=str_concat(tsv_line_to_csv(result.headers_tsv()),"\n")
+  i:=0
+  n:=result.row_count()
+  @(i<n){
+    out=str_concat(out,str_concat(tsv_line_to_csv(result.row_tsv(i)),"\n"))
+    i=(i+1)
+  }
+  out
+}
+.f export_with_format(fmt:I)>S/io,fs{
+  ?(result.has_grid()==0){set_status("export · no grid") ^"err"}
+  ?(fmt==1){^export_sql()}
+  body:=""
+  path:=""
+  draft:=""
+  ?(fmt==0){
+    body=build_csv_grid()
+    path=osutil.cache_file("zap-export.csv")
+  }
+  ?(fmt==2){
+    body=build_tsv_from_grid()
+    path=osutil.cache_file("zap-export.tsv")
+  }
+  ?(fmt==3){
+    body=build_jsonl_from_grid()
+    path=osutil.cache_file("zap-export.jsonl")
+  }
+  ?(fmt==4){
+    draft=dget("studio.export_path")
+    ?(str_len(draft)==0){draft=dget("studio.picker_draft")}
+    ?(str_len(draft)==0){set_status("export · type absolute path · Enter") ^"err"}
+    body=build_csv_grid()
+    path=draft
+  }
+  ?(str_len(body)==0){set_status("export · empty") ^"err"}
+  write_file(path,body)
+  set_status(str_concat("exported ",path))
+  path
+}
+.f sort_by_focused_col()>I/io{
+  ?(result.has_grid()==0){set_status("sort · no grid") ^0}
+  ?(str_len(dget("studio.table_name"))==0){set_status("sort · bind a table (Explorer) for ORDER BY") ^0}
+  col:=sql_result_col_name()
+  ?(str_len(col)==0){set_status("sort · no column") ^0}
+  dir:=diget("studio.sort_dir",0)
+  q:=sql_quote_ident(col)
+  ?(dir==0){
+    dset("studio.order",str_concat(q," ASC"))
+    diset("studio.sort_dir",1)
+    set_status(str_concat("sort · ",str_concat(col," ASC")))
+  }:{
+    dset("studio.order",str_concat(q," DESC"))
+    diset("studio.sort_dir",0)
+    set_status(str_concat("sort · ",str_concat(col," DESC")))
+  }
+  apply_filters()
+}
+.f mark_diff_row()>U/io{
+  ?(result.has_grid()==1){
+    r:=sql_result_row()
+    diset("studio.diff_row",r)
+    dset("studio.diff_tsv",result.row_tsv(r))
+    set_status(str_concat("diff mark · row ",str_int(r)))
+  }:{set_status("diff · no grid")}
+}
+.f show_row_diff()>U/io,tui{
+  ?(result.has_grid()==0){set_status("diff · no grid")}:{
+    a:=dget("studio.diff_tsv")
+    ?(str_len(a)==0){set_status("diff · press m on a row first")}:{
+      b:=result.row_tsv(sql_result_row())
+      h:=result.headers_tsv()
+      ncols:=tsv_count(h)
+      body:=str_concat("Row diff · mark ",str_concat(str_int(diget("studio.diff_row",0)),str_concat(" vs ",str_concat(str_int(sql_result_row()),"\n\n"))))
+      ci:=0
+      key:=""
+      va:=""
+      vb:=""
+      @(ci<ncols){
+        key=tsv_at(h,ci)
+        va=tsv_at(a,ci)
+        vb=tsv_at(b,ci)
+        ?(va==vb){body=str_concat(body,str_concat("  ",str_concat(key,str_concat(" = ",str_concat(va,"\n")))))}:{body=str_concat(body,str_concat("± ",str_concat(key,str_concat("\n    - ",str_concat(va,str_concat("\n    + ",str_concat(vb,"\n")))))))}
+        ci=(ci+1)
+      }
+      tui_modal("Diff",body)
+      set_status("diff shown")
+    }
+  }
+}
+.f chart_multi()>S/io,tui{
+  ?(result.has_grid()==0){set_status("chart · no grid") ^"err"}
+  c0:=sql_result_col()
+  c1:=(c0+1)
+  ncols:=tsv_count(result.headers_tsv())
+  body:=str_concat("Chart multi · ",str_concat(tsv_at(result.headers_tsv(),c0),""))
+  ?(c1<ncols){body=str_concat(body,str_concat(" + ",tsv_at(result.headers_tsv(),c1)))}
+  body=str_concat(body,"\n\n")
+  i:=0
+  n:=result.row_count()
+  @(i<n){
+    v0:=tsv_at(result.row_tsv(i),c0)
+    line:=str_concat("#",str_concat(str_int(i),str_concat(" ",v0)))
+    ?(c1<ncols){line=str_concat(line,str_concat(" │ ",tsv_at(result.row_tsv(i),c1)))}
+    /// crude bar from digit length / atoi-ish
+    bar:=""
+    bl:=str_len(v0)
+    ?(bl>24){bl=24}
+    j:=0
+    @(j<bl){bar=str_concat(bar,"█") j=(j+1)}
+    body=str_concat(body,str_concat(line,str_concat(" ",str_concat(bar,"\n"))))
+    i=(i+1)
+  }
+  dset("studio.chart_last",body)
+  tui_modal("Chart",body)
+  set_status("chart · multi · = exports")
+  "ok"
+}
+.f chart_export()>S/io,fs,tui{
+  body:=dget("studio.chart_last")
+  ?(str_len(body)==0){
+    _c:=chart_multi()
+    body=dget("studio.chart_last")
+  }
+  ?(str_len(body)==0){set_status("chart export · empty") ^"err"}
+  path:=osutil.cache_file("zap-chart.txt")
+  write_file(path,body)
+  set_status(str_concat("chart exported ",path))
+  path
+}
+.f picker_kind()>S/io{dget("studio.picker_kind")}
+.f picker_active()>I/io{?(str_len(picker_kind())>0){1}:{0}}
+.f picker_close()>U/io,tui{
+  dset("studio.picker_kind","")
+  dset("studio.picker_draft","")
+  diset("studio.picker_manual",0)
+  tui_modal_clear()
+}
+.f limit_preset_count()>I{9}
+.f limit_preset(i:I)>I{#i{0>10 1>25 2>50 3>100 4>200 5>500 6>1000 7>0 8>(0-1) _>50}}
+.f limit_preset_label(i:I)>S{
+  ?(i==7){^"Unlimited"}
+  ?(i==8){^"Custom… (type digits)"}
+  str_int(limit_preset(i))
+}
+.f schema_catalog_count()>I/io{diget("studio.schema_n",0)}
+.f schema_catalog_name(i:I)>S/io{dget(str_concat("studio.schema.",str_int(i)))}
+.f refresh_schemas()>I/io{
   d:=datasources.conn_prop("driver_id")
-  sql:=""
-  ?(d=="postgres"){sql="SHOW search_path;\n-- SET search_path TO public;"}
-  ?(d=="mysql"){sql="SELECT DATABASE();\nSHOW TABLES;"}
-  ?(d=="sqlite"){sql="SELECT name FROM sqlite_master WHERE type='table' ORDER BY 1;"}
-  ?(d=="duckdb"){sql="SHOW TABLES;"}
-  ?(str_len(sql)==0){sql="-- schema helpers follow active driver"}
+  blob:=""
+  ?(d=="postgres"){blob=packs.pg_schemas()}
+  ?(d=="mysql"){blob=""}
+  /// Parse lines into studio.schema.*
+  n:=0
+  i:=0
+  m:=str_len(blob)
+  start:=0
+  @(i<=m){
+    ?(i==m){
+      ?(start<m){
+        dset(str_concat("studio.schema.",str_int(n)),str_slice(blob,start,m))
+        n=(n+1)
+      }
+      i=(m+1)
+    }:{
+      ?(str_slice(blob,i,(i+1))=="\n"){
+        ?(i>start){
+          dset(str_concat("studio.schema.",str_int(n)),str_slice(blob,start,i))
+          n=(n+1)
+        }
+        start=(i+1)
+      }
+      i=(i+1)
+    }
+  }
+  ?(n==0){
+    dset("studio.schema.0","public")
+    n=1
+  }
+  diset("studio.schema_n",n)
+  n
+}
+.f time_preset_count()>I{8}
+.f time_preset_n(i:I)>I{#i{0>0 1>1 2>6 3>24 4>7 5>30 6>(0-1) 7>(0-1) _>0}}
+.f time_preset_unit(i:I)>S{#i{0>"" 1>"h" 2>"h" 3>"h" 4>"d" 5>"d" 6>"h" 7>"d" _>""}}
+.f time_preset_label(i:I)>S{
+  ?(i==0){^"Off"}
+  ?(i==1){^"Last 1 hour"}
+  ?(i==2){^"Last 6 hours"}
+  ?(i==3){^"Last 24 hours"}
+  ?(i==4){^"Last 7 days"}
+  ?(i==5){^"Last 30 days"}
+  ?(i==6){^"Custom hours… (type digits)"}
+  ?(i==7){^"Custom days… (type digits)"}
+  "Off"
+}
+.f open_time_picker()>U/io,tui{
+  ?(str_len(dget("studio.table_name"))==0){set_status("time · bind a table first")}:{
+    dset("studio.picker_kind","time")
+    diset("studio.picker_sel",0)
+    dset("studio.picker_draft","")
+    cur:=diget("studio.time_n",0)
+    unit:=dget("studio.time_unit")
+    i:=0
+    @(i<6){
+      ?(time_preset_n(i)==cur){
+        ?(i==0){diset("studio.picker_sel",0)}:{
+          ?(time_preset_unit(i)==unit){diset("studio.picker_sel",i)}
+        }
+      }
+      i=(i+1)
+    }
+    picker_paint()
+    set_status(str_concat("time range · col ",detect_time_col()))
+  }
+}
+
+.f picker_count()>I/io{
+  ?(picker_kind()=="db"){^datasources.catalog_count()}
+  ?(picker_kind()=="limit"){^limit_preset_count()}
+  ?(picker_kind()=="history"){^history_count()}
+  ?(picker_kind()=="schema"){^schema_catalog_count()}
+  ?(picker_kind()=="tabs"){^tab_count()}
+  ?(picker_kind()=="params"){^1}
+  ?(picker_kind()=="page"){^1}
+  ?(picker_kind()=="export"){^export_format_count()}
+  ?(picker_kind()=="time"){^time_preset_count()}
+  0
+}
+.f tab_count()>I/io{
+  n:=diget("studio.tab_n",1)
+  ?(n<1){^1}
+  n
+}
+.f tab_index()>I/io{diget("studio.tab_i",0)}
+.f tab_ensure()>U/io{
+  ?(diget("studio.tab_n",0)==0){
+    diset("studio.tab_n",1)
+    diset("studio.tab_i",0)
+    dset("studio.tab.0.sql",console())
+  }
+}
+.f tab_save_current()>U/io{
+  tab_ensure()
+  i:=tab_index()
+  dset(str_concat("studio.tab.",str_concat(str_int(i),".sql")),console())
+  diset(str_concat("studio.tab.",str_concat(str_int(i),".caret")),console_caret())
+}
+.f tab_load(i:I)>U/io{
+  tab_ensure()
+  n:=tab_count()
+  ?(i<0){i=0}
+  ?(i>=n){i=(n-1)}
+  diset("studio.tab_i",i)
+  sql:=dget(str_concat("studio.tab.",str_concat(str_int(i),".sql")))
   set_console(sql)
-  set_status("console · schema")
+  console_set_caret(diget(str_concat("studio.tab.",str_concat(str_int(i),".caret")),str_len(sql)))
+  console_clear_sel()
+  set_status(str_concat("tab ",str_concat(str_int((i+1)),str_concat("/",str_int(n)))))
+}
+.f tab_new()>U/io{
+  tab_save_current()
+  n:=tab_count()
+  dset(str_concat("studio.tab.",str_concat(str_int(n),".sql")),"")
+  diset(str_concat("studio.tab.",str_concat(str_int(n),".caret")),0)
+  diset("studio.tab_n",(n+1))
+  tab_load(n)
+  set_status(str_concat("new tab ",str_int((n+1))))
+}
+.f open_history_picker()>U/io,tui{
+  dset("studio.picker_kind","history")
+  diset("studio.picker_sel",0)
+  dset("studio.picker_draft","")
+  picker_paint()
+  set_status("history · Enter load · Esc")
+}
+.f open_schema_picker()>U/io,tui{
+  _n:=refresh_schemas()
+  dset("studio.picker_kind","schema")
+  diset("studio.picker_sel",0)
+  dset("studio.picker_draft","")
+  picker_paint()
+  set_status("pick schema")
+}
+.f open_tabs_picker()>U/io,tui{
+  tab_save_current()
+  dset("studio.picker_kind","tabs")
+  diset("studio.picker_sel",tab_index())
+  dset("studio.picker_draft","")
+  picker_paint()
+  set_status("console tabs")
+}
+.f atoi(s:S)>I{
+  n:=0
+  i:=0
+  m:=str_len(s)
+  c:=""
+  @(i<m){
+    c=str_slice(s,i,(i+1))
+    ?(c=="0"){n=(n*10)}:{
+      ?(c=="1"){n=((n*10)+1)}:{
+        ?(c=="2"){n=((n*10)+2)}:{
+          ?(c=="3"){n=((n*10)+3)}:{
+            ?(c=="4"){n=((n*10)+4)}:{
+              ?(c=="5"){n=((n*10)+5)}:{
+                ?(c=="6"){n=((n*10)+6)}:{
+                  ?(c=="7"){n=((n*10)+7)}:{
+                    ?(c=="8"){n=((n*10)+8)}:{
+                      ?(c=="9"){n=((n*10)+9)}:{^n}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    i=(i+1)
+  }
+  n
+}
+.f picker_paint()>U/io,tui{
+  kind:=picker_kind()
+  ?(str_len(kind)==0){0}:{
+  sel:=diget("studio.picker_sel",0)
+  body:=""
+  i:=0
+  n:=0
+  mark:=""
+  nm:=""
+  draft:=""
+  ?(kind=="db"){
+    body="↑↓ move · Enter select · Esc cancel\n\n"
+    n=datasources.catalog_count()
+    ?(n==0){body=str_concat(body,"(no databases — refresh failed)")}
+    i=0
+    @(i<n){
+      mark="  "
+      ?(i==sel){mark="▶ "}
+      nm=datasources.catalog_name(i)
+      ?(nm==tree.active_db()){nm=str_concat(nm,"  · active")}
+      body=str_concat(body,str_concat(mark,str_concat(nm,"\n")))
+      i=(i+1)
+    }
+    tui_modal("Database",body)
+  }
+  ?(kind=="limit"){
+    body=str_concat("Current lim ",str_concat(str_int(limit()),"\n↑↓ · Enter · digits for custom · Esc\n\n"))
+    i=0
+    @(i<limit_preset_count()){
+      mark="  "
+      ?(i==sel){mark="▶ "}
+      body=str_concat(body,str_concat(mark,str_concat(limit_preset_label(i),"\n")))
+      i=(i+1)
+    }
+    draft=dget("studio.picker_draft")
+    ?(str_len(draft)>0){body=str_concat(body,str_concat("\nTyping: ",draft))}
+    tui_modal("Limit",body)
+  }
+  ?(kind=="history"){
+    body="↑↓ · Enter load (no run) · Esc\n\n"
+    n=history_count()
+    ?(n==0){body=str_concat(body,"(empty history)")}
+    i=0
+    @(i<n){
+      mark="  "
+      ?(i==sel){mark="▶ "}
+      body=str_concat(body,str_concat(mark,str_concat(history_line(i),"\n")))
+      i=(i+1)
+    }
+    tui_modal("Query history",body)
+  }
+  ?(kind=="schema"){
+    body="↑↓ · Enter set search_path chip · Esc\n\n"
+    n=schema_catalog_count()
+    i=0
+    @(i<n){
+      mark="  "
+      ?(i==sel){mark="▶ "}
+      body=str_concat(body,str_concat(mark,str_concat(schema_catalog_name(i),"\n")))
+      i=(i+1)
+    }
+    tui_modal("Schema",body)
+  }
+  ?(kind=="tabs"){
+    body="↑↓ · Enter switch · n new tab (outside) · Esc\n\n"
+    n=tab_count()
+    i=0
+    @(i<n){
+      mark="  "
+      ?(i==sel){mark="▶ "}
+      label:=str_concat("Tab ",str_int((i+1)))
+      ?(i==tab_index()){label=str_concat(label," · current")}
+      body=str_concat(body,str_concat(mark,str_concat(label,"\n")))
+      i=(i+1)
+    }
+    tui_modal("Console tabs",body)
+  }
+  ?(kind=="params"){
+    draft=dget("studio.picker_draft")
+    body=str_concat("Values for ? (comma-separated)\nEsc cancel · Enter run\n\n",draft)
+    tui_modal("Parameters",body)
+  }
+  ?(kind=="page"){
+    draft=dget("studio.picker_draft")
+    body=str_concat(str_concat("Current page ",str_concat(str_int(page()),str_concat(" · lim ",str_int(limit())))),"\nType page number · Enter jump · Esc\n\n")
+    body=str_concat(body,str_concat("Typing: ",draft))
+    tui_modal("Jump page",body)
+  }
+  ?(kind=="export"){
+    body="↑↓ format · Enter export · digits/path for custom\n\n"
+    i=0
+    @(i<export_format_count()){
+      mark="  "
+      ?(i==sel){mark="▶ "}
+      body=str_concat(body,str_concat(mark,str_concat(export_format_label(i),"\n")))
+      i=(i+1)
+    }
+    draft=dget("studio.picker_draft")
+    ?(str_len(draft)>0){body=str_concat(body,str_concat("\nPath/draft: ",draft))}
+    tui_modal("Export",body)
+  }
+  ?(kind=="time"){
+    body=str_concat("Column ",str_concat(detect_time_col()," · ↑↓ · Enter apply · digits for custom · Esc\n\n"))
+    i=0
+    @(i<time_preset_count()){
+      mark="  "
+      ?(i==sel){mark="▶ "}
+      body=str_concat(body,str_concat(mark,str_concat(time_preset_label(i),"\n")))
+      i=(i+1)
+    }
+    draft=dget("studio.picker_draft")
+    ?(str_len(draft)>0){body=str_concat(body,str_concat("\nTyping: ",draft))}
+    tl:=time_range_label()
+    ?(str_len(tl)>0){body=str_concat(body,str_concat("\nActive: ",tl))}
+    tui_modal("Time range",body)
+  }
+  }
+}
+.f open_db_picker()>U/io,tui{
+  _n:=datasources.refresh_dbs()
+  dset("studio.picker_kind","db")
+  diset("studio.picker_sel",0)
+  dset("studio.picker_draft","")
+  /// Prefer current DB as selection.
+  cur:=tree.active_db()
+  n:=datasources.catalog_count()
+  i:=0
+  @(i<n){
+    ?(datasources.catalog_name(i)==cur){diset("studio.picker_sel",i)}
+    i=(i+1)
+  }
+  picker_paint()
+  set_status("pick database")
+}
+.f open_limit_picker()>U/io,tui{
+  dset("studio.picker_kind","limit")
+  diset("studio.picker_sel",2)
+  dset("studio.picker_draft","")
+  cur:=limit()
+  i:=0
+  @(i<limit_preset_count()){
+    ?(i<8){?(limit_preset(i)==cur){diset("studio.picker_sel",i)}}
+    i=(i+1)
+  }
+  picker_paint()
+  set_status("pick limit")
+}
+.f switch_db(name:S)>U/io{
+  ?(str_len(name)>0){
+    datasources.set_conn("database",name)
+    dset("tr.active_db",name)
+    set_status(str_concat("database · ",name))
+  }
+}
+.f picker_move(delta:I)>U/io,tui{
+  n:=picker_count()
+  ?(n>0){
+    sel:=diget("studio.picker_sel",0)
+    sel=(sel+delta)
+    ?(sel<0){sel=(n-1)}
+    ?(sel>=n){sel=0}
+    diset("studio.picker_sel",sel)
+    picker_paint()
+  }
+}
+.f picker_confirm()>I/io,tui,fs{
+  kind:=picker_kind()
+  sel:=diget("studio.picker_sel",0)
+  nm:=""
+  draft:=""
+  sql:=""
+  n:=0
+  ?(kind=="db"){
+    nm=datasources.catalog_name(sel)
+    switch_db(nm)
+    picker_close()
+    ^1
+  }
+  ?(kind=="limit"){
+    draft=dget("studio.picker_draft")
+    ?(str_len(draft)>0){
+      set_limit(atoi(draft))
+      picker_close()
+      set_status(str_concat("limit · ",str_int(limit())))
+      ^2
+    }
+    ?(sel==8){
+      set_status("limit · type number · Enter apply")
+      ^0
+    }
+    set_limit(limit_preset(sel))
+    picker_close()
+    set_status(str_concat("limit · ",str_int(limit())))
+    ^2
+  }
+  ?(kind=="history"){
+    sql=history_line(sel)
+    picker_close()
+    set_console(sql)
+    console_set_caret(str_len(sql))
+    console_clear_sel()
+    set_status("history loaded · Ctrl-Enter to run")
+    ^0
+  }
+  ?(kind=="schema"){
+    nm=schema_catalog_name(sel)
+    dset("studio.schema_chip",nm)
+    picker_close()
+    set_status(str_concat("schema · ",nm))
+    ^0
+  }
+  ?(kind=="tabs"){
+    tab_save_current()
+    picker_close()
+    tab_load(sel)
+    ^0
+  }
+  ?(kind=="params"){
+    draft=dget("studio.picker_draft")
+    sql=apply_params(draft,dget("studio.param_sql"))
+    picker_close()
+    n=run_sql(sql)
+    ^0
+  }
+  ?(kind=="page"){
+    draft=dget("studio.picker_draft")
+    ?(str_len(draft)==0){set_status("page · type number") ^0}
+    set_page(atoi(draft))
+    picker_close()
+    n=apply_filters()
+    set_status(str_concat("page ",str_int(page())))
+    ^2
+  }
+  ?(kind=="export"){
+    ?(sel==4){
+      draft=dget("studio.picker_draft")
+      ?(str_len(draft)==0){set_status("export · type path then Enter") ^0}
+      dset("studio.export_path",draft)
+    }
+    n=0
+    /// n reused as unused; export returns path str — call for side effect
+    sql=export_with_format(sel)
+    picker_close()
+    ^0
+  }
+  ?(kind=="time"){
+    draft=dget("studio.picker_draft")
+    ?(sel==6){
+      ?(str_len(draft)==0){set_status("time · type hours · Enter") ^0}
+      set_time_range(atoi(draft),"h")
+      picker_close()
+      set_status(str_concat("time · ",time_range_label()))
+      ^2
+    }
+    ?(sel==7){
+      ?(str_len(draft)==0){set_status("time · type days · Enter") ^0}
+      set_time_range(atoi(draft),"d")
+      picker_close()
+      set_status(str_concat("time · ",time_range_label()))
+      ^2
+    }
+    ?(str_len(draft)>0){
+      ?(sel>=6){0}:{
+        /// Digits typed while on a preset → treat as hours unless on days custom.
+        set_time_range(atoi(draft),"h")
+        picker_close()
+        set_status(str_concat("time · ",time_range_label()))
+        ^2
+      }
+    }
+    ?(sel==0){clear_time_range()}:{set_time_range(time_preset_n(sel),time_preset_unit(sel))}
+    picker_close()
+    ?(diget("studio.time_n",0)>0){set_status(str_concat("time · ",time_range_label()))}:{set_status("time · off")}
+    ^2
+  }
+  0
+}
+.f is_digit(ch:S)>I{
+  ?(ch=="0"){^1}
+  ?(ch=="1"){^1}
+  ?(ch=="2"){^1}
+  ?(ch=="3"){^1}
+  ?(ch=="4"){^1}
+  ?(ch=="5"){^1}
+  ?(ch=="6"){^1}
+  ?(ch=="7"){^1}
+  ?(ch=="8"){^1}
+  ?(ch=="9"){^1}
+  0
+}
+.f picker_digit(ch:S)>U/io,tui{
+  ?(picker_kind()=="limit"){
+    ?(is_digit(ch)==1){
+      diset("studio.picker_sel",8)
+      dset("studio.picker_draft",str_concat(dget("studio.picker_draft"),ch))
+      picker_paint()
+    }
+  }
+  ?(picker_kind()=="params"){
+    ?(str_len(ch)==1){
+      dset("studio.picker_draft",str_concat(dget("studio.picker_draft"),ch))
+      picker_paint()
+    }
+  }
+  ?(picker_kind()=="page"){
+    ?(is_digit(ch)==1){
+      dset("studio.picker_draft",str_concat(dget("studio.picker_draft"),ch))
+      picker_paint()
+    }
+  }
+  ?(picker_kind()=="export"){
+    ?(str_len(ch)==1){
+      diset("studio.picker_sel",4)
+      dset("studio.picker_draft",str_concat(dget("studio.picker_draft"),ch))
+      picker_paint()
+    }
+  }
+  ?(picker_kind()=="time"){
+    ?(is_digit(ch)==1){
+      ?(diget("studio.picker_sel",0)<6){diset("studio.picker_sel",6)}
+      dset("studio.picker_draft",str_concat(dget("studio.picker_draft"),ch))
+      picker_paint()
+    }
+  }
+}
+.f picker_backspace()>U/io,tui{
+  d:=""
+  n:=0
+  k:=picker_kind()
+  ?(k=="limit"){
+    d=dget("studio.picker_draft")
+    n=str_len(d)
+    ?(n>0){dset("studio.picker_draft",str_slice(d,0,(n-1))) picker_paint()}
+  }
+  ?(k=="params"){
+    d=dget("studio.picker_draft")
+    n=str_len(d)
+    ?(n>0){dset("studio.picker_draft",str_slice(d,0,(n-1))) picker_paint()}
+  }
+  ?(k=="page"){
+    d=dget("studio.picker_draft")
+    n=str_len(d)
+    ?(n>0){dset("studio.picker_draft",str_slice(d,0,(n-1))) picker_paint()}
+  }
+  ?(k=="export"){
+    d=dget("studio.picker_draft")
+    n=str_len(d)
+    ?(n>0){dset("studio.picker_draft",str_slice(d,0,(n-1))) picker_paint()}
+  }
+  ?(k=="time"){
+    d=dget("studio.picker_draft")
+    n=str_len(d)
+    ?(n>0){dset("studio.picker_draft",str_slice(d,0,(n-1))) picker_paint()}
+  }
+}
+.f schema_chip()>S/io{
+  s:=dget("studio.schema_chip")
+  ?(str_len(s)>0){^s}
+  "public"
+}
+
+.f open_console_database()>U/io,tui{
+  open_db_picker()
+}
+.f open_console_schema()>U/io,tui{
+  open_schema_picker()
 }
 .f search_everywhere()>U/io,tui{
   /// Reuse Explorer filter entry — type to narrow tree.
@@ -842,8 +2248,9 @@ i osutil
       }:{i=(i+1)}
     }
   }
+  dset("studio.chart_last",body)
   tui_modal("Chart",body)
-  set_status(str_concat("chart · ",cname))
+  set_status(str_concat("chart · ",str_concat(cname," · = export")))
   "ok"
 }
 .f export_sql()>S/io,fs{

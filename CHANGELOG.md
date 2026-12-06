@@ -1,17 +1,17 @@
 # Changelog
 
-## [1.0.0] — 2026-11-30
+## [2.0.0] — 2026-12-06
 
-First stable release of the keyboard-first terminal Database IDE.
+Zap Studio as a **Lyn application**: product logic in `app/**/*.lyn`, thin Rust launcher (`crates/zap`), language + TUI from sibling [Lyn](https://github.com/tobbikz/lyn). Rust v1 IDE lives under `archive/rust-v1/`. See [MIGRATE_LYN.md](MIGRATE_LYN.md).
+
+### Changed
+- Product SSOT is this repo’s `app/` (not a forever parallel under `lyn/apps/zap`).
+- Workspace version **2.0.0**.
 
 ### Added
-- Postgres Admin → Extensions: installed/available lists, CREATE EXTENSION wizard, DROP EXTENSION confirm (#313, #314).
-- Postgres Health → Top SQL (`pg_stat_statements`) + Reset statements confirm.
-- Roles → GRANT / REVOKE editor (Admin action + privileges modal `g` / `x`).
-- Admin capability matrix: Dump & restore / Compare only on drivers that support them (hide on Redis/Mongo/ES/Trino/Snowflake/BigQuery).
-
-### Fixed
-- Prior QA batch already on main: MSSQL TOP paging, Mongo admin leaves, BigQuery emulator host, Snowflake SQL API, kill `integer` pid, headless restore, scoped VACUUM picker.
+- Studio console: caret/range selection, Ctrl-Enter run, history / DB / schema / limit / tabs / params pickers, txn chords (Ctrl-T/Y/R).
+- Results: paging jump (G), export picker (X), sort (.), row mark/diff (m/M), softer hover/cell focus, `;` time-range filter, `F` / `Ctrl-F` Results fullscreen.
+- Explorer / Structure: loading shell, icons, structure debounce; multi-line console cursor.
 
 ## Unreleased
 
