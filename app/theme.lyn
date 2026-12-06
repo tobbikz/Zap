@@ -1,11 +1,11 @@
 m theme
-.f theme_count()>I{7}
-.f theme_name(i:I)>S{#i{0>"black" 1>"dark" 2>"nord" 3>"mocha" 4>"tokyo" 5>"dracula" 6>"white" _>"black"}}
+.f theme_count()>I{8}
+.f theme_name(i:I)>S{#i{0>"black" 1>"dark" 2>"nord" 3>"mocha" 4>"tokyo" 5>"dracula" 6>"white" 7>"opencode" _>"black"}}
 .f theme_next(i:I)>I{
   n:=(i+1)
-  ?(n>=7){0}:{n}
+  ?(n>=8){0}:{n}
 }
 .f masthead(_theme:I)>S{"Zap"}
 .f footer_db_home()>S{"Enter open · a add · Enter SQL · t theme · Tab workspaces · Space keys"}
-.f footer_studio(pane:I)>S{#pane{0>"Enter open · / filter · d db · Ctrl+←→ resize · Ctrl+↑↓ results · Tab focus" 1>"Enter open · e edit · n New object · Tab focus" 2>"Ctrl-Enter · arrows · Ctrl-H hist · Ctrl-B/S db/schema · Ctrl-L lim · Ctrl-U tabs · Esc cancel" _>"Ctrl-Enter/F5 · n/b · / WHERE · o ORDER · ; time · F full · x export · Tab"}}
+.f footer_studio(pane:I)>S{#pane{0>"Enter open · / filter · d db · Ctrl+←→ resize · Ctrl+↑↓ results · Tab focus" 1>"Enter open · e edit · n New object · Tab focus" 2>"i edit · 1-4 panes · Ctrl-H hist · Ctrl-B/S db/schema · F5 · Esc" _>"Ctrl-Enter/F5 · n/b · / WHERE · o ORDER · ; time · F full · x export · Tab"}}
 .f density_label(compact:I)>S{?(compact==1){"compact"}:{"comfortable"}}
