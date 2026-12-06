@@ -68,9 +68,10 @@ i osutil
 }
 
 .f build_csv_from_grid()>S/io{
+  ?(result.has_grid()==0){^""}
+  h:=result.headers_tsv()
+  out:=str_concat(tsv_line_to_csv(h),"\n")
   n:=result.row_count()
-  ?(n<=0){^""}
-  out:=""
   i:=0
   line:=""
   @(i<n){

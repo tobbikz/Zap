@@ -1,0 +1,17 @@
+m qa_e2e_wire_tui
+i datasources
+i wire
+i studio
+i tree
+i result
+i app
+f main()>U/io,fs,tui{
+  _ld:=datasources.load()
+  print(str_concat("ping=",datasources.ping()))
+  print(str_concat("wire=",wire.ping_self()))
+  print(str_concat("drain=",str_int(wire.drain_inbox())))
+  /// scripted TUI frames
+  frames:=app.run_scripted(3)
+  print(str_concat("frames=",str_int(frames)))
+  print("qa_e2e_wire_tui_ok")
+}

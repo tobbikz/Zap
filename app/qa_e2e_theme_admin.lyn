@@ -1,0 +1,95 @@
+m qa_e2e_theme_admin
+i datasources
+i studio
+i result
+i tree
+i theme
+i engines
+f main()>U/io,fs,tui{
+  _ld:=datasources.load()
+  print(str_concat("themes=",str_int(theme.theme_count())))
+  ti:=0
+  @(ti<theme.theme_count()){
+    print(str_concat(str_concat("theme[",str_concat(str_int(ti),"]=")),theme.theme_name(ti)))
+    ti=(ti+1)
+  }
+  tnext:=theme.theme_next(0)
+  print(str_concat("next0=",theme.theme_name(tnext)))
+  print(str_concat("masthead=",theme.masthead(0)))
+  print(str_concat("footer_home=",theme.footer_db_home()))
+  print(str_concat("footer_studio0=",theme.footer_studio(0)))
+  print(str_concat("ws=",engines.workspace_title()))
+  print(str_concat("drivers=",str_int(engines.driver_count())))
+
+  _tb:=tree.boot()
+  tree.move(1)
+  _ea:=tree.enter()
+  i:=0
+  found:=0
+  lab:=""
+  slug:=""
+  @(i<tree.count()){
+    lab=tree.label(i)
+    ?(found==0){
+      ?(str_len(lab)>=7){
+        ?(str_slice(lab,(str_len(lab)-7),str_len(lab))=="enance"){
+          tree.move((0-tree.selected()))
+          tree.move(i)
+          print(str_concat("e_maint=",tree.enter()))
+          found=1
+        }
+      }
+    }
+    i=(i+1)
+  }
+  i=0
+  acted:=0
+  @(i<tree.count()){
+    ?(acted==0){
+      ?(tree.kind(i)=="admin_action"){
+        tree.move((0-tree.selected()))
+        tree.move(i)
+        slug=tree.action_slug()
+        print(str_concat("maint_action=",str_concat(tree.node_get(tree.raw_selected(),"ft"),str_concat(" ",slug))))
+        mr:=studio.admin_action(slug)
+        print(str_concat("maint_r=",mr))
+        print(str_concat("maint_console=",str_slice(studio.console(),0,60)))
+        acted=1
+      }
+    }
+    i=(i+1)
+  }
+
+  _tb2:=tree.boot()
+  tree.move(1)
+  _ea2:=tree.enter()
+  tree.move(1)
+  _eh:=tree.enter()
+  i=0
+  acted=0
+  @(i<tree.count()){
+    ?(acted==0){
+      ?(tree.kind(i)=="admin_action"){
+        tree.move((0-tree.selected()))
+        tree.move(i)
+        slug=tree.action_slug()
+        print(str_concat("health_action=",slug))
+        hr:=studio.admin_action(slug)
+        print(str_concat("health_action_r=",hr))
+        print(str_concat("status=",studio.status()))
+        acted=1
+      }
+    }
+    i=(i+1)
+  }
+
+  studio.set_console("SELECT * FROM public.nope_zzz")
+  _err:=studio.run()
+  print(str_concat("after_err_export=",engines.export_csv()))
+
+  /// empty-grid export should be headers-only now
+  studio.sql_bind_table("db","public","empty_t")
+  _af:=studio.apply_filters()
+  print(str_concat("empty_csv=",engines.export_csv()))
+  print("qa_e2e_theme_admin_ok")
+}
