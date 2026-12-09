@@ -3,7 +3,7 @@ m ide_db_dump_restore
 i cli_tools
 i strutil
 
-.f dump_out_path()>S/io{
+.f dump_out_path()>S/io,fs{
   db_cache_file(str_concat(db_conn_name(),"-dump.sql"))
 }
 

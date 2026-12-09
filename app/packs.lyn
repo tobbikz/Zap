@@ -91,13 +91,13 @@ i conn
   }
   out
 }
-.f try_pack(path:S)>S/io{
+.f try_pack(path:S)>S/io,fs{
   ?(str_len(path)==0){^""}
   t:=read_file_soft(path)
   ?(str_len(t)>0){^t}
   ""
 }
-.f raw(pknd:S,name:S)>S/io{
+.f raw(pknd:S,name:S)>S/io,fs{
   key:=ascii_lower(name)
   ?(str_len(key)==0){^""}
   rel:=str_concat(pknd,str_concat("/",str_concat(key,".sql")))
@@ -125,17 +125,17 @@ i conn
   ""
 }
 
-.f explorer_raw(name:S)>S/io{raw("explorer_sql",name)}
-.f admin_raw(name:S)>S/io{raw("admin_sql",name)}
-.f compare_raw(pknd:S,driver:S)>S/io{
+.f explorer_raw(name:S)>S/io,fs{raw("explorer_sql",name)}
+.f admin_raw(name:S)>S/io,fs{raw("admin_sql",name)}
+.f compare_raw(pknd:S,driver:S)>S/io,fs{
   d:=driver
   ?(d=="duckdb"){d="sqlite"}
   raw("compare_sql",str_concat(pknd,str_concat("_",d)))
 }
 
-.f pg_schemas()>S/io{explorer_raw("pg_schemas")}
+.f pg_schemas()>S/io,fs{explorer_raw("pg_schemas")}
 
-.f databases(driver:S)>S/io{
+.f databases(driver:S)>S/io,fs{
   ?(driver=="postgres"){^explorer_raw("pg_databases")}
   ?(driver=="mysql"){^explorer_raw("mysql_databases")}
   ?(driver=="mssql"){^explorer_raw("mssql_databases")}
@@ -193,7 +193,7 @@ i conn
   "Tables\ttables\nViews\tviews"
 }
 
-.f relation(driver:S,folder:S,schema:S,database:S)>S/io{
+.f relation(driver:S,folder:S,schema:S,database:S)>S/io,fs{
   rel:="table"
   table_ty:="BASE TABLE"
   ?(driver=="sqlite"){
@@ -312,7 +312,7 @@ i conn
   fill(explorer_raw(pack),schema,"",database,"","","","")
 }
 
-.f columns(driver:S,schema:S,table:S,database:S)>S/io{
+.f columns(driver:S,schema:S,table:S,database:S)>S/io,fs{
   pack:="pg_columns"
   ?(driver=="sqlite"){pack="sqlite_columns"}
   ?(driver=="duckdb"){pack="sqlite_columns"}
@@ -328,13 +328,13 @@ i conn
   fill(explorer_raw(pack),schema,table,database,"","","","")
 }
 
-.f columns_blob(driver:S,schema:S)>S/io{
+.f columns_blob(driver:S,schema:S)>S/io,fs{
   ?(driver=="postgres"){^fill(explorer_raw("pg_columns_blob"),schema,"","","","","","")}
   ?(driver=="mysql"){^fill(explorer_raw("mysql_columns_blob"),schema,"","","","","","")}
   ""
 }
 
-.f table_list(driver:S,schema:S)>S/io{
+.f table_list(driver:S,schema:S)>S/io,fs{
   ?(driver=="postgres"){^fill(explorer_raw("pg_tables"),schema,"","","","","","")}
   ?(driver=="mysql"){^fill(explorer_raw("mysql_tables"),schema,"","","","BASE TABLE","","")}
   ?(driver=="sqlite"){^fill(explorer_raw("sqlite_relations"),schema,"","","table","","","")}
@@ -344,7 +344,7 @@ i conn
   ""
 }
 
-.f probe(driver:S)>S/io{
+.f probe(driver:S)>S/io,fs{
   ?(driver=="postgres"){^explorer_raw("probe_postgres")}
   ?(driver=="mysql"){^explorer_raw("probe_mysql")}
   ?(driver=="sqlite"){^explorer_raw("probe_sqlite")}
@@ -353,7 +353,7 @@ i conn
   t
 }
 
-.f compare(pknd:S,driver:S,schema:S,table:S,extra:S)>S/io{
+.f compare(pknd:S,driver:S,schema:S,table:S,extra:S)>S/io,fs{
   mssql_kind:="UQ"
   ?(extra=="PRIMARY KEY"){mssql_kind="PK"}
   tpl:=compare_raw(pknd,driver)
@@ -363,7 +363,7 @@ i conn
   fill(tpl,schema,"","","","","","")
 }
 
-.f explorer_kind(pknd:S,schema:S)>S/io{
+.f explorer_kind(pknd:S,schema:S)>S/io,fs{
   d:=conn.conn_prop("driver_id")
   sch:=schema
   ?(str_len(sch)==0){sch="public"}
@@ -438,7 +438,7 @@ i conn
   out
 }
 
-.f schemas_tsv(dbn:S)>S/io{
+.f schemas_tsv(dbn:S)>S/io,fs{
   d:=conn.conn_prop("driver_id")
   ?(d=="sqlite"){^"main"}
   ?(d=="duckdb"){^"main"}
@@ -456,12 +456,12 @@ i conn
   blob
 }
 
-.f relations_tsv(dbn:S,schema:S,folder:S)>S/io{
+.f relations_tsv(dbn:S,schema:S,folder:S)>S/io,fs{
   d:=conn.conn_prop("driver_id")
   exec_lines(dbn,relation(d,folder,schema,dbn))
 }
 
-.f columns_tsv(dbn:S,schema:S,table:S)>S/io{
+.f columns_tsv(dbn:S,schema:S,table:S)>S/io,fs{
   d:=conn.conn_prop("driver_id")
   exec_lines(dbn,columns(d,schema,table,dbn))
 }
