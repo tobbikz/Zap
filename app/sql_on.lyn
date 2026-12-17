@@ -1,11 +1,11 @@
-m sql_on
-i conn
+m/sql_on
+i/conn
 /// SQL exec via Lyn OS builtin cli_run_env + conn props.
 
 /// Argv slots use ASCII RS (`\x1e`) so SQL may contain newlines (see cli_run_env).
-.f argv_line(s:S)>S{str_concat(s,"\x1e")}
+.f/argv_line(s:S)>S{str_concat(s,"\x1e")}
 
-.f psql(dbn:S,sql:S,tuples:I)>S/io{
+.f/psql(dbn:S,sql:S,tuples:I)>S/io{
   host:=conn.conn_prop("host")
   port:=conn.conn_prop("port")
   user:=conn.conn_prop("user")
@@ -38,7 +38,7 @@ i conn
   cli_run_env("", "psql", argv, env)
 }
 
-.f mysql(dbn:S,sql:S,tuples:I)>S/io{
+.f/mysql(dbn:S,sql:S,tuples:I)>S/io{
   host:=conn.conn_prop("host")
   port:=conn.conn_prop("port")
   user:=conn.conn_prop("user")
@@ -64,7 +64,7 @@ i conn
   cli_run_env("", "mysql", argv, env)
 }
 
-.f sqlite(sql:S,tuples:I)>S/io{
+.f/sqlite(sql:S,tuples:I)>S/io{
   /// Always `-list` (pipe cells) so `result.parse_pipe_into_rows` can build a grid.
   /// `-column` space layout has no `|` and leaves Studio without headers/cells.
   path:=conn.conn_prop("database")
@@ -81,7 +81,7 @@ i conn
   cli_run_env("", "sqlite3", argv, "")
 }
 
-.f duckdb(sql:S,tuples:I)>S/io{
+.f/duckdb(sql:S,tuples:I)>S/io{
   /// DuckDB CLI: `-list` + `-header` mirrors sqlite grid parsing.
   path:=conn.conn_prop("database")
   ?(str_len(path)==0){path=":memory:"}
@@ -99,7 +99,7 @@ i conn
   cli_run_env("", "duckdb", argv, "")
 }
 
-.f mssql(dbn:S,sql:S,tuples:I)>S/io{
+.f/mssql(dbn:S,sql:S,tuples:I)>S/io{
   host:=conn.conn_prop("host")
   port:=conn.conn_prop("port")
   user:=conn.conn_prop("user")
@@ -130,7 +130,7 @@ i conn
   cli_run_env("", "sqlcmd", argv, "")
 }
 
-.f redis(sql:S)>S/io{
+.f/redis(sql:S)>S/io{
   host:=conn.conn_prop("host")
   port:=conn.conn_prop("port")
   argv:=""
@@ -143,7 +143,7 @@ i conn
   cli_run_env("", "redis-cli", argv, "")
 }
 
-.f mongo(sql:S)>S/io{
+.f/mongo(sql:S)>S/io{
   host:=conn.conn_prop("host")
   port:=conn.conn_prop("port")
   db:=conn.conn_prop("database")
@@ -157,7 +157,7 @@ i conn
   cli_run_env("", "mongosh", argv, "")
 }
 
-.f clickhouse(dbn:S,sql:S,tuples:I)>S/io{
+.f/clickhouse(dbn:S,sql:S,tuples:I)>S/io{
   /// HTTP interface (8123) — no native client required on host.
   host:=conn.conn_prop("host")
   port:=conn.conn_prop("port")
@@ -183,7 +183,7 @@ i conn
   cli_run_env("", "curl", argv, "")
 }
 
-.f elasticsearch(sql:S)>S/io{
+.f/elasticsearch(sql:S)>S/io{
   /// Pack body is a path or `METHOD path` (default GET). Host/port from conn.
   host:=conn.conn_prop("host")
   port:=conn.conn_prop("port")
@@ -207,7 +207,7 @@ i conn
   cli_run_env("", "curl", argv, "")
 }
 
-.f json_str_field(blob:S,key:S)>S{
+.f/json_str_field(blob:S,key:S)>S{
   /// Tiny extractor for `"key":"value"` (Trino nextUri / data).
   needle:=str_concat("\"",str_concat(key,"\":\""))
   p:=0
@@ -227,7 +227,7 @@ i conn
   }
   ""
 }
-.f trino(dbn:S,sql:S)>S/io{
+.f/trino(dbn:S,sql:S)>S/io{
   /// Trino HTTP statement API — POST then follow nextUri until data/error.
   host:=conn.conn_prop("host")
   port:=conn.conn_prop("port")
@@ -265,7 +265,7 @@ i conn
   }
   body
 }
-.f has_sub_trino(hay:S,needle:S)>I{
+.f/has_sub_trino(hay:S,needle:S)>I{
   p:=0
   n:=str_len(hay)
   m:=str_len(needle)
@@ -278,7 +278,26 @@ i conn
   0
 }
 
-.f run(dbn:S,sql:S,tuples:I)>S/io{
+/// Lattice INTENT client — Zap → Lyn-DB foundation/daemon.
+/// Conn: database=LAT_HOME path · host/port unused for local bridge (daemon later).
+.f/lattice_bridge_path()>S{
+  /// Prefer sibling checkout; override with LAT_BRIDGE env via host if needed.
+  "/home/iks/Projects/Lyn-DB/tools/zap_bridge.py"
+}
+
+.f/lattice(sql:S)>S/io{
+  home:=conn.conn_prop("database")
+  ?(str_len(home)==0){home="/tmp/lattice_db"}
+  bridge:=lattice_bridge_path()
+  argv:=""
+  argv=str_concat(argv,argv_line(bridge))
+  argv=str_concat(argv,argv_line("sql"))
+  argv=str_concat(argv,argv_line(sql))
+  env:=str_concat("LAT_HOME=",home)
+  cli_run_env("", "python3", argv, env)
+}
+
+.f/run(dbn:S,sql:S,tuples:I)>S/io{
   d:=conn.conn_prop("driver_id")
   ?(d=="postgres"){^psql(dbn,sql,tuples)}
   ?(d=="mysql"){^mysql(dbn,sql,tuples)}
@@ -290,5 +309,7 @@ i conn
   ?(d=="clickhouse"){^clickhouse(dbn,sql,tuples)}
   ?(d=="elasticsearch"){^elasticsearch(sql)}
   ?(d=="trino"){^trino(dbn,sql)}
+  ?(d=="lattice"){^lattice(sql)}
+  ?(d=="lyn-db"){^lattice(sql)}
   str_concat("err:driver `",str_concat(d,"` parked — use Lyn sql_on"))
 }

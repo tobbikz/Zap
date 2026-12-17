@@ -1,0 +1,28 @@
+m/gui_door
+
+/// Thin lyn-gui door for Zap Studio. Persistent session via LYN_GUI_SOCK.
+/// Full API: Lyn std/gui.lyn · bar docs in Lyn docs/GUI_BAR.md (#531).
+
+.f/cli() > S {
+  root := env_get("LYN_ROOT")
+  ? str_len(root) == 0 {
+    root = str_concat(env_get("HOME"), "/Projects/lyn")
+  }
+  ^ str_concat(root, "/target/lyn_gui_cli")
+}
+
+.f/send(json: S) > S / io {
+  sock := env_get("LYN_GUI_SOCK")
+  cmd := str_concat("printf '%s\\n' '", json)
+  cmd = str_concat(cmd, "' | ")
+  cmd = str_concat(cmd, cli())
+  ? str_len(sock) > 0 {
+    cmd = str_concat(cmd, " --send ")
+    cmd = str_concat(cmd, sock)
+  }
+  ^ sh_eval(cmd)
+}
+
+.f/version() > S / io { ^ send("{\"op\":\"version\"}") }
+.f/poll() > S / io { ^ send("{\"op\":\"poll\"}") }
+.f/quit() > S / io { ^ send("{\"op\":\"quit\"}") }

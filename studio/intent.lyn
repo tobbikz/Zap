@@ -1,0 +1,56 @@
+m/intent
+
+/// Lattice INTENT over TCP — Zap Studio → latticed.
+/// Client: Lyn-DB tools/intent_tcp_client.py
+
+.f/client() > S {
+  p := env_get("LAT_INTENT_CLIENT")
+  ? str_len(p) > 0 { ^ p }
+  ^ str_concat(env_get("HOME"), "/Projects/Lyn-DB/tools/intent_tcp_client.py")
+}
+
+.f/host() > S {
+  h := env_get("LAT_HOST")
+  ? str_len(h) > 0 { ^ h }
+  ^ "127.0.0.1"
+}
+
+.f/port() > S {
+  p := env_get("LAT_PORT")
+  ? str_len(p) > 0 { ^ p }
+  ^ "17540"
+}
+
+.f/ping() > S / io {
+  cmd := str_concat("python3 ", client())
+  cmd = str_concat(cmd, " --host ")
+  cmd = str_concat(cmd, host())
+  cmd = str_concat(cmd, " --port ")
+  cmd = str_concat(cmd, port())
+  cmd = str_concat(cmd, " --kind chat.ping")
+  ^ sh_eval(cmd)
+}
+
+.f/status() > S / io {
+  cmd := str_concat("python3 ", client())
+  cmd = str_concat(cmd, " --host ")
+  cmd = str_concat(cmd, host())
+  cmd = str_concat(cmd, " --port ")
+  cmd = str_concat(cmd, port())
+  cmd = str_concat(cmd, " --kind zap.status")
+  ^ sh_eval(cmd)
+}
+
+.f/sql(q: S) > S / io {
+  cmd := str_concat("python3 ", client())
+  cmd = str_concat(cmd, " --host ")
+  cmd = str_concat(cmd, host())
+  cmd = str_concat(cmd, " --port ")
+  cmd = str_concat(cmd, port())
+  cmd = str_concat(cmd, " --kind zap.sql --sql ")
+  /// Single-quote wrap; caller must avoid raw single quotes in SQL for v1.
+  cmd = str_concat(cmd, "'")
+  cmd = str_concat(cmd, q)
+  cmd = str_concat(cmd, "'")
+  ^ sh_eval(cmd)
+}

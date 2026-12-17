@@ -14,7 +14,7 @@ m osutil
   str_concat(a,str_concat("/",b))
 }
 
-.f datasources_path()>S/io{
+.f datasources_path()>S/io,fs{
   h:=home()
   p:=join(h,".config/zap/datasources.toml")
   t:=read_file_soft(p)
@@ -25,7 +25,7 @@ m osutil
   p
 }
 
-.f cache_file(name:S)>S/io{
+.f cache_file(name:S)>S/io,fs{
   dir:=join(home(),".cache/zap-lyn")
   _:=ensure_dir(dir)
   join(dir,name)

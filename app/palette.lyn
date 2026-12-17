@@ -2,7 +2,7 @@ m palette
 .f title()>S{"Ctrl-P · palette"}
 .f item_count()>I{8}
 .f item(i:I)>S{#i{0>"Run query" 1>"Explain" 2>"Cycle theme" 3>"Export CSV" 4>"Schema diff" 5>"Dump database" 6>"Search everywhere" 7>"New object" _>"?"}}
-.f paint(rows:I)>U/tui{
+.f paint(rows:I)>U/tui,fs{
   tui_clear()
   tui_put(0,0,"ZAP · palette")
   tui_put(0,1,"────────────────────────────────────────────────────────────────────────")

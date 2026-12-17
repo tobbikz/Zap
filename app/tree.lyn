@@ -209,7 +209,7 @@ i zap_icons
   diset("tr.n",(n+1))
   at
 }
-.f boot_source()>I/io{
+.f boot_source()>I/io,fs{
   _r:=datasources.refresh_dbs()
   diset("tr.n",0)
   diset("tr.sel",0)
@@ -315,7 +315,7 @@ i zap_icons
   }
 }
 
-.f rebuild()>U/io{
+.f rebuild()>U/io,fs{
   n:=raw_count()
   i:=0
   @(i<n){
@@ -614,7 +614,7 @@ i zap_icons
     }
   }
 }
-.f fill_relation_structure(kind_label:S,dbn:S,schema:S,table:S)>U/io{
+.f fill_relation_structure(kind_label:S,dbn:S,schema:S,table:S)>U/io,fs{
   dset("tree.struct_title",str_concat(table," · cols"))
   struct_section(kind_label)
   struct_push(str_concat(schema,str_concat(".",table)))
@@ -643,7 +643,7 @@ i zap_icons
   struct_push("")
   struct_push("Enter open · SELECT * LIMIT")
 }
-.f structure_rebuild()>I/io{
+.f structure_rebuild()>I/io,fs{
   struct_clear()
   raw:=raw_selected()
   k:=raw_kind(raw)
@@ -774,7 +774,7 @@ i zap_icons
   raw_depth(raw)
 }
 
-.f move(delta:I)>U/io{
+.f move(delta:I)>U/io,fs{
   vn:=diget("tree.vis_n",0)
   ?(vn>0){
     pos:=selected()
@@ -787,7 +787,7 @@ i zap_icons
     _sm:=structure_schedule()
   }
 }
-.f structure_schedule()>I/io{
+.f structure_schedule()>I/io,fs{
   raw:=raw_selected()
   k:=raw_kind(raw)
   ?(k=="table"){
@@ -820,7 +820,7 @@ i zap_icons
   /// Marker — app.lyn paints OpenCode blocks via tui_scan_line each frame.
   struct_push("◆SCAN◆ columns")
 }
-.f structure_tick()>I/io{
+.f structure_tick()>I/io,fs{
   ?(diget("tree.struct_pending",0)==0){^0}
   w:=diget("tree.struct_wait",0)
   ?(w>0){
@@ -832,7 +832,7 @@ i zap_icons
   structure_rebuild()
   1
 }
-.f structure_force()>I/io{
+.f structure_force()>I/io,fs{
   diset("tree.struct_pending",0)
   structure_rebuild()
 }
@@ -858,17 +858,17 @@ i zap_icons
   }
   out
 }
-.f filter_set(s:S)>U/io{
+.f filter_set(s:S)>U/io,fs{
   dset("tree.filter",ascii_lower(s))
   rebuild()
 }
-.f filter_push(ch:S)>U/io{
+.f filter_push(ch:S)>U/io,fs{
   ?(str_len(ch)==1){
     dset("tree.filter",str_concat(filter(),ascii_lower(ch)))
     rebuild()
   }
 }
-.f filter_backspace()>U/io{
+.f filter_backspace()>U/io,fs{
   f:=filter()
   n:=str_len(f)
   ?(n>0){
@@ -876,11 +876,11 @@ i zap_icons
     rebuild()
   }
 }
-.f filter_clear()>U/io{
+.f filter_clear()>U/io,fs{
   dset("tree.filter","")
   rebuild()
 }
-.f cycle_type_filter()>S/io{
+.f cycle_type_filter()>S/io,fs{
   tf:=type_filter()
   ?(tf==0){diset("tree.type_filter",1)}:{
     ?(tf==1){diset("tree.type_filter",2)}:{
@@ -895,7 +895,7 @@ i zap_icons
   type_filter_label()
 }
 
-.f fill_root()>I/io{
+.f fill_root()>I/io,fs{
   clear_children()
   ?(is_expanded(0)==0){^0}
   _a:=insert_node(1,"admin","Admin","","","","admin","",1)
@@ -926,7 +926,7 @@ i zap_icons
   }
   1
 }
-.f boot()>I/io{
+.f boot()>I/io,fs{
   _b:=boot_source()
   fill_root()
   rebuild()
@@ -1011,7 +1011,7 @@ i zap_icons
 .f hist_at(i:I)>S/io{dget(str_concat("studio.hist.",str_int(i)))}
 .f bm_n()>I/io{diget("studio.bm_n",0)}
 .f bm_at(i:I)>S/io{dget(str_concat("studio.bm.",str_int(i)))}
-.f expand_admin_folder(raw:I)>I/io{
+.f expand_admin_folder(raw:I)>I/io,fs{
   ins:=0
   depth:=(raw_depth(raw)+1)
   at:=(raw+1)
@@ -1077,7 +1077,7 @@ i zap_icons
   set_expanded(raw,1)
   1
 }
-.f expand_database(raw:I)>U/io{
+.f expand_database(raw:I)>U/io,fs{
   ins:=0
   dbn:=raw_database(raw)
   blob:=packs.schemas_tsv(dbn)
@@ -1164,7 +1164,7 @@ i zap_icons
 }
 .f folder_loading()>I/io{diget("tree.folder_load_pending",0)}
 .f folder_load_label()>S/io{dget("tree.folder_load_label")}
-.f expand_folder(raw:I)>U/io{
+.f expand_folder(raw:I)>U/io,fs{
   /// Non-blocking: show loading row + OpenCode scan, fetch on idle tick.
   dbn:=raw_database(raw)
   schema:=raw_schema(raw)
@@ -1179,7 +1179,7 @@ i zap_icons
   set_expanded(raw,1)
   rebuild()
 }
-.f folder_load_tick()>I/io{
+.f folder_load_tick()>I/io,fs{
   ?(diget("tree.folder_load_pending",0)==0){^0}
   w:=diget("tree.folder_load_wait",0)
   ?(w>0){
@@ -1202,7 +1202,7 @@ i zap_icons
   dset("studio.status",str_concat(folder,str_concat(" · ",str_concat(str_int(cnt)," objects"))))
   1
 }
-.f enter()>S/io{
+.f enter()>S/io,fs{
   raw:=raw_selected()
   k:=raw_kind(raw)
   ?(k=="folder_load"){^"loading"}
@@ -1248,7 +1248,7 @@ i zap_icons
   "noop"
 }
 .f action_slug()>S/io{raw_folder(raw_selected())}
-.f collapse_all()>I/io{
+.f collapse_all()>I/io,fs{
   select_raw(0)
   set_expanded(0,1)
   fill_root()

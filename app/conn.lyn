@@ -1,16 +1,16 @@
-m conn
+m/conn
 /// Active connection props in Lyn dict (`conn.*`). No packs/sql_on (avoids import cycles).
 
-.f dget(k:S)>S/io{
+.f/dget(k:S)>S/io{
   out:=""
   #dict_get(k){Some(s)>{out=s} None>{out=""}}
   out
 }
-.f dset(k:S,v:S)>U/io{dict_set(k,v)}
-.f set_conn(k:S,v:S)>U/io{dset(str_concat("conn.",k),v)}
-.f get_conn(k:S)>S/io{dget(str_concat("conn.",k))}
+.f/dset(k:S,v:S)>U/io{dict_set(k,v)}
+.f/set_conn(k:S,v:S)>U/io{dset(str_concat("conn.",k),v)}
+.f/get_conn(k:S)>S/io{dget(str_concat("conn.",k))}
 
-.f driver_display(d:S)>S{
+.f/driver_display(d:S)>S{
   ?(d=="postgres"){^"PostgreSQL"}
   ?(d=="mysql"){^"MySQL"}
   ?(d=="sqlite"){^"SQLite"}
@@ -23,10 +23,12 @@ m conn
   ?(d=="trino"){^"Trino"}
   ?(d=="snowflake"){^"Snowflake"}
   ?(d=="bigquery"){^"BigQuery"}
+  ?(d=="lattice"){^"Lattice"}
+  ?(d=="lyn-db"){^"Lattice"}
   d
 }
 
-.f conn_prop(key:S)>S/io{
+.f/conn_prop(key:S)>S/io{
   ?(key=="driver"){^driver_display(get_conn("driver_id"))}
   ?(key=="raw_driver"){^get_conn("driver_id")}
   ?(key=="ssl"){^get_conn("ssl_mode")}
@@ -36,6 +38,8 @@ m conn
     d:=get_conn("driver_id")
     ?(d=="sqlite"){^str_concat("SQLite · ",get_conn("database"))}
     ?(d=="duckdb"){^str_concat("DuckDB · ",get_conn("database"))}
+    ?(d=="lattice"){^str_concat("Lattice · ",get_conn("database"))}
+    ?(d=="lyn-db"){^str_concat("Lattice · ",get_conn("database"))}
     ^str_concat(driver_display(d),str_concat(" · ",str_concat(get_conn("host"),str_concat(":",get_conn("port")))))
   }
   get_conn(key)

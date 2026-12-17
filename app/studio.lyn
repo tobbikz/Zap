@@ -877,7 +877,7 @@ i packs
   set_status(str_concat("loading ",str_concat(table,"…")))
   1
 }
-.f open_tick()>I/io{
+.f open_tick()>I/io,fs{
   ?(diget("studio.open_pending",0)==0){^0}
   w:=diget("studio.open_wait",0)
   ?(w>0){
@@ -1442,7 +1442,7 @@ i packs
   }
   out
 }
-.f open_page_picker()>U/io,tui{
+.f open_page_picker()>U/io,tui,fs{
   dset("studio.picker_kind","page")
   diset("studio.picker_sel",0)
   dset("studio.picker_draft",str_int(page()))
@@ -1451,7 +1451,7 @@ i packs
 }
 .f export_format_count()>I{5}
 .f export_format_label(i:I)>S{#i{0>"CSV" 1>"SQL INSERTs" 2>"TSV" 3>"JSONL" 4>"Custom path… (type after pick)" _>"CSV"}}
-.f open_export_picker()>U/io,tui{
+.f open_export_picker()>U/io,tui,fs{
   ?(result.has_grid()==0){set_status("export · no grid")}:{
     dset("studio.picker_kind","export")
     diset("studio.picker_sel",0)
@@ -1703,7 +1703,7 @@ i packs
 }
 .f schema_catalog_count()>I/io{diget("studio.schema_n",0)}
 .f schema_catalog_name(i:I)>S/io{dget(str_concat("studio.schema.",str_int(i)))}
-.f refresh_schemas()>I/io{
+.f refresh_schemas()>I/io,fs{
   d:=datasources.conn_prop("driver_id")
   blob:=""
   ?(d=="postgres"){blob=packs.pg_schemas()}
@@ -1752,7 +1752,7 @@ i packs
   ?(i==7){^"Custom days… (type digits)"}
   "Off"
 }
-.f open_time_picker()>U/io,tui{
+.f open_time_picker()>U/io,tui,fs{
   ?(str_len(dget("studio.table_name"))==0){set_status("time · bind a table first")}:{
     dset("studio.picker_kind","time")
     diset("studio.picker_sel",0)
@@ -1773,7 +1773,7 @@ i packs
   }
 }
 
-.f picker_count()>I/io{
+.f picker_count()>I/io,fs{
   ?(picker_kind()=="db"){^datasources.catalog_count()}
   ?(picker_kind()=="limit"){^limit_preset_count()}
   ?(picker_kind()=="history"){^history_count()}
@@ -1825,14 +1825,14 @@ i packs
   tab_load(n)
   set_status(str_concat("new tab ",str_int((n+1))))
 }
-.f open_history_picker()>U/io,tui{
+.f open_history_picker()>U/io,tui,fs{
   dset("studio.picker_kind","history")
   diset("studio.picker_sel",0)
   dset("studio.picker_draft","")
   picker_paint()
   set_status("history · Enter load · Esc")
 }
-.f open_schema_picker()>U/io,tui{
+.f open_schema_picker()>U/io,tui,fs{
   _n:=refresh_schemas()
   dset("studio.picker_kind","schema")
   diset("studio.picker_sel",0)
@@ -1840,7 +1840,7 @@ i packs
   picker_paint()
   set_status("pick schema")
 }
-.f open_tabs_picker()>U/io,tui{
+.f open_tabs_picker()>U/io,tui,fs{
   tab_save_current()
   dset("studio.picker_kind","tabs")
   diset("studio.picker_sel",tab_index())
@@ -1878,7 +1878,7 @@ i packs
   }
   n
 }
-.f picker_paint()>U/io,tui{
+.f picker_paint()>U/io,tui,fs{
   kind:=picker_kind()
   ?(str_len(kind)==0){0}:{
   sel:=diget("studio.picker_sel",0)
@@ -1996,7 +1996,7 @@ i packs
   }
   }
 }
-.f open_db_picker()>U/io,tui{
+.f open_db_picker()>U/io,tui,fs{
   _n:=datasources.refresh_dbs()
   dset("studio.picker_kind","db")
   diset("studio.picker_sel",0)
@@ -2012,7 +2012,7 @@ i packs
   picker_paint()
   set_status("pick database")
 }
-.f open_limit_picker()>U/io,tui{
+.f open_limit_picker()>U/io,tui,fs{
   dset("studio.picker_kind","limit")
   diset("studio.picker_sel",2)
   dset("studio.picker_draft","")
@@ -2032,7 +2032,7 @@ i packs
     set_status(str_concat("database · ",name))
   }
 }
-.f picker_move(delta:I)>U/io,tui{
+.f picker_move(delta:I)>U/io,tui,fs{
   n:=picker_count()
   ?(n>0){
     sel:=diget("studio.picker_sel",0)
@@ -2168,7 +2168,7 @@ i packs
   ?(ch=="9"){^1}
   0
 }
-.f picker_digit(ch:S)>U/io,tui{
+.f picker_digit(ch:S)>U/io,tui,fs{
   ?(picker_kind()=="limit"){
     ?(is_digit(ch)==1){
       diset("studio.picker_sel",8)
@@ -2203,7 +2203,7 @@ i packs
     }
   }
 }
-.f picker_backspace()>U/io,tui{
+.f picker_backspace()>U/io,tui,fs{
   d:=""
   n:=0
   k:=picker_kind()
@@ -2239,10 +2239,10 @@ i packs
   "public"
 }
 
-.f open_console_database()>U/io,tui{
+.f open_console_database()>U/io,tui,fs{
   open_db_picker()
 }
-.f open_console_schema()>U/io,tui{
+.f open_console_schema()>U/io,tui,fs{
   open_schema_picker()
 }
 .f search_everywhere()>U/io,tui{
@@ -2506,12 +2506,12 @@ i packs
   set_status(str_concat("applied ",str_concat(str_int(mutn)," mutation(s)")))
   n
 }
-.f dump_out_path()>S/io{
+.f dump_out_path()>S/io,fs{
   osutil.cache_file(str_concat(datasources.conn_prop("name"),"-dump.sql"))
 }
 .f argv_rs(s:S)>S{str_concat(s,"\x1e")}
 .f argv_flag(on:I,flag:S)>S{?(on==1){^argv_rs(flag)}:{^""}}
-.f dump_form_defaults()>S/io{
+.f dump_form_defaults()>S/io,fs{
   path:=dump_out_path()
   dbn:=tree.active_db()
   ?(str_len(dbn)==0){dbn=datasources.conn_prop("database")}
@@ -2532,7 +2532,7 @@ i packs
   out=str_concat(out,"jobs=1\n")
   out
 }
-.f restore_form_defaults()>S/io{
+.f restore_form_defaults()>S/io,fs{
   path:=dump_out_path()
   dbn:=tree.active_db()
   ?(str_len(dbn)==0){dbn=datasources.conn_prop("database")}

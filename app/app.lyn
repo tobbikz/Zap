@@ -102,7 +102,7 @@ i wire
   }
 }
 
-.f draw_studio(theme_i:I,pane:I,edit_mode:I)>U/tui,io{
+.f draw_studio(theme_i:I,pane:I,edit_mode:I)>U/tui,io,fs{
   /// Ticks run on idle only — never block mid-paint (keeps scan fluid).
   tui_clear()
   tui_layout("studio")
@@ -211,7 +211,7 @@ i wire
   tui_footer_brand("Zap")
   tui_footer("Enter run · 1-9 pick · Esc close · q quit")
 }
-.f paint(surface:I,pane:I,theme_i:I,home_tab:I,palette_on:I,edit_mode:I)>U/tui,io{?(palette_on==1){draw_palette()}:{?(surface==0){draw_home(theme_i,home_tab)}:{draw_studio(theme_i,pane,edit_mode)}}}
+.f paint(surface:I,pane:I,theme_i:I,home_tab:I,palette_on:I,edit_mode:I)>U/tui,io,fs{?(palette_on==1){draw_palette()}:{?(surface==0){draw_home(theme_i,home_tab)}:{draw_studio(theme_i,pane,edit_mode)}}}
 .f run_scripted(_hint_rows:I)>I/tui,io,fs{
   tui_open(100,28)
   live:=tui_live()

@@ -1,0 +1,14 @@
+m/app
+i/gui_door
+i/intent
+
+/// Zap Studio product entry (Lyn). Host loop today: ../scripts/zap_studio.sh
+/// (lyn-gui session + INTENT). These helpers are the .lyn SSOT for doors.
+
+.f/banner() > S {
+  ^ "Zap Studio 3.0 · lyn-gui · Lattice INTENT"
+}
+
+.f/ping() > S / io { ^ intent.ping() }
+
+.f/gui_version() > S / io { ^ gui_door.version() }
