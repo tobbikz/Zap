@@ -32,3 +32,15 @@ password = ""
 ```bash
 ./scripts/test_lattice_intent.sh
 ```
+
+## Desktop Studio (3.0)
+
+Zap UI SSOT moves to [`desktop/`](../desktop/) (Tauri). It talks **TCP** to `latticed`:
+
+```bash
+python3 ~/Projects/Lyn-DB/tools/latticed.py --port 17540
+python3 ~/Projects/Lyn-DB/tools/intent_tcp_client.py --kind chat.ping
+cd ~/Projects/zap/desktop && npm install && npm run desktop:dev
+```
+
+See [DESKTOP.md](DESKTOP.md).

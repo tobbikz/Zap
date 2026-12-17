@@ -1,6 +1,6 @@
 # Zap
 
-**Keyboard-first Database Studio** — written entirely in **[Lyn](https://github.com/tobbikz/lyn)** (`.lyn` + SQL packs). The product is `app/**/*.lyn`; Lyn is the runtime.
+**Database Studio** — **3.0 desktop** lives in [`desktop/`](desktop/) (Tauri + React → Lattice INTENT). Legacy **2.x TUI** remains in [`app/**/*.lyn`](app/) on Lyn + lyn-tui.
 
 [![Lyn](https://img.shields.io/badge/language-Lyn-fab283?style=flat-square)](https://github.com/tobbikz/lyn)
 [![version](https://img.shields.io/badge/zap-2.0.0-242424?style=flat-square)](https://github.com/tobbikz/zap/releases)
