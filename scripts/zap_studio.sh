@@ -105,7 +105,9 @@ GRID=$(gui_id "{\"op\":\"table\",\"parent\":$TAB_RES,\"columns\":\"col,value\"}"
 gui_id "{\"op\":\"check\",\"parent\":$RIGHT,\"text\":\"Autocommit\",\"checked\":1}" >/dev/null
 gui_id "{\"op\":\"combo\",\"parent\":$RIGHT,\"items\":\"lattice,postgres,sqlite\"}" >/dev/null
 PROG=$(gui_id '{"op":"progress","parent":0}')
-STAT=$(gui_id '{"op":"status","parent":0,"text":"Not connected"}')fill_grid_from_intent() {
+STAT=$(gui_id '{"op":"status","parent":0,"text":"Not connected"}')
+
+fill_grid_from_intent() {
   local out="$1"
   python3 - "$GRID" "$CLI" "$SOCK" "$out" <<'PY'
 import json, sys, subprocess
