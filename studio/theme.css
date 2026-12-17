@@ -1,216 +1,371 @@
-/* Zap Studio — lyn-gui GTK CSS (graphite / copper, airy + rounded) */
+/* Zap Studio — iOS-clean (light, airy, large radii). Beats Adwaita via USER priority. */
 
-window {
-  background: #0c0e11;
-  color: #e8ece8;
-  font-family: "IBM Plex Sans", "Source Sans 3", "Segoe UI", sans-serif;
-  font-size: 13pt;
+.lyn-app,
+.lyn-app * {
+  font-family: "SF Pro Text", "SF Pro Display", "Helvetica Neue", "Segoe UI", sans-serif;
 }
 
-window > box {
-  padding: 22px 26px 18px 26px;
-  spacing: 14px;
+.lyn-app {
+  background-color: #f2f2f7;
+  color: #1c1c1e;
+  font-size: 14pt;
 }
 
+.lyn-root {
+  background-color: #f2f2f7;
+}
+
+/* —— chrome —— */
 .menubar {
-  background: transparent;
-  padding: 4px 2px 10px 2px;
-  margin-bottom: 2px;
+  background-color: transparent;
+  background-image: none;
+  padding: 0 0 4px 0;
+  margin: 0;
 }
 
 .toolbar {
-  background: #14181d;
-  border-radius: 14px;
-  padding: 10px 12px;
-  margin: 4px 0 12px 0;
-  border: 1px solid #252c34;
+  background-color: #ffffff;
+  background-image: none;
+  border-radius: 22px;
+  padding: 12px 14px;
+  margin: 0 0 8px 0;
+  border: none;
+  box-shadow: none;
 }
 
-button {
-  background: #1a2027;
-  color: #e8ece8;
-  border: 1px solid #2c353f;
-  border-radius: 12px;
-  padding: 10px 18px;
-  min-height: 36px;
-  transition: 180ms ease;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-}
-
-button:hover {
-  background: #232a33;
-  border-color: #3a4552;
-}
-
-button:active {
-  background: #12161b;
-}
-
-button.primary {
-  background: #2a2218;
-  color: #e8c48a;
-  border-color: #5a4530;
-}
-
-button.primary:hover {
-  background: #3a2e20;
-  border-color: #d4a35a;
-}
-
-button.flat {
-  background: transparent;
-  border-color: transparent;
-  border-radius: 10px;
-  padding: 8px 14px;
-}
-
-button.flat:hover {
-  background: #1a2027;
+/* —— type —— */
+label {
+  color: #1c1c1e;
+  background-image: none;
 }
 
 label.brand {
-  font-family: "Syne", "IBM Plex Sans", sans-serif;
-  font-size: 22pt;
+  font-family: "SF Pro Display", "Helvetica Neue", sans-serif;
+  font-size: 34pt;
   font-weight: 700;
-  color: #d4a35a;
-  letter-spacing: -0.02em;
-  margin: 6px 0 14px 0;
-  transition: 280ms ease;
+  color: #1c1c1e;
+  letter-spacing: -0.04em;
+  margin: 10px 0 18px 0;
+  padding: 0;
 }
 
 .statusbar {
-  font-size: 11pt;
-  color: #8b969e;
-  padding: 10px 4px 2px 4px;
-  margin-top: 8px;
-}
-
-entry,
-textview {
-  font-family: "IBM Plex Mono", "JetBrains Mono", ui-monospace, monospace;
   font-size: 12pt;
-  background: #12161b;
-  color: #e8ece8;
-  border-radius: 14px;
-  border: 1px solid #252c34;
-  padding: 14px;
-  caret-color: #d4a35a;
+  font-weight: 500;
+  color: #8e8e93;
+  padding: 14px 6px 4px 6px;
+  margin-top: 6px;
+  background-image: none;
 }
 
-textview {
-  padding: 16px;
-}
-
-entry:focus,
-textview:focus {
-  border-color: #5a4530;
-}
-
-treeview,
-treeview.view {
-  background: #12161b;
-  color: #e8ece8;
-  border-radius: 14px;
-  padding: 8px;
-}
-
-treeview:selected,
-treeview.view:selected {
-  background: #2a2218;
-  color: #e8c48a;
-}
-
-notebook {
-  background: transparent;
-  border-radius: 16px;
-}
-
-notebook > header {
-  background: transparent;
-  padding: 4px 0 10px 0;
-}
-
-notebook > header > tabs > tab {
-  background: #14181d;
-  color: #8b969e;
-  border-radius: 12px;
-  padding: 8px 16px;
-  margin-right: 8px;
-  border: 1px solid #252c34;
-  min-height: 32px;
+/* —— buttons (kill Adwaita blue) —— */
+button {
+  background-color: #e5e5ea;
+  background-image: none;
+  color: #1c1c1e;
+  border: none;
+  border-radius: 980px;
+  padding: 12px 22px;
+  min-height: 44px;
+  font-size: 14pt;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  box-shadow: none;
+  outline: none;
   transition: 160ms ease;
 }
 
+button:hover {
+  background-color: #d1d1d6;
+  background-image: none;
+  color: #1c1c1e;
+}
+
+button:active {
+  background-color: #c7c7cc;
+  background-image: none;
+}
+
+button:focus,
+button:focus-visible,
+button:checked {
+  box-shadow: none;
+  outline: none;
+  border: none;
+}
+
+button.primary {
+  background-color: #1c1c1e;
+  background-image: none;
+  color: #ffffff;
+}
+
+button.primary:hover {
+  background-color: #3a3a3c;
+  background-image: none;
+  color: #ffffff;
+}
+
+button.flat,
+menubutton > button,
+menubutton button {
+  background-color: transparent;
+  background-image: none;
+  color: #007aff;
+  border: none;
+  border-radius: 12px;
+  padding: 8px 14px;
+  min-height: 36px;
+  font-weight: 600;
+  box-shadow: none;
+}
+
+button.flat:hover,
+menubutton > button:hover,
+menubutton button:hover {
+  background-color: rgba(0, 122, 255, 0.10);
+  background-image: none;
+  color: #007aff;
+}
+
+/* —— fields —— */
+entry {
+  background-color: #ffffff;
+  background-image: none;
+  color: #1c1c1e;
+  border: none;
+  border-radius: 14px;
+  padding: 12px 16px;
+  min-height: 40px;
+  box-shadow: none;
+  caret-color: #007aff;
+}
+
+entry:focus {
+  background-color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.25);
+}
+
+textview {
+  background-color: #ffffff;
+  background-image: none;
+  color: #1c1c1e;
+  font-family: "SF Mono", "IBM Plex Mono", "Menlo", ui-monospace, monospace;
+  font-size: 13pt;
+  border-radius: 16px;
+  padding: 18px;
+  caret-color: #007aff;
+}
+
+textview > text {
+  background-color: #ffffff;
+  background-image: none;
+  color: #1c1c1e;
+}
+
+textview:focus {
+  box-shadow: none;
+}
+
+/* —— lists / tree —— */
+treeview,
+treeview.view,
+.view {
+  background-color: transparent;
+  background-image: none;
+  color: #1c1c1e;
+  border: none;
+  border-radius: 0;
+  padding: 6px;
+  font-size: 14pt;
+}
+
+treeview:selected,
+treeview.view:selected,
+.view:selected {
+  background-color: #007aff;
+  background-image: none;
+  color: #ffffff;
+  border-radius: 10px;
+}
+
+columnview,
+listview {
+  background-color: transparent;
+  border: none;
+}
+
+/* —— tabs (segmented) —— */
+notebook {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+}
+
+notebook > header {
+  background-color: #e5e5ea;
+  background-image: none;
+  border: none;
+  border-radius: 12px;
+  padding: 4px;
+  margin-bottom: 14px;
+}
+
+notebook > header > tabs {
+  background-color: transparent;
+  background-image: none;
+}
+
+notebook > header > tabs > tab {
+  background-color: transparent;
+  background-image: none;
+  color: #8e8e93;
+  border: none;
+  border-radius: 10px;
+  padding: 10px 20px;
+  margin: 0 2px;
+  min-height: 36px;
+  font-weight: 600;
+  box-shadow: none;
+}
+
+notebook > header > tabs > tab:hover {
+  color: #1c1c1e;
+}
+
 notebook > header > tabs > tab:checked {
-  background: #1e242b;
-  color: #e8ece8;
-  border-color: #3a4552;
+  background-color: #ffffff;
+  background-image: none;
+  color: #1c1c1e;
+  box-shadow: none;
 }
 
 notebook > stack {
-  background: #12161b;
-  border-radius: 16px;
-  border: 1px solid #252c34;
-  padding: 12px;
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
 }
 
-paned > box {
-  margin: 4px;
-}
-
-.sidebar {
-  background: #12161b;
-  border-radius: 16px;
-  border: 1px solid #252c34;
-  padding: 12px;
-}
-
+/* —— cards —— */
+.sidebar,
 .surface {
-  background: #12161b;
-  border-radius: 16px;
-  border: 1px solid #252c34;
-  padding: 12px;
+  background-color: #ffffff;
+  background-image: none;
+  border: none;
+  border-radius: 22px;
+  padding: 18px;
+  margin: 4px;
+  box-shadow: none;
 }
 
+paned {
+  background-color: transparent;
+  margin: 4px 0;
+}
+
+paned > separator {
+  background-color: transparent;
+  background-image: none;
+  min-width: 16px;
+}
+
+/* —— controls —— */
 checkbutton {
-  padding: 8px 4px;
-  margin-top: 10px;
+  padding: 12px 4px;
+  margin-top: 12px;
+  color: #1c1c1e;
+  font-weight: 500;
 }
 
 checkbutton check {
-  border-radius: 6px;
-  min-width: 18px;
-  min-height: 18px;
-  border: 1px solid #3a4552;
-  background: #1a2027;
+  border-radius: 7px;
+  min-width: 22px;
+  min-height: 22px;
+  border: none;
+  background-color: #e5e5ea;
+  background-image: none;
+  box-shadow: none;
 }
 
-dropdown,
-button.combo {
+checkbutton:checked check {
+  background-color: #007aff;
+  background-image: none;
+  color: #ffffff;
+}
+
+dropdown {
   border-radius: 12px;
-  padding: 8px 12px;
-  background: #1a2027;
-  border: 1px solid #2c353f;
+  margin-top: 8px;
+}
+
+dropdown > button,
+dropdown button {
+  background-color: #e5e5ea;
+  background-image: none;
+  color: #1c1c1e;
+  border: none;
+  border-radius: 12px;
+  padding: 10px 16px;
+  min-height: 40px;
+  box-shadow: none;
 }
 
 progressbar {
-  margin: 10px 0 4px 0;
+  margin: 12px 0 2px 0;
 }
 
 progressbar > trough {
-  background: #1a2027;
-  border-radius: 999px;
-  border: 1px solid #252c34;
-  min-height: 8px;
+  background-color: #e5e5ea;
+  background-image: none;
+  border: none;
+  border-radius: 980px;
+  min-height: 6px;
+  padding: 0;
 }
 
 progressbar > trough > progress {
-  background: #d4a35a;
-  border-radius: 999px;
-  min-height: 8px;
+  background-color: #007aff;
+  background-image: none;
+  border: none;
+  border-radius: 980px;
+  min-height: 6px;
 }
 
 scrolledwindow {
-  border-radius: 14px;
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  border-radius: 16px;
+}
+
+scrolledwindow > viewport,
+scrolledwindow > overshoot,
+scrolledwindow > undershoot {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+}
+
+popover {
+  background-color: #ffffff;
+  background-image: none;
+  border-radius: 16px;
+  border: none;
+  padding: 8px;
+}
+
+popover contents,
+popover > contents {
+  background-color: #ffffff;
+  background-image: none;
+  border-radius: 16px;
+}
+
+popover button {
+  border-radius: 12px;
+  min-height: 40px;
 }
