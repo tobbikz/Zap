@@ -1,6 +1,6 @@
 # Zap Desktop (3.0 alpha)
 
-**Desktop Database Studio** — not TUI. Speaks **Lattice INTENT** over TCP to `latticed`.
+**Legacy Tauri/React bridge** — product SSOT moved to [`../studio/`](../studio/) (lyn-gui). This folder remains for browser-dev / Tauri experiments. Speaks **Lattice INTENT** over TCP to `latticed`.
 
 | Layer | Path |
 |-------|------|

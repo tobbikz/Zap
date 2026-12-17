@@ -1,6 +1,6 @@
 # Zap
 
-**Database Studio** — **3.0 desktop** lives in [`desktop/`](desktop/) (Tauri + React → Lattice INTENT). Legacy **2.x TUI** remains in [`app/**/*.lyn`](app/) on Lyn + lyn-tui.
+**Database Studio** — **3.0 desktop** SSOT is [`studio/`](studio/) (**lyn-gui** → Lattice INTENT). Launcher: `./scripts/zap_studio.sh`. Legacy Tauri bridge: [`desktop/`](desktop/). **2.x TUI**: [`app/**/*.lyn`](app/).
 
 [![Lyn](https://img.shields.io/badge/language-Lyn-fab283?style=flat-square)](https://github.com/tobbikz/lyn)
 [![version](https://img.shields.io/badge/zap-2.0.0-242424?style=flat-square)](https://github.com/tobbikz/zap/releases)
