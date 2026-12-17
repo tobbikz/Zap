@@ -7,6 +7,7 @@
 | `gui_door.lyn` | Lyn → `lyn_gui_cli --send` (session) |
 | `intent.lyn` | Lyn → Lattice TCP INTENT client |
 | `chrome.jsonl` | Reference chrome ops (launcher builds live IDs) |
+| `theme.css` | GTK CSS — airy radii, graphite/copper |
 | `../scripts/zap_studio.sh` | Host loop: lyn-gui session + Connect/Run/Quit |
 | `../desktop/` | Legacy Tauri/React bridge (kept for browser/dev) |
 

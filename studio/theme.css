@@ -1,0 +1,216 @@
+/* Zap Studio — lyn-gui GTK CSS (graphite / copper, airy + rounded) */
+
+window {
+  background: #0c0e11;
+  color: #e8ece8;
+  font-family: "IBM Plex Sans", "Source Sans 3", "Segoe UI", sans-serif;
+  font-size: 13pt;
+}
+
+window > box {
+  padding: 22px 26px 18px 26px;
+  spacing: 14px;
+}
+
+.menubar {
+  background: transparent;
+  padding: 4px 2px 10px 2px;
+  margin-bottom: 2px;
+}
+
+.toolbar {
+  background: #14181d;
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin: 4px 0 12px 0;
+  border: 1px solid #252c34;
+}
+
+button {
+  background: #1a2027;
+  color: #e8ece8;
+  border: 1px solid #2c353f;
+  border-radius: 12px;
+  padding: 10px 18px;
+  min-height: 36px;
+  transition: 180ms ease;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+button:hover {
+  background: #232a33;
+  border-color: #3a4552;
+}
+
+button:active {
+  background: #12161b;
+}
+
+button.primary {
+  background: #2a2218;
+  color: #e8c48a;
+  border-color: #5a4530;
+}
+
+button.primary:hover {
+  background: #3a2e20;
+  border-color: #d4a35a;
+}
+
+button.flat {
+  background: transparent;
+  border-color: transparent;
+  border-radius: 10px;
+  padding: 8px 14px;
+}
+
+button.flat:hover {
+  background: #1a2027;
+}
+
+label.brand {
+  font-family: "Syne", "IBM Plex Sans", sans-serif;
+  font-size: 22pt;
+  font-weight: 700;
+  color: #d4a35a;
+  letter-spacing: -0.02em;
+  margin: 6px 0 14px 0;
+  transition: 280ms ease;
+}
+
+.statusbar {
+  font-size: 11pt;
+  color: #8b969e;
+  padding: 10px 4px 2px 4px;
+  margin-top: 8px;
+}
+
+entry,
+textview {
+  font-family: "IBM Plex Mono", "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12pt;
+  background: #12161b;
+  color: #e8ece8;
+  border-radius: 14px;
+  border: 1px solid #252c34;
+  padding: 14px;
+  caret-color: #d4a35a;
+}
+
+textview {
+  padding: 16px;
+}
+
+entry:focus,
+textview:focus {
+  border-color: #5a4530;
+}
+
+treeview,
+treeview.view {
+  background: #12161b;
+  color: #e8ece8;
+  border-radius: 14px;
+  padding: 8px;
+}
+
+treeview:selected,
+treeview.view:selected {
+  background: #2a2218;
+  color: #e8c48a;
+}
+
+notebook {
+  background: transparent;
+  border-radius: 16px;
+}
+
+notebook > header {
+  background: transparent;
+  padding: 4px 0 10px 0;
+}
+
+notebook > header > tabs > tab {
+  background: #14181d;
+  color: #8b969e;
+  border-radius: 12px;
+  padding: 8px 16px;
+  margin-right: 8px;
+  border: 1px solid #252c34;
+  min-height: 32px;
+  transition: 160ms ease;
+}
+
+notebook > header > tabs > tab:checked {
+  background: #1e242b;
+  color: #e8ece8;
+  border-color: #3a4552;
+}
+
+notebook > stack {
+  background: #12161b;
+  border-radius: 16px;
+  border: 1px solid #252c34;
+  padding: 12px;
+}
+
+paned > box {
+  margin: 4px;
+}
+
+.sidebar {
+  background: #12161b;
+  border-radius: 16px;
+  border: 1px solid #252c34;
+  padding: 12px;
+}
+
+.surface {
+  background: #12161b;
+  border-radius: 16px;
+  border: 1px solid #252c34;
+  padding: 12px;
+}
+
+checkbutton {
+  padding: 8px 4px;
+  margin-top: 10px;
+}
+
+checkbutton check {
+  border-radius: 6px;
+  min-width: 18px;
+  min-height: 18px;
+  border: 1px solid #3a4552;
+  background: #1a2027;
+}
+
+dropdown,
+button.combo {
+  border-radius: 12px;
+  padding: 8px 12px;
+  background: #1a2027;
+  border: 1px solid #2c353f;
+}
+
+progressbar {
+  margin: 10px 0 4px 0;
+}
+
+progressbar > trough {
+  background: #1a2027;
+  border-radius: 999px;
+  border: 1px solid #252c34;
+  min-height: 8px;
+}
+
+progressbar > trough > progress {
+  background: #d4a35a;
+  border-radius: 999px;
+  min-height: 8px;
+}
+
+scrolledwindow {
+  border-radius: 14px;
+}

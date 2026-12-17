@@ -64,8 +64,9 @@ for _ in $(seq 1 50); do
 done
 [[ -S "$SOCK" ]] || { echo "gui sock failed"; cat /tmp/zap_studio_gui.log; exit 1; }
 
-gui_id '{"op":"window_open","title":"Zap Studio","w":1280,"h":800}' >/dev/null
-gui_send '{"op":"style","css":"window{background:#0e1012;color:#e8ece8;} .menubar,.toolbar{background:#161a1e;} button{background:#2a2218;color:#d4a35a;border-radius:2px;} textview,entry{font-family:monospace;background:#161a1e;color:#e8ece8;} label.brand{font-size:16pt;color:#d4a35a;} .statusbar{color:#8a9098;font-size:10pt;}"}' >/dev/null
+gui_id '{"op":"window_open","title":"Zap Studio","w":1320,"h":860}' >/dev/null
+THEME_JSON=$(python3 -c 'import json,pathlib; print(json.dumps(pathlib.Path("'"$ROOT"'/studio/theme.css").read_text()))')
+gui_send "{\"op\":\"style\",\"css\":$THEME_JSON}" >/dev/null
 
 MB=$(gui_id '{"op":"menubar","parent":0}')
 MFILE=$(gui_id "{\"op\":\"menu\",\"parent\":$MB,\"text\":\"File\"}")
@@ -79,17 +80,20 @@ MID_CONN=$(gui_id "{\"op\":\"menu_item\",\"parent\":$ML,\"text\":\"Connect\"}")
 TB=$(gui_id '{"op":"toolbar","parent":0}')
 BID_CONN=$(gui_id "{\"op\":\"tool_button\",\"parent\":$TB,\"text\":\"Connect\"}")
 BID_RUN=$(gui_id "{\"op\":\"tool_button\",\"parent\":$TB,\"text\":\"Run SQL\"}")
+gui_send "{\"op\":\"add_class\",\"id\":$BID_RUN,\"class\":\"primary\"}" >/dev/null
 LAB=$(gui_id '{"op":"label","parent":0,"text":"Zap Studio"}')
 gui_send "{\"op\":\"add_class\",\"id\":$LAB,\"class\":\"brand\"}" >/dev/null
 
 PAN=$(gui_id '{"op":"paned","parent":0,"horizontal":1}')
 LEFT=$(gui_id "{\"op\":\"paned_box\",\"parent\":$PAN,\"which\":0}")
+gui_send "{\"op\":\"add_class\",\"id\":$LEFT,\"class\":\"sidebar\"}" >/dev/null
 TREE=$(gui_id "{\"op\":\"tree\",\"parent\":$LEFT,\"columns\":\"object\"}")
 N1=$(gui_id "{\"op\":\"tree_add\",\"id\":$TREE,\"parent_row\":-1,\"row\":\"lattice\"}")
 N2=$(gui_id "{\"op\":\"tree_add\",\"id\":$TREE,\"parent_row\":$N1,\"row\":\"schemas\"}")
 gui_id "{\"op\":\"tree_add\",\"id\":$TREE,\"parent_row\":$N2,\"row\":\"public\"}" >/dev/null
 
 RIGHT=$(gui_id "{\"op\":\"paned_box\",\"parent\":$PAN,\"which\":1}")
+gui_send "{\"op\":\"add_class\",\"id\":$RIGHT,\"class\":\"surface\"}" >/dev/null
 NB=$(gui_id "{\"op\":\"notebook\",\"parent\":$RIGHT}")
 TAB_SQL=$(gui_id "{\"op\":\"tab\",\"parent\":$NB,\"text\":\"SQL\"}")
 SQL=$(gui_id "{\"op\":\"text\",\"parent\":$TAB_SQL}")
@@ -100,7 +104,6 @@ gui_id "{\"op\":\"check\",\"parent\":$RIGHT,\"text\":\"Autocommit\",\"checked\":
 gui_id "{\"op\":\"combo\",\"parent\":$RIGHT,\"items\":\"lattice,postgres,sqlite\"}" >/dev/null
 PROG=$(gui_id '{"op":"progress","parent":0}')
 STAT=$(gui_id '{"op":"status","parent":0,"text":"Zap Studio · disconnected"}')
-
 fill_grid_from_intent() {
   local out="$1"
   python3 - "$GRID" "$CLI" "$SOCK" "$out" <<'PY'
