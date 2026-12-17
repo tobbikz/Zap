@@ -1,9 +1,9 @@
-m admin_tree
+m/admin_tree
 /// Generated from ide_db/admin_tree.toml — host no longer parses TOML.
-i packs
-i datasources
+i/packs
+i/datasources
 
-.f driver_display(driver:S)>S{
+.f/driver_display(driver:S)>S{
   ?(driver=="postgres"){^"PostgreSQL"}
   ?(driver=="mysql"){^"MySQL"}
   ?(driver=="sqlite"){^"SQLite"}
@@ -16,10 +16,12 @@ i datasources
   ?(driver=="trino"){^"Trino"}
   ?(driver=="snowflake"){^"Snowflake"}
   ?(driver=="bigquery"){^"BigQuery"}
+  ?(driver=="lattice"){^"Lattice"}
+  ?(driver=="lyn-db"){^"Lattice"}
   driver
 }
 
-.f driver_cli(driver:S)>S{
+.f/driver_cli(driver:S)>S{
   ?(driver=="postgres"){^"psql"}
   ?(driver=="mysql"){^"mysql"}
   ?(driver=="sqlite"){^"sqlite3"}
@@ -32,10 +34,12 @@ i datasources
   ?(driver=="trino"){^"curl"}
   ?(driver=="bigquery"){^"curl"}
   ?(driver=="snowflake"){^"snowsql"}
+  ?(driver=="lattice"){^"lattice"}
+  ?(driver=="lyn-db"){^"lattice"}
   ""
 }
 
-.f supports_dump(driver:S)>B{
+.f/supports_dump(driver:S)>B{
   ?(driver=="postgres"){^true}
   ?(driver=="mysql"){^true}
   ?(driver=="sqlite"){^true}
@@ -44,7 +48,7 @@ i datasources
   ?(driver=="duckdb"){^true}
   false
 }
-.f supports_compare(driver:S)>B{
+.f/supports_compare(driver:S)>B{
   ?(driver=="postgres"){^true}
   ?(driver=="mysql"){^true}
   ?(driver=="sqlite"){^true}
@@ -54,7 +58,7 @@ i datasources
   false
 }
 
-.f root_tsv(driver:S)>S/io{
+.f/root_tsv(driver:S)>S/io{
   out:=""
   ?(driver=="postgres"){out="Health	health
 Roles	roles
@@ -90,6 +94,10 @@ Connection	connection"}
   ?(driver=="mssql"){out="Health	health
 Maintenance	maintenance
 Connection	connection"}
+  ?(driver=="lattice"){out="Health	health
+Connection	connection"}
+  ?(driver=="lyn-db"){out="Health	health
+Connection	connection"}
   ?(str_len(out)==0){
     out="Health	health
 Roles	roles
@@ -110,7 +118,7 @@ Connection	connection"
   out
 }
 
-.f esc_field(s:S)>S{
+.f/esc_field(s:S)>S{
   out:=""
   i:=0
   n:=str_len(s)
@@ -126,7 +134,7 @@ Connection	connection"
   }
   out
 }
-.f unesc_field(s:S)>S{
+.f/unesc_field(s:S)>S{
   out:=""
   i:=0
   n:=str_len(s)
@@ -151,11 +159,11 @@ Connection	connection"
   out
 }
 
-.f replace_db(tpl:S,db:S)>S{
+.f/replace_db(tpl:S,db:S)>S{
   packs.replace_all(tpl,"{db}",db)
 }
 
-.f leaves_tsv(driver:S,slug:S)>S/io,fs{
+.f/leaves_tsv(driver:S,slug:S)>S/io,fs{
   out:=""
   sql:=""
   ?(slug=="saved"){^""}
@@ -833,7 +841,7 @@ Connection	connection"
   ""
 }
 
-.f action_sql(slug:S,driver:S,db:S)>S{
+.f/action_sql(slug:S,driver:S,db:S)>S{
   ?(slug=="vacuum-analyze"){
     ?(driver=="mysql"){^"OPTIMIZE TABLE /* name */;"}
     ?(driver=="sqlite"){^"VACUUM;"}
@@ -890,5 +898,5 @@ Connection	connection"
   ""
 }
 
-.f admin_root_tsv()>S/io{root_tsv(datasources.conn_prop("driver_id"))}
-.f admin_leaves_tsv(slug:S)>S/io,fs{leaves_tsv(datasources.conn_prop("driver_id"),slug)}
+.f/admin_root_tsv()>S/io{root_tsv(datasources.conn_prop("driver_id"))}
+.f/admin_leaves_tsv(slug:S)>S/io,fs{leaves_tsv(datasources.conn_prop("driver_id"),slug)}

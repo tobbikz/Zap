@@ -1,36 +1,36 @@
-m engines
-i studio
-i sql_on
-i result
-i datasources
-i osutil
-.f char_at(s:S,i:I)>S{str_slice(s,i,(i+1))}
-.f driver_count()>I{12}
-.f driver_name(i:I)>S{#i{0>"postgres" 1>"mysql" 2>"mssql" 3>"sqlite" 4>"duckdb" 5>"clickhouse" 6>"redis" 7>"mongo" 8>"snowflake" 9>"bigquery" 10>"elasticsearch" 11>"trino" _>"postgres"}}
-.f workspace_title()>S/io{
+m/engines
+i/studio
+i/sql_on
+i/result
+i/datasources
+i/osutil
+.f/char_at(s:S,i:I)>S{str_slice(s,i,(i+1))}
+.f/driver_count()>I{13}
+.f/driver_name(i:I)>S{#i{0>"postgres" 1>"mysql" 2>"mssql" 3>"sqlite" 4>"duckdb" 5>"clickhouse" 6>"redis" 7>"mongo" 8>"snowflake" 9>"bigquery" 10>"elasticsearch" 11>"trino" 12>"lattice" _>"postgres"}}
+.f/workspace_title()>S/io{
   n:=datasources.source_count()
   str_concat("Sources · ",str_int(n))
 }
-.f source_label(slot:I)>S/io{
+.f/source_label(slot:I)>S/io{
   row:=datasources.source_at(slot)
   ?(row==""){"—"}:{row}
 }
-.f source_driver(slot:I)>I/io{?(slot==0){d:=datasources.driver_display(datasources.get_conn("driver_id")) ?(d=="MySQL"){1}:{?(d=="SQLite"){3}:{0}}}:{0}}
-.f table_count()>I{1}
-.f table_name(i:I)>S{#i{0>"users" _>"users"}}
-.f column_count()>I{3}
-.f column_line(i:I)>S{#i{0>"id Int PK" 1>"email Str" 2>"active Int" _>"?"}}
-.f default_sql()>S{"SELECT 1"}
-.f result_meta(lim:I,compact:I,page:I)>S/io{
+.f/source_driver(slot:I)>I/io{?(slot==0){d:=datasources.driver_display(datasources.get_conn("driver_id")) ?(d=="MySQL"){1}:{?(d=="SQLite"){3}:{0}}}:{0}}
+.f/table_count()>I{1}
+.f/table_name(i:I)>S{#i{0>"users" _>"users"}}
+.f/column_count()>I{3}
+.f/column_line(i:I)>S{#i{0>"id Int PK" 1>"email Str" 2>"active Int" _>"?"}}
+.f/default_sql()>S{"SELECT 1"}
+.f/result_meta(lim:I,compact:I,page:I)>S/io{
   dens:="comfortable"
   ?(compact==1){dens="compact"}
   str_concat(str_concat(result.meta_text(),str_concat(" · ",dens)),str_concat(str_concat(" · page ",str_int(page)),str_concat(" · lim ",str_int(lim))))
 }
-.f result_row(i:I)>S/io{result.raw_line(i)}
-.f explain_text()>S{"EXPLAIN via F5 · dialect follows active driver"}
-.f run_select(sql:S)>I/io{studio.lyn_exec(sql)}
+.f/result_row(i:I)>S/io{result.raw_line(i)}
+.f/explain_text()>S{"EXPLAIN via F5 · dialect follows active driver"}
+.f/run_select(sql:S)>I/io{studio.lyn_exec(sql)}
 
-.f quote_csv_cell(s:S)>S{
+.f/quote_csv_cell(s:S)>S{
   out:=""
   i:=0
   n:=str_len(s)
@@ -43,7 +43,7 @@ i osutil
   str_concat("\"",str_concat(out,"\""))
 }
 
-.f tsv_line_to_csv(line:S)>S{
+.f/tsv_line_to_csv(line:S)>S{
   out:=""
   i:=0
   n:=str_len(line)
@@ -67,7 +67,7 @@ i osutil
   out
 }
 
-.f build_csv_from_grid()>S/io{
+.f/build_csv_from_grid()>S/io{
   ?(result.has_grid()==0){^""}
   h:=result.headers_tsv()
   out:=str_concat(tsv_line_to_csv(h),"\n")
@@ -82,7 +82,7 @@ i osutil
   out
 }
 
-.f export_csv()>S/io,fs{
+.f/export_csv()>S/io,fs{
   body:=build_csv_from_grid()
   ?(str_len(body)==0){
     studio.set_status("export csv · no result grid")
