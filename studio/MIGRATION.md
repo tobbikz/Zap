@@ -30,7 +30,7 @@ Status words:
 | `duplicate_source`, `toggle_pin_source`, `connection_search_items` | todo | |
 | `engines.rs`, `alt_engines.rs` | done / untested | `lattice.sh` drivers: sqlite **tested**; lattice **tested**; postgres / mysql / clickhouse / duckdb via their CLIs (binaries not installed here, only the converters are tested) |
 | `http_engines.rs` (ClickHouse HTTP / cloud), `oauth.rs` | todo | |
-| SSH tunnels, TLS options (`uses_ssh_tunnel`, `tls_required`, `verifies_tls_chain`, `accepts_invalid_certs`, `url_via`) | todo | needs a bridge-managed tunnel process |
+| SSH tunnels (`uses_ssh_tunnel`, `url_via`) | done | bridge `tunnel_open` (real `ssh -N -L`, waits for the local port, `ZAP_STUDIO_SSH` override); palette "SSH tunnel: open / close / list". **Verified against a temporary local sshd (HTTP 200 through the forward).** Not wired into the connection dialog: you open the tunnel, then connect to `127.0.0.1:LOCALPORT`. TLS options (`tls_required`, `verifies_tls_chain`, `accepts_invalid_certs`) still todo |
 | `cli_tools.rs`, `driver_supports_dump_restore`, `pg_dump / restore` | todo | |
 | `er_canvas.rs`, `parse_er_edges` | done | `zcore.er_layout`, ER tab |
 | `result_chart.rs` | partial | bar and line charts (button in the Chart tab toggles); pie / histogram, choosing value / category columns todo |
@@ -86,20 +86,30 @@ Status words:
 `app.rs` is the event loop and glue for everything above. What is ported follows from the rows above (event loop, tabs, overlays,
 palette, results, tree). The remaining glue belongs to the **todo** rows (create-object flows, health, migrations, maintenance).
 
-## IDE crates
+## DBA / persona batch (database work only)
+
+| Feature | Status | Notes |
+|---|---|---|
+| Engine health / admin views (`dba.sql`: postgres 13 views incl. activity, blocking, waits, bloat, indexes, roles, extensions, backup history; mysql 5; clickhouse 4; sqlite 5) | done | palette `DBA: <driver> <view>` inserts the SQL and runs it. **Only sqlite executed**; the postgres / mysql / clickhouse SQL is copied from the Rust constants and untested here |
+| `quality_strip`, `explain_cost_hint`, `cdc_lag_sql`, `privilege_audit_sql`, `lineage_from_er`, `naming_hint`, `codegen_struct` (Rust / TypeScript), `golden_diff`, `fanout_rowcount_assert`, `diagnose_pack`, `maintenance_sql`, `kill_sql`, `peek_kill_session_pid` | done | `zcore.*`, selftested; sqlite end-to-end in the smoke (maintenance, kill message, cdc message, lineage, codegen, pins, golden, quality, pack) |
+| Kill / cancel session | done | generates the statement into the editor, never runs it; from a typed id or the selected row |
+| Result pack export | done | folder with csv, json, sql, README |
+| Still todo | todo | roles viewer / admin gate, `schema_cache`, time-range filter, pie chart, formatted explain tree, tab rename / pin, explorer type filter, saved-query folders, `cli_tools` dump / restore, http engines / oauth, health auto-refresh, `timing_histogram_ascii` |
+
+## IDE crates (out of scope since the user decision: database only)
 
 | Crate | Status | Lyn |
 |-------|--------|-----|
-| `ide-git` | bridge | palette: status / diff / log / blame / stage all / unstage all / commit / checkout branch / pull / push -> Output tab. No inline gutter blame, no per-hunk staging |
-| `ide-search` | bridge | "Search in project" (rg, grep fallback) -> Output tab. Results are text, not clickable |
-| `ide-fs` | bridge | file list (`git ls-files` / rg), recent files, open into editor, save. No tree view of the filesystem |
-| `ide-sessions` | bridge | `sessions.toml` (ssh / rdp) listed in the palette and launched in an external terminal. No integrated PTY session |
-| `ide-plugins` | bridge | TOML manifests, listed in the palette, run with file / root / line env. No plugin UI surface |
-| `ide-agents` | bridge | `agents.toml` launches (cursor, claude, opencode, python, dbt) in a terminal. No agent chat pane |
-| `ide-term` | bridge | `bridge.py` pty terminal with a 30x110 screen emulation (cursor moves, erase, scroll; colors ignored), driven from palette commands, screen shown in Output. Not an interactive widget: no live keystrokes, no resize, no colors. Not verified with zsh + a heavy user rc (the screen stayed empty) |
-| `ide-lsp` | bridge | `bridge.py` speaks LSP over stdio (initialize, didOpen, diagnostics, hover, completion, definition, raw requests). **Tested with clangd.** The editor does not show squiggles / hover popups / completion popups yet; results go to Output |
-| `ide-dap` | bridge | `bridge.py` speaks DAP over stdio (generic request / events). **Tested with `gdb -i dap`** (initialize, launch, breakpoints, stopped event, stack trace; the smoke covers initialize only). No breakpoint gutter, no variables / stack panels |
-| `ide-nvim` | bridge | headless Neovim with a listen socket: start on the current file, send keys, evaluate expressions, pull the buffer into the editor. **Not the embedded UI** (`--embed` + grid rendering is todo) |
+| `ide-git` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. palette: status / diff / log / blame / stage all / unstage all / commit / checkout branch / pull / push -> Output tab. No inline gutter blame, no per-hunk staging |
+| `ide-search` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. "Search in project" (rg, grep fallback) -> Output tab. Results are text, not clickable |
+| `ide-fs` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. file list (`git ls-files` / rg), recent files, open into editor, save. No tree view of the filesystem |
+| `ide-sessions` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. `sessions.toml` (ssh / rdp) listed in the palette and launched in an external terminal. No integrated PTY session |
+| `ide-plugins` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. TOML manifests, listed in the palette, run with file / root / line env. No plugin UI surface |
+| `ide-agents` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. `agents.toml` launches (cursor, claude, opencode, python, dbt) in a terminal. No agent chat pane |
+| `ide-term` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. `bridge.py` pty terminal with a 30x110 screen emulation (cursor moves, erase, scroll; colors ignored), driven from palette commands, screen shown in Output. Not an interactive widget: no live keystrokes, no resize, no colors. Not verified with zsh + a heavy user rc (the screen stayed empty) |
+| `ide-lsp` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. `bridge.py` speaks LSP over stdio (initialize, didOpen, diagnostics, hover, completion, definition, raw requests). **Tested with clangd.** The editor does not show squiggles / hover popups / completion popups yet; results go to Output |
+| `ide-dap` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. `bridge.py` speaks DAP over stdio (generic request / events). **Tested with `gdb -i dap`** (initialize, launch, breakpoints, stopped event, stack trace; the smoke covers initialize only). No breakpoint gutter, no variables / stack panels |
+| `ide-nvim` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. headless Neovim with a listen socket: start on the current file, send keys, evaluate expressions, pull the buffer into the editor. **Not the embedded UI** (`--embed` + grid rendering is todo) |
 | `ide-config` | partial | connections / snippets / keymap / session / theme files done; the Rust config schema is not read |
 | `ide-buffer` | done | text editing lives in the host (`draw_edit`): caret, selection, undo, IME, clipboard |
 | `ide-syntax` | partial | SQL highlighting in the host; other languages todo |

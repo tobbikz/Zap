@@ -18,7 +18,7 @@ f/main()>U/io{
   ?lattice.suggest("us", "users\norders\nuser_id")=="users\nuser_id"{ print("SELFTEST suggest=ok") }
   ?str_contains(lattice.fmt("select id,name from t where id>1;"), "\nFROM t\nWHERE id>1;"){ print("SELFTEST fmt=ok") }
   ?lattice.cmd_filter2("form", lattice.cmd_base())=="Format SQL|click:fmt|Ctrl Alt L"{ print("SELFTEST cmdk=ok") }
-  ?lattice.nlines(lattice.cmd_filter2("", lattice.cmd_base()))==84{ print("SELFTEST cmdall=ok") }
+  ?lattice.nlines(lattice.cmd_filter2("", lattice.cmd_base()))==108{ print("SELFTEST cmdall=ok") }
   tt := "id\tname\tscore\nn\ts\tn\n1\tAna\t10\n2\tO'Neil, J\tNULL\n"
   ?zcore.sql_lit("O'Neil")=="'O''Neil'"{ print("SELFTEST lit=ok") }
   ?zcore.sql_lit("42")=="42"{ print("SELFTEST litnum=ok") }
@@ -71,4 +71,17 @@ f/main()>U/io{
   ?zcore.set_cell("id\tname\nn\ts\n1\tAna\n2\tBob", 1, 1, "Zed")=="id\tname\nn\ts\n1\tAna\n2\tZed"{ print("SELFTEST setcell=ok") }
   ?zcore.drop_last("a\nb\nc")=="a\nb"{ print("SELFTEST droplast=ok") }
   ?zcore.paste_inserts("t", "id\tname", "1\tAna\n2\tO'Neil")=="INSERT INTO t (id, name) VALUES (1, 'Ana');\nINSERT INTO t (id, name) VALUES (2, 'O''Neil');"{ print("SELFTEST paste=ok") }
+  ?zcore.quality_strip("a\tb\nn\ts\n1\tx\nNULL\ty\n3\tx")=="== Quality strip - 3 rows ==\n  a: null=33.3% distinct=2 min=1 max=3\n  b: null=0.0% distinct=2"{ print("SELFTEST qs=ok") }
+  ?zcore.golden_diff("a\tb\nn\ts\n1\tx", "a,b\n1,x")=="GOLDEN PASS - 1 rows match"{ print("SELFTEST gold1=ok") }
+  ?zcore.golden_diff("a\tb\nn\ts\n1\ty", "a,b\n1,x")=="GOLDEN FAIL - 1 mismatches\nrow 0 col b: got=y expected=x"{ print("SELFTEST gold2=ok") }
+  ?zcore.codegen_struct("ts", "users", "id|int\nok|bool\nname|text")=="export interface Users {\n  id: number;\n  ok: boolean;\n  name: string;\n}\n"{ print("SELFTEST cg=ok") }
+  ?zcore.kill_sql("mysql", "cancel", "7")=="KILL QUERY 7;\n"{ print("SELFTEST kill1=ok") }
+  ?zcore.kill_sql("postgres", "kill", "7;drop")=="-- session id must be a number\n"{ print("SELFTEST kill2=ok") }
+  ?zcore.session_id("pid\tq\nn\ts\n42\tselect", 0)=="42"{ print("SELFTEST sid=ok") }
+  ?zcore.maintenance_sql("postgres", "vacuumfull", "\"public\".\"t\"")=="VACUUM (FULL, ANALYZE) \"public\".\"t\";\n"{ print("SELFTEST maint=ok") }
+  ?zcore.privilege_audit_sql("mysql", "bob")=="SHOW GRANTS FOR 'bob'@'%';\n"{ print("SELFTEST audit=ok") }
+  ?zcore.fanout_assert("a|3\nb|3")=="== Fan-out rowcount assert ==\n  a: 3 OK\n  b: 3 OK\nPASS - all equal"{ print("SELFTEST fan=ok") }
+  ?zcore.qname("postgres", "shop.public.users")=="\"public\".\"users\""{ print("SELFTEST qname=ok") }
+  ?zcore.parent_of("a.b.c")=="a.b"{ print("SELFTEST parent=ok") }
+  ?zcore.explain_cost_hint("Seq Scan (cost=0.00..1.0)\nFilter x")=="== Cost / bytes from EXPLAIN ==\nSeq Scan (cost=0.00..1.0)"{ print("SELFTEST cost=ok") }
 }

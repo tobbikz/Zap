@@ -895,6 +895,11 @@ f/main()>U/io,fs{
   txf := 0
   sdir := ""
   tmpv := ""
+  tbp := ""
+  tgt := ""
+  pth := ""
+  pins := ""
+  npins := 0
   xp := 0
   dd := 0
   snm := ""
@@ -1547,6 +1552,118 @@ f/main()>U/io,fs{
         wr = smk("record", sv)
         wr = smk("rec_tab", str_int(rtab))
         r = gui.send(gui.snapshot(gui.begin(), cv, str_concat(smoke, "_record.png")))
+      }
+      ?n==1212{
+        r = gui.send(gui.edit_set(gui.begin(), "sql", "select * from orders;"))
+        inj = "click:run"
+      }
+      ?n==1220{ inj = "click:dba.m.analyze" }
+      ?n==1226{
+        r = gui.send(gui.edit_get(gui.begin(), "sql"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "ANALYZE \"orders\";"){ sv = "1" }
+        wr = smk("dba_maint", sv)
+        inj = "click:dba.rust"
+      }
+      ?n==1232{
+        r = gui.send(gui.edit_get(gui.begin(), "out"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "pub struct Orders"){
+          ?str_contains(gui.cell(0), "pub total: f64,"){ sv = "1" }
+        }
+        wr = smk("dba_rust", sv)
+        inj = "click:dba.lineage"
+      }
+      ?n==1238{
+        r = gui.send(gui.edit_get(gui.begin(), "out"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "items.order_id -> orders.id"){ sv = "1" }
+        wr = smk("dba_lineage", sv)
+        inj = "click:dba.pin"
+      }
+      ?n==1242{ inj = "click:dba.pin" }
+      ?n==1246{ inj = "click:dba.fan" }
+      ?n==1252{
+        r = gui.send(gui.edit_get(gui.begin(), "out"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "PASS - all equal"){ sv = "1" }
+        wr = smk("dba_fan", sv)
+        inj = "click:dba.diag"
+      }
+      ?n==1258{
+        r = gui.send(gui.edit_get(gui.begin(), "out"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "Support diagnose pack"){ sv = "1" }
+        wr = smk("dba_diag", sv)
+        gsel = 0
+        inj = "click:dba.killrow"
+      }
+      ?n==1264{
+        r = gui.send(gui.edit_get(gui.begin(), "sql"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "no server sessions to kill"){ sv = "1" }
+        wr = smk("dba_kill", sv)
+        inj = "click:dba.cdc"
+      }
+      ?n==1270{
+        r = gui.send(gui.edit_get(gui.begin(), "sql"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "postgres and mysql only"){ sv = "1" }
+        wr = smk("dba_cdc", sv)
+        r = gui.send(gui.edit_set(gui.begin(), "sql", "select 1 as a, 'x' as b;"))
+        inj = "click:run"
+      }
+      ?n==1280{ inj = "click:dba.quality" }
+      ?n==1286{
+        r = gui.send(gui.edit_get(gui.begin(), "out"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "a: null=0.0% distinct=1 min=1 max=1"){ sv = "1" }
+        wr = smk("dba_quality", sv)
+        inj = "click:bp.golden"
+      }
+      ?n==1290{ r = gui.send(gui.edit_set(gui.begin(), "cellv", str_concat(smoke, "_golden.csv"))) }
+      ?n==1292{ inj = "click:cellok" }
+      ?n==1298{
+        r = gui.send(gui.edit_get(gui.begin(), "out"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "GOLDEN PASS"){ sv = "1" }
+        wr = smk("dba_golden", sv)
+        inj = "click:bp.packdir"
+      }
+      ?n==1302{ r = gui.send(gui.edit_set(gui.begin(), "cellv", str_concat(smoke, "_pack"))) }
+      ?n==1304{ inj = "click:cellok" }
+      ?n==1310{
+        r = gui.send(gui.edit_get(gui.begin(), "out"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "exported result pack"){ sv = "1" }
+        wr = smk("dba_pack", sv)
+        inj = "click:bp.tunnel"
+      }
+      ?n==1314{ r = gui.send(gui.edit_set(gui.begin(), "cellv", "-p 2222 me@bastion 18123:127.0.0.1:5432")) }
+      ?n==1316{ inj = "click:cellok" }
+      ?n==1328{
+        r = gui.send(gui.edit_get(gui.begin(), "out"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "tunnel up on 127.0.0.1:18123"){ sv = "1" }
+        wr = smk("dba_tunnel", sv)
+        inj = "click:dba.tlist"
+      }
+      ?n==1334{
+        r = gui.send(gui.edit_get(gui.begin(), "out"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "tun|Tunnel"){ sv = "1" }
+        wr = smk("dba_tlist", sv)
+        inj = "click:dba.tclose"
+      }
+      ?n==1340{
+        r = gui.send(gui.edit_get(gui.begin(), "out"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "stopped"){ sv = "1" }
+        wr = smk("dba_tclose", sv)
+        inj = "click:dba.overview"
+      }
+      ?n==1352{
+        wr = smk("dba_view_rows", str_int(nrows))
         go = 0
       }
     }
@@ -1712,6 +1829,7 @@ f/main()>U/io,fs{
       ?ev=="click:tfilter"{ act = 101 }
       ?ev=="click:dump"{ act = 99 }
       ?ev=="click:collapse"{ act = 100 }
+      ?str_slice(ev, 0, 10)=="click:dba."{ act = 104 }
       ?ev=="click:rotoggle"{ act = 92 }
       ?ev=="click:help"{ act = 93 }
       ?str_slice(ev, 0, 8)=="click:q."{ act = 95 }
@@ -2320,6 +2438,94 @@ f/main()>U/io,fs{
         }
         dirty = 1
       }
+      ?act==104{
+        tmpv = str_slice(ev, 10, str_len(ev))
+        body = ""
+        tbp = ""
+        ?tsel>=0{
+          ln = lattice.nth(tree, tsel)
+          ?lattice.part(ln, "|", 1)=="t"{ tbp = lattice.part(ln, "|", 3) }
+        }
+        ?str_len(tbp)==0{ tbp = lattice.table_of(sqlq) }
+        tgt = "out"
+        ?tmpv=="quality"{ body = zcore.quality_strip(tsv) }
+        ?tmpv=="cost"{
+          r = gui.send(gui.edit_get(gui.begin(), "out"))
+          body = zcore.explain_cost_hint(gui.cell(0))
+        }
+        ?tmpv=="cdc"{
+          tgt = "sql"
+          body = zcore.cdc_lag_sql(drvn)
+        }
+        ?tmpv=="killrow"{
+          tgt = "sql"
+          body = zcore.kill_sql(drvn, "kill", zcore.session_id(tsv, gsel))
+          ?gsel<0{ body = "-- select a row of the result first (the pid / id column identifies the session)\n" }
+          ?gsel>=0{
+          ?str_len(zcore.session_id(tsv, gsel))==0{ body = "-- the selected row has no pid / id / session_id / spid / query_id column\n" }
+          }
+        }
+        ?str_slice(tmpv, 0, 2)=="m."{
+          tgt = "sql"
+          body = "-- select a table in the explorer (or run a SELECT on it) first\n"
+          ?str_len(tbp)>0{ body = zcore.maintenance_sql(drvn, str_slice(tmpv, 2, str_len(tmpv)), zcore.qname(drvn, tbp)) }
+          ?drvn=="sqlite"{
+            ?str_slice(tmpv, 2, str_len(tmpv))=="vacuum"{ body = zcore.maintenance_sql(drvn, "vacuum", "") }
+          }
+        }
+        ?tmpv=="lineage"{
+          body = "select a table in the explorer (or run a SELECT on it) first"
+          ?str_len(tbp)>0{
+            pth = zcore.parent_of(tbp)
+            ?str_len(pth)==0{ pth = zcore.default_schema(drvn) }
+            body = zcore.lineage(lattice.er(pth), zcore.last_of(tbp))
+          }
+        }
+        ?tmpv=="rust"{
+          body = "select a table in the explorer (or run a SELECT on it) first"
+          ?str_len(tbp)>0{ body = zcore.codegen_struct("rust", zcore.last_of(tbp), lattice.trim_nl(lattice.run(str_concat("columns ", tbp)))) }
+        }
+        ?tmpv=="ts"{
+          body = "select a table in the explorer (or run a SELECT on it) first"
+          ?str_len(tbp)>0{ body = zcore.codegen_struct("ts", zcore.last_of(tbp), lattice.trim_nl(lattice.run(str_concat("columns ", tbp)))) }
+        }
+        ?tmpv=="pin"{
+          npins = npins + 1
+          pins = lattice.joinl(pins, str_concat("result ", str_concat(str_int(npins), str_concat("|", str_int(nrows)))))
+          body = lattice.joinl(str_concat("pinned result ", str_int(npins)), pins)
+        }
+        ?tmpv=="fan"{ body = zcore.fanout_assert(pins) }
+        ?tmpv=="unpin"{
+          pins = ""
+          npins = 0
+          body = "pins cleared"
+        }
+        ?tmpv=="diag"{
+          r = gui.send(gui.edit_get(gui.begin(), "out"))
+          body = zcore.diagnose_pack(tbp, gui.cell(0), lattice.trim_nl(lattice.run(str_concat("columns ", tbp))), lattice.trim_nl(sh_eval("date -u")))
+        }
+        ?tmpv=="tlist"{ body = lattice.bridge("list") }
+        ?tmpv=="tclose"{ body = lattice.bridge("stop tun") }
+        ?str_len(body)==0{
+          ?drvn=="lattice"{ body = "DBA views are not available for the lattice driver" }
+          ?drvn!="lattice"{
+            body = lattice.run(str_concat("dba_sql ", tmpv))
+            tgt = "sql"
+            inj = "click:run"
+          }
+          ?str_len(body)==0{
+            body = "no such DBA view for this driver"
+            tgt = "out"
+            inj = ""
+          }
+        }
+        r = gui.send(gui.edit_set(gui.begin(), tgt, body))
+        left = str_concat("DBA: ", tmpv)
+        okk = 1
+        ?tgt=="out"{ rtab = 5 }
+        ?tgt=="sql"{ rtab = 0 }
+        dirty = 1
+      }
       ?act==98{
         ck = (1 - ck)
         dirty = 1
@@ -2737,6 +2943,42 @@ f/main()>U/io,fs{
           ?pm==20{
             tob = (nv)
             inj = "click:tfilter"
+          }
+          ?pm==21{
+            body = lattice.bridge_text("tunnel_open tun", nv)
+            r = gui.send(gui.edit_set(gui.begin(), "out", body))
+            left = "SSH tunnel"
+          }
+          ?pm==22{
+            r = gui.send(gui.edit_set(gui.begin(), "sql", zcore.privilege_audit_sql(drvn, nv)))
+            left = "privilege audit SQL in the editor"
+            rtab = 0
+          }
+          ?pm==23{
+            r = gui.send(gui.edit_set(gui.begin(), "sql", zcore.kill_sql(drvn, "kill", nv)))
+            left = "kill statement in the editor (review, then run)"
+            rtab = 0
+          }
+          ?pm==24{
+            r = gui.send(gui.edit_set(gui.begin(), "sql", zcore.kill_sql(drvn, "cancel", nv)))
+            left = "cancel statement in the editor (review, then run)"
+            rtab = 0
+          }
+          ?pm==25{
+            r = gui.send(gui.edit_set(gui.begin(), "out", zcore.naming_hint(drvn, nv)))
+            left = "naming hint"
+          }
+          ?pm==26{
+            body = str_concat("no such file (or empty): ", nv)
+            tmpv = read_file_soft(nv)
+            ?str_len(tmpv)>0{ body = zcore.golden_diff(tsv, tmpv) }
+            r = gui.send(gui.edit_set(gui.begin(), "out", body))
+            left = lattice.nth(body, 0)
+          }
+          ?pm==27{
+            body = lattice.pack_dir(nv, zcore.to_csv(tsv), zcore.to_json(tsv), zcore.dump(tsv, "result"), sqlq)
+            r = gui.send(gui.edit_set(gui.begin(), "out", body))
+            left = "result pack"
           }
           ?pm==14{
             body = zcore.create_obj(drvn, nv)

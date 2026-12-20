@@ -196,6 +196,7 @@ for s in d.get("session", []):
       grep -q "^$nm|" "$CONNS" || { printf '%s\n' "$ln" >> "$CONNS"; added=$((added+1)); }
     done < "$src"
     chmod 600 "$CONNS"; echo "imported $added new connections" ;;
+  mkdirp) d=$(head -1 "$2"); mkdir -p "$d" && echo "$d" ;;
   root) echo "$ROOT" ;;
   session_dir) d="${ZAP_STUDIO_SESS:-${XDG_DATA_HOME:-$HOME/.local/share}/zap-studio/session}"; mkdir -p "$d" && echo "$d" ;;
   palette_extra)

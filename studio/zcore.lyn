@@ -1133,3 +1133,437 @@ i/lattice
   }
   ^out
 }
+
+/// ---- DBA / persona helpers (ported from the Rust persona.rs) ---------------------------------------------------------------
+
+.f/pct1(n: I, d: I) > S {
+  ?d==0{ ^"0.0" }
+  p := (n * 1000 / d)
+  q := (p / 10)
+  ^str_concat(str_int(q), str_concat(".", str_int(p - (q * 10))))
+}
+
+/// per-column null %, distinct count and numeric min / max of the result
+.f/quality_strip(tsv: S) > S {
+  tsv = lattice.trim_nl(tsv)
+  n := lattice.nlines(tsv)
+  ?n<3{ ^"quality: no rows" }
+  nr := (n - 2)
+  ns := nr
+  ?ns>2000{ ns = 2000 }
+  hdr := lattice.nth(tsv, 0)
+  nc := lattice.nparts(hdr, "\t")
+  out := str_concat("== Quality strip - ", str_concat(str_int(nr), " rows =="))
+  ?ns<nr{ out = str_concat(out, str_concat(" (sampled ", str_concat(str_int(ns), ")"))) }
+  c := 0
+  r := 0
+  v := ""
+  nulls := 0
+  dist := "|"
+  nd := 0
+  capd := 0
+  mn := 0
+  mx2 := 0
+  hn := 0
+  x := 0
+  line := ""
+  @c<nc{
+    nulls = 0
+    dist = "|"
+    nd = 0
+    capd = 0
+    hn = 0
+    r = 0
+    @r<ns{
+      v = lattice.part(lattice.nth(tsv, r + 2), "\t", c)
+      ?v=="NULL"{ nulls = nulls + 1 }
+      ?v!="NULL"{
+        ?capd==0{
+          ?lattice.index_of(dist, str_concat("|", str_concat(v, "|")))<0{
+            ?nd>=1000{ capd = 1 }
+            ?nd<1000{
+              dist = str_concat(dist, str_concat(v, "|"))
+              nd = nd + 1
+            }
+          }
+        }
+        ?is_num(v)==1{
+          x = fixed(v)
+          ?hn==0{
+            mn = (x)
+            mx2 = (x)
+            hn = 1
+          }
+          ?x<mn{ mn = (x) }
+          ?x>mx2{ mx2 = (x) }
+        }
+      }
+      r = r + 1
+    }
+    line = str_concat("  ", str_concat(lattice.part(hdr, "\t", c), str_concat(": null=", str_concat(pct1(nulls, ns), "% distinct="))))
+    ?capd==1{ line = str_concat(line, ">=1000") }
+    ?capd==0{ line = str_concat(line, str_int(nd)) }
+    ?hn==1{ line = str_concat(line, str_concat(" min=", str_concat(unfixed(mn), str_concat(" max=", unfixed(mx2))))) }
+    out = lattice.joinl(out, line)
+    c = c + 1
+  }
+  ^out
+}
+
+/// lines of an EXPLAIN that mention bytes / slots / cost / estimates / billing
+.f/explain_cost_hint(text: S) > S {
+  n := lattice.nlines(text)
+  k := 0
+  l := ""
+  out := ""
+  @k<n{
+    l = lattice.lower(lattice.nth(text, k))
+    ?lattice.index_of(l, "bytes")>=0{ out = lattice.joinl(out, lattice.nth(text, k)) }
+    ?lattice.index_of(l, "bytes")<0{
+      ?lattice.index_of(l, "slot")>=0{ out = lattice.joinl(out, lattice.nth(text, k)) }
+      ?lattice.index_of(l, "slot")<0{
+        ?lattice.index_of(l, "cost=")>=0{ out = lattice.joinl(out, lattice.nth(text, k)) }
+        ?lattice.index_of(l, "cost=")<0{
+          ?lattice.index_of(l, "estimated")>=0{ out = lattice.joinl(out, lattice.nth(text, k)) }
+          ?lattice.index_of(l, "estimated")<0{
+            ?lattice.index_of(l, "billing")>=0{ out = lattice.joinl(out, lattice.nth(text, k)) }
+          }
+        }
+      }
+    }
+    k = k + 1
+  }
+  ?str_len(out)==0{ ^"No bytes / slot / cost lines found in the EXPLAIN output (the engine may omit them in text format)." }
+  ^lattice.joinl("== Cost / bytes from EXPLAIN ==", out)
+}
+
+.f/cdc_lag_sql(d: S) > S {
+  ?d=="postgres"{ ^"SELECT client_addr, state, sent_lsn, write_lsn, flush_lsn, replay_lsn,\n  pg_wal_lsn_diff(sent_lsn, replay_lsn) AS replay_lag_bytes\nFROM pg_stat_replication;\n" }
+  ?d=="mysql"{ ^"SHOW SLAVE STATUS; -- or SHOW REPLICA STATUS (MySQL 8.0.22+)\n" }
+  ^"-- replication / CDC lag is available for postgres and mysql only\n"
+}
+
+.f/privilege_audit_sql(d: S, role: S) > S {
+  ?str_len(role)==0{ ^"-- role name required\n" }
+  r := esc(role)
+  u := lattice.part(role, "@", 0)
+  h := lattice.part(role, "@", 1)
+  ?str_len(h)==0{ h = "%" }
+  ?d=="postgres"{
+    a := str_concat("-- Privilege audit for '", str_concat(r, "' (table grants + role memberships + flags)\n"))
+    a = str_concat(a, str_concat("SELECT table_schema, table_name, privilege_type, grantee\nFROM information_schema.role_table_grants\nWHERE grantee IN ('", str_concat(r, "', 'PUBLIC')\nORDER BY 1,2,3;\n\n")))
+    a = str_concat(a, str_concat("SELECT r.rolname AS member, m.rolname AS role\nFROM pg_auth_members am\nJOIN pg_roles r ON r.oid = am.member\nJOIN pg_roles m ON m.oid = am.roleid\nWHERE r.rolname = '", str_concat(r, str_concat("' OR m.rolname = '", str_concat(r, "'\nORDER BY 1,2;\n\n")))))
+    ^str_concat(a, str_concat("SELECT rolname, rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolcanlogin\nFROM pg_roles WHERE rolname = '", str_concat(r, "';\n")))
+  }
+  ?d=="mysql"{ ^str_concat("SHOW GRANTS FOR '", str_concat(esc(u), str_concat("'@'", str_concat(esc(h), "';\n")))) }
+  ?d=="clickhouse"{ ^str_concat("SELECT * FROM system.grants WHERE user_name = '", str_concat(r, str_concat("' OR role_name = '", str_concat(r, "';\n")))) }
+  ^str_concat("-- privilege audit SQL is not defined for ", str_concat(d, "\n"))
+}
+
+/// FK edges of the loaded ER model (`E|table|col|reftable|refcol` lines) touching `focus`
+.f/lineage(erm: S, focus: S) > S {
+  n := lattice.nlines(erm)
+  k := 0
+  ln := ""
+  hits := 0
+  out := str_concat("== Column lineage sketch - ", str_concat(focus, " =="))
+  @k<n{
+    ln = lattice.nth(erm, k)
+    ?lattice.part(ln, "|", 0)=="E"{
+      ?lattice.part(ln, "|", 1)==focus{
+        out = lattice.joinl(out, str_concat("  ", str_concat(lattice.part(ln, "|", 1), str_concat(".", str_concat(lattice.part(ln, "|", 2), str_concat(" -> ", str_concat(lattice.part(ln, "|", 3), str_concat(".", str_concat(lattice.part(ln, "|", 4), "  (FK, N:1)")))))))))
+        hits = hits + 1
+      }
+      ?lattice.part(ln, "|", 1)!=focus{
+        ?lattice.part(ln, "|", 3)==focus{
+          out = lattice.joinl(out, str_concat("  ", str_concat(lattice.part(ln, "|", 1), str_concat(".", str_concat(lattice.part(ln, "|", 2), str_concat(" -> ", str_concat(lattice.part(ln, "|", 3), str_concat(".", str_concat(lattice.part(ln, "|", 4), "  (FK, N:1)")))))))))
+          hits = hits + 1
+        }
+      }
+    }
+    k = k + 1
+  }
+  ?hits==0{ out = lattice.joinl(out, "  (no FK edges: show the ER diagram of the schema first)") }
+  ^lattice.joinl(out, "Best effort: only foreign keys, no query parsing.")
+}
+
+.f/phys_name(s: S) > S {
+  l := lattice.lower(s)
+  n := str_len(l)
+  k := 0
+  out := ""
+  c := ""
+  @k<n{
+    c = str_slice(l, k, k + 1)
+    ?is_idch(c)==1{ out = str_concat(out, c) }
+    ?is_idch(c)==0{ out = str_concat(out, "_") }
+    k = k + 1
+  }
+  ^out
+}
+
+.f/naming_hint(d: S, logical: S) > S {
+  ph := phys_name(logical)
+  ?d=="postgres"{ ^str_concat("logical `", str_concat(logical, str_concat("` -> physical \"", str_concat(ph, "\" (snake_case)")))) }
+  ^str_concat("logical `", str_concat(logical, str_concat("` -> physical `", str_concat(ph, "`"))))
+}
+
+/// "order_items" -> "OrderItems"
+.f/pascal(s: S) > S {
+  n := str_len(s)
+  k := 0
+  out := ""
+  c := ""
+  up := 1
+  lo := "abcdefghijklmnopqrstuvwxyz"
+  hi := "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+  ix := 0
+  @k<n{
+    c = str_slice(s, k, k + 1)
+    ?is_idch(c)==0{ up = 1 }
+    ?is_idch(c)==1{
+      ?c!="_"{
+        ix = lattice.index_of(lo, c)
+        ?up==1{
+          ?ix>=0{ c = str_slice(hi, ix, ix + 1) }
+        }
+        out = str_concat(out, c)
+        up = 0
+      }
+      ?c=="_"{ up = 1 }
+    }
+    k = k + 1
+  }
+  ^out
+}
+
+.f/has(t: S, sub: S) > I {
+  ?lattice.index_of(lattice.lower(t), sub)>=0{ ^1 }
+  ^0
+}
+
+.f/rust_type(t: S) > S {
+  ?has(t, "int")==1{ ^"i64" }
+  ?has(t, "serial")==1{ ^"i64" }
+  ?has(t, "bool")==1{ ^"bool" }
+  ?has(t, "float")==1{ ^"f64" }
+  ?has(t, "double")==1{ ^"f64" }
+  ?has(t, "numeric")==1{ ^"f64" }
+  ?has(t, "decimal")==1{ ^"f64" }
+  ?has(t, "real")==1{ ^"f64" }
+  ?has(t, "json")==1{ ^"serde_json::Value" }
+  ^"String"
+}
+
+.f/ts_type(t: S) > S {
+  ?has(t, "int")==1{ ^"number" }
+  ?has(t, "float")==1{ ^"number" }
+  ?has(t, "numeric")==1{ ^"number" }
+  ?has(t, "decimal")==1{ ^"number" }
+  ?has(t, "double")==1{ ^"number" }
+  ?has(t, "real")==1{ ^"number" }
+  ?has(t, "bool")==1{ ^"boolean" }
+  ^"string"
+}
+
+/// `cols` = one `name|type` per line; lang "rust" or "ts"
+.f/codegen_struct(lang: S, table: S, cols: S) > S {
+  nm := pascal(table)
+  n := lattice.nlines(cols)
+  k := 0
+  c := ""
+  t := ""
+  f := ""
+  ?lang=="ts"{
+    out := str_concat("export interface ", str_concat(nm, " {\n"))
+    @k<n{
+      c = lattice.part(lattice.nth(cols, k), "|", 0)
+      t = lattice.part(lattice.nth(cols, k), "|", 1)
+      out = str_concat(out, str_concat("  ", str_concat(c, str_concat(": ", str_concat(ts_type(t), ";\n")))))
+      k = k + 1
+    }
+    ^str_concat(out, "}\n")
+  }
+  out2 := str_concat("#[derive(Debug, Clone)]\npub struct ", str_concat(nm, " {\n"))
+  @k<n{
+    c = lattice.part(lattice.nth(cols, k), "|", 0)
+    t = lattice.part(lattice.nth(cols, k), "|", 1)
+    f = lattice.lower(c)
+    ?f=="type"{ f = "r#type" }
+    ?f=="match"{ f = "r#match" }
+    ?f=="ref"{ f = "r#ref" }
+    ?f=="self"{ f = "r#self" }
+    ?f=="where"{ f = "r#where" }
+    ?f=="async"{ f = "r#async" }
+    out2 = str_concat(out2, str_concat("    pub ", str_concat(f, str_concat(": ", str_concat(rust_type(t), ",\n")))))
+    k = k + 1
+  }
+  ^str_concat(out2, "}\n")
+}
+
+/// compare the result grid with a golden CSV (comma separated, header first)
+.f/golden_diff(tsv: S, csv: S) > S {
+  tsv = lattice.trim_nl(tsv)
+  csv = lattice.trim_nl(csv)
+  hdr := lattice.nth(tsv, 0)
+  nc := lattice.nparts(hdr, "\t")
+  nr := (lattice.nlines(tsv) - 2)
+  ng := (lattice.nlines(csv) - 1)
+  ?nr<0{ nr = 0 }
+  ?ng<0{ ng = 0 }
+  bad := 0
+  out := ""
+  r := 0
+  c := 0
+  got := ""
+  exp := ""
+  @r<nr{
+    c = 0
+    @c<nc{
+      got = lattice.part(lattice.nth(tsv, r + 2), "\t", c)
+      exp = ""
+      ?r<ng{ exp = lattice.part(lattice.nth(csv, r + 1), ",", c) }
+      ?got!=exp{
+        bad = bad + 1
+        ?bad<=40{ out = lattice.joinl(out, str_concat("row ", str_concat(str_int(r), str_concat(" col ", str_concat(lattice.part(hdr, "\t", c), str_concat(": got=", str_concat(got, str_concat(" expected=", exp)))))))) }
+      }
+      c = c + 1
+    }
+    ?r>=ng{ out = lattice.joinl(out, str_concat("row ", str_concat(str_int(r), ": extra in result"))) }
+    r = r + 1
+  }
+  r = nr
+  @r<ng{
+    bad = bad + 1
+    ?bad<=40{ out = lattice.joinl(out, str_concat("row ", str_concat(str_int(r), ": missing in result"))) }
+    r = r + 1
+  }
+  ?bad==0{ ^str_concat("GOLDEN PASS - ", str_concat(str_int(nr), " rows match")) }
+  ^lattice.joinl(str_concat("GOLDEN FAIL - ", str_concat(str_int(bad), " mismatches")), out)
+}
+
+/// pins = one `name|rows` per line
+.f/fanout_assert(pins: S) > S {
+  n := lattice.nlines(pins)
+  ?str_len(pins)==0{ ^"fan-out assert: no pinned results (palette: QA: pin this result)" }
+  first := lattice.part(lattice.nth(pins, 0), "|", 1)
+  ok := 1
+  out := "== Fan-out rowcount assert =="
+  k := 0
+  mk := ""
+  @k<n{
+    mk = "OK"
+    ?lattice.part(lattice.nth(pins, k), "|", 1)!=first{
+      mk = "DIFF"
+      ok = 0
+    }
+    out = lattice.joinl(out, str_concat("  ", str_concat(lattice.part(lattice.nth(pins, k), "|", 0), str_concat(": ", str_concat(lattice.part(lattice.nth(pins, k), "|", 1), str_concat(" ", mk))))))
+    k = k + 1
+  }
+  ?ok==1{ ^lattice.joinl(out, "PASS - all equal") }
+  ^lattice.joinl(out, "FAIL - rowcounts differ")
+}
+
+.f/diagnose_pack(obj: S, explain: S, stats: S, now: S) > S {
+  a := str_concat("== Support diagnose pack ==\nobject: ", str_concat(obj, str_concat("\ngenerated: ", str_concat(now, "\n\n--- EXPLAIN ---\n"))))
+  a = str_concat(a, str_concat(explain, "\n\n--- TABLE STATS ---\n"))
+  ^str_concat(a, str_concat(stats, "\n\n--- NOTES ---\nAttach this file to the support ticket. Strip PII if needed (palette: Mask PII).\n"))
+}
+
+/// maintenance statement for `op` (vacuum, vacuumfull, analyze, reindex) on table `q` (already qualified)
+.f/maintenance_sql(d: S, op: S, q: S) > S {
+  ?d=="postgres"{
+    ?op=="vacuum"{ ^str_concat("VACUUM (ANALYZE) ", str_concat(q, ";\n")) }
+    ?op=="vacuumfull"{ ^str_concat("VACUUM (FULL, ANALYZE) ", str_concat(q, ";\n")) }
+    ?op=="analyze"{ ^str_concat("ANALYZE ", str_concat(q, ";\n")) }
+    ^str_concat("REINDEX TABLE ", str_concat(q, ";\n"))
+  }
+  ?d=="sqlite"{
+    ?op=="analyze"{ ^str_concat("ANALYZE ", str_concat(q, ";\n")) }
+    ?op=="reindex"{ ^str_concat("REINDEX ", str_concat(q, ";\n")) }
+    ^"VACUUM;\n"
+  }
+  ?d=="mysql"{
+    ?op=="analyze"{ ^str_concat("ANALYZE TABLE ", str_concat(q, ";\n")) }
+    ^str_concat("OPTIMIZE TABLE ", str_concat(q, ";\n"))
+  }
+  ?d=="duckdb"{
+    ?op=="analyze"{ ^str_concat("ANALYZE ", str_concat(q, ";\n")) }
+    ?op=="reindex"{ ^"-- duckdb indexes are maintained automatically\n" }
+    ^"CHECKPOINT;\n"
+  }
+  ?d=="clickhouse"{
+    ?op=="analyze"{ ^"-- clickhouse has no ANALYZE: statistics are maintained by merges\n" }
+    ^str_concat("OPTIMIZE TABLE ", str_concat(q, " FINAL;\n"))
+  }
+  ^"-- maintenance statements are not defined for this driver\n"
+}
+
+/// session id from the cursor row: first column named pid / id / session_id / spid / query_id
+.f/session_id(tsv: S, row: I) > S {
+  hdr := lattice.nth(tsv, 0)
+  nc := lattice.nparts(hdr, "\t")
+  c := 0
+  h := ""
+  @c<nc{
+    h = lattice.lower(lattice.part(hdr, "\t", c))
+    ?h=="pid"{ ^lattice.part(lattice.nth(tsv, row + 2), "\t", c) }
+    ?h=="id"{ ^lattice.part(lattice.nth(tsv, row + 2), "\t", c) }
+    ?h=="session_id"{ ^lattice.part(lattice.nth(tsv, row + 2), "\t", c) }
+    ?h=="spid"{ ^lattice.part(lattice.nth(tsv, row + 2), "\t", c) }
+    ?h=="query_id"{ ^lattice.part(lattice.nth(tsv, row + 2), "\t", c) }
+    c = c + 1
+  }
+  ^""
+}
+
+/// statement that ends (kind "kill") or cancels (kind "cancel") session `id`
+.f/kill_sql(d: S, kind: S, id: S) > S {
+  ?is_num(id)==0{
+    ?d!="clickhouse"{ ^"-- session id must be a number\n" }
+  }
+  ?d=="postgres"{
+    ?kind=="cancel"{ ^str_concat("SELECT pg_cancel_backend(", str_concat(id, ");\n")) }
+    ^str_concat("SELECT pg_terminate_backend(", str_concat(id, ");\n"))
+  }
+  ?d=="mysql"{
+    ?kind=="cancel"{ ^str_concat("KILL QUERY ", str_concat(id, ";\n")) }
+    ^str_concat("KILL ", str_concat(id, ";\n"))
+  }
+  ?d=="clickhouse"{ ^str_concat("KILL QUERY WHERE query_id = '", str_concat(esc(id), "';\n")) }
+  ^str_concat("-- ", str_concat(d, " has no server sessions to kill\n"))
+}
+
+.f/last_of(p: S) > S { ^lattice.part(p, ".", lattice.nparts(p, ".") - 1) }
+
+/// `db.schema.table` -> `db.schema` ("" when there is no dot)
+.f/parent_of(p: S) > S {
+  ?lattice.nparts(p, ".")<2{ ^"" }
+  ^str_slice(p, 0, str_len(p) - str_len(last_of(p)) - 1)
+}
+
+.f/default_schema(d: S) > S {
+  ?d=="sqlite"{ ^"main" }
+  ?d=="postgres"{ ^"public" }
+  ?d=="duckdb"{ ^"main" }
+  ^""
+}
+
+/// quoted table name for maintenance statements
+.f/qname(d: S, p: S) > S {
+  t := last_of(p)
+  s := ""
+  n := lattice.nparts(p, ".")
+  ?n>=2{ s = lattice.part(p, ".", n - 2) }
+  ?d=="mysql"{
+    ?str_len(s)>0{ ^str_concat("`", str_concat(s, str_concat("`.`", str_concat(t, "`")))) }
+    ^str_concat("`", str_concat(t, "`"))
+  }
+  ?d=="clickhouse"{
+    ?str_len(s)>0{ ^str_concat("`", str_concat(s, str_concat("`.`", str_concat(t, "`")))) }
+    ^str_concat("`", str_concat(t, "`"))
+  }
+  ?d=="sqlite"{ ^str_concat("\"", str_concat(t, "\"")) }
+  ?str_len(s)>0{ ^str_concat("\"", str_concat(s, str_concat("\".\"", str_concat(t, "\"")))) }
+  ^str_concat("\"", str_concat(t, "\""))
+}

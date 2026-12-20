@@ -206,6 +206,11 @@ case "${1:-}" in
   ping)
     if [ "$DRV" = lattice ]; then intent --kind chat.ping; else sqlj "SELECT 1 AS ok"; fi ;;
   status) if [ "$DRV" = lattice ]; then intent --kind zap.status; else sqlj "SELECT 1 AS ok"; fi ;;
+  dba_list)
+    # DBA views for the active driver (dba.sql sections "## driver view") as palette lines
+    awk -v d="$DRV" '/^## / { if ($2 == d) { v = $3; l = v; gsub("-", " ", l); print "DBA: " d " " l "|click:dba." v "|" } }' "$(dirname "$0")/dba.sql" ;;
+  dba_sql)
+    awk -v d="$DRV" -v v="$2" '/^## / { on = ($2 == d && $3 == v); next } on { print }' "$(dirname "$0")/dba.sql" ;;
   tx_state) [ -f "$TXF" ] && echo manual || echo auto ;;
   tx_begin)
     [ -f "$TXF" ] && { echo "a manual transaction is already open"; exit 0; }

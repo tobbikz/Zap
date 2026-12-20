@@ -26,6 +26,7 @@ Commands
   nvim_expr ID EXPR          evaluate a Vim expression
   nvim_keys ID KEYS          feed keys (<Esc>, <CR>, ... as in :help key-notation)
   nvim_buf ID                current buffer text
+  tunnel_open ID [OPTS..] USER@HOST L:RH:RP   ssh -L tunnel kept alive (stop ID closes it); ZAP_STUDIO_SSH overrides ssh
   sql_open ID [K=V..] CMD..  persistent SQL CLI session (sqlite3 / psql / mysql), for manual transactions
   sql_run ID TEXT            run text in it, reply = the CLI output
   sql_close ID
@@ -346,6 +347,36 @@ class Sql:
             pass
 
 
+# ---- SSH tunnel -------------------------------------------------------------------------------------------------------
+class Tunnel:
+    def __init__(self, tokens):
+        import shlex
+        self.tokens = tokens
+        spec, target, opts = tokens[-1], tokens[-2], tokens[:-2]
+        parts = spec.split(":")
+        self.port = int(parts[-3]) if len(parts) >= 3 else int(parts[0])
+        cmd = [os.environ.get("ZAP_STUDIO_SSH", "ssh"), "-N", "-o", "ExitOnForwardFailure=yes", "-o", "BatchMode=yes"] + opts + ["-L", spec, target]
+        self.p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True)
+
+    def wait(self, timeout=15):
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.p.poll() is not None:
+                return "error: ssh exited: " + (self.p.stderr.read() or b"").decode(errors="replace").strip()
+            try:
+                socket.create_connection(("127.0.0.1", self.port), 0.3).close()
+                return "tunnel up on 127.0.0.1:%d (use host 127.0.0.1, port %d in the connection)" % (self.port, self.port)
+            except OSError:
+                time.sleep(0.2)
+        return "error: timed out waiting for 127.0.0.1:%d" % self.port
+
+    def close(self):
+        try:
+            self.p.kill()
+        except Exception:
+            pass
+
+
 # ---- neovim --------------------------------------------------------------------------------------------------------------
 class Nvim:
     def __init__(self, sid, path):
@@ -410,6 +441,20 @@ def handle(cmd, a):
         if s:
             s.close()
         return "stopped" if s else "no such session"
+    if cmd == "tunnel_open":
+        import shlex
+        toks = shlex.split(a[1]) if len(a) == 2 else a[1:]
+        if len(toks) < 2:
+            return "error: usage: [ssh options] user@host LOCALPORT:REMOTEHOST:REMOTEPORT"
+        if a[0] in SESS:
+            SESS.pop(a[0]).close()
+        t = Tunnel(toks)
+        r = t.wait()
+        if r.startswith("error"):
+            t.close()
+            return r
+        SESS[a[0]] = t
+        return r
     if cmd == "sql_open":
         if a[0] in SESS:
             SESS.pop(a[0]).close()

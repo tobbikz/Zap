@@ -9,7 +9,8 @@ input/clipboard/dialogs — no stock widgets, no CSS theme.
 | `studio.lyn` | The app: title bar, tabs, Explorer tree, SQL editor (highlight, autocomplete), result grid / raw / history tabs, menus, dialogs, status bar |
 | `zui.lyn` | Widget kit + dark/light palette (`tbtn`, `tab`, `menu`, `ac_popup`, `input`, …) |
 | `tools.sh` | IDE helpers: git, search, files, recent files, plugins, agents, sessions, terminal launch, shell commands, bookmarks, keymap (palette commands, Output tab) |
-| `bridge.py` | Long-lived sessions behind a unix socket: LSP (tested with clangd), DAP (tested with gdb), pty terminal, headless Neovim. Transport only; product logic stays in `.lyn` |
+| `bridge.py` | Long-lived sessions behind a unix socket: LSP (tested with clangd), DAP (tested with gdb), pty terminal, headless Neovim, SSH tunnels. Transport only; product logic stays in `.lyn` |
+| `dba.sql` | Engine health / admin SQL per driver (`## driver view` sections), served by `lattice.sh dba_list` / `dba_sql` |
 | `zcore.lyn` | Logic ported from the Rust Zap: query params, paging, destructive guard, PII mask, export, CREATE TABLE, column stats, ER layout, chart scale (see `MIGRATION.md`) |
 | `lattice.lyn` | Lattice INTENT door + pure helpers: statement splitter, SQL formatter, autocomplete, column order, history |
 | `lattice.sh` | OS helper only: quoting, `jq`, the python wire client (`sh_eval` rejects shell metacharacters on purpose) and the **driver layer** (lattice, sqlite, postgres, mysql, clickhouse, duckdb through their CLIs), saved connections, snippets, audit log, imports |
