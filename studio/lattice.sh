@@ -67,7 +67,20 @@ def cv(x):
 print(json.dumps([{h[i]: cv(r[i]) if i < len(r) else None for i in range(len(h))} for r in rows[1:]]))' "$1"
 }
 # run SQL on the active connection -> one JSON line shaped like Lattice's zap.sql reply
+TXF="${ZAP_STUDIO_TX:-$HOME/.config/zap-studio/tx.active}"
+BR="$(dirname "$0")/bridge.py"
+bcall() { python3 "$BR" call "$@"; }
+# statement(s) through the persistent manual-transaction session
+sqls() {
+  f=$(mktemp); printf '%s\n' "$1" > "$f"; o=$(bcall sql_run tx "@$f" 2>&1); rm -f "$f"
+  case "$DRV" in
+    sqlite) if printf '%s' "$o" | grep -q '^Error\|^error:\|^Parse error'; then errj "$o"; else [ -n "$o" ] || o='[]'; printf '%s' "$o" | jq -c '.' >/dev/null 2>&1 && printf '%s' "$o" | wrapj || errj "$o"; fi ;;
+    postgres) if printf '%s' "$o" | grep -q '^ERROR\|^error:'; then errj "$o"; else printf '%s' "$o" | tabj csv | wrapj; fi ;;
+    mysql) if printf '%s' "$o" | grep -q '^ERROR\|^error:'; then errj "$o"; else printf '%s' "$o" | tabj tsv | wrapj; fi ;;
+  esac
+}
 sqlj() {
+  [ -f "$TXF" ] && [ "$DRV" != lattice ] && { sqls "$1"; return; }
   case "$DRV" in
     lattice) intent --kind zap.sql --sql "$1" ;;
     sqlite)
@@ -193,6 +206,22 @@ case "${1:-}" in
   ping)
     if [ "$DRV" = lattice ]; then intent --kind chat.ping; else sqlj "SELECT 1 AS ok"; fi ;;
   status) if [ "$DRV" = lattice ]; then intent --kind zap.status; else sqlj "SELECT 1 AS ok"; fi ;;
+  tx_state) [ -f "$TXF" ] && echo manual || echo auto ;;
+  tx_begin)
+    [ -f "$TXF" ] && { echo "a manual transaction is already open"; exit 0; }
+    case "$DRV" in
+      sqlite) bcall sql_open tx sqlite3 -json "$CF" >/dev/null ;;
+      postgres) bcall sql_open tx "PGPASSWORD=$CW" psql -h "${CH:-127.0.0.1}" -p "${CP:-5432}" -U "${CU:-postgres}" -d "${CD:-postgres}" -X -q --csv >/dev/null ;;
+      mysql) bcall sql_open tx "MYSQL_PWD=$CW" mysql -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" ${CD:+"$CD"} -B --raw >/dev/null ;;
+      *) echo "manual transactions are not supported by the $DRV driver (sqlite, postgres, mysql only)"; exit 0 ;;
+    esac
+    o=$(bcall sql_run tx "BEGIN;")
+    mkdir -p "$(dirname "$TXF")"; : > "$TXF"; echo "manual transaction open: Run executes inside it until you commit or roll back" ;;
+  tx_commit|tx_rollback)
+    [ -f "$TXF" ] || { echo "no manual transaction is open"; exit 0; }
+    w=COMMIT; [ "$1" = tx_rollback ] && w=ROLLBACK
+    o=$(bcall sql_run tx "$w;"); bcall sql_close tx >/dev/null; rm -f "$TXF"
+    echo "$w done"; [ -n "$o" ] && echo "$o" ;;
   exec)
     TXN=""; RB=""; [ "${3:-}" = txn ] && TXN=1; [ "${3:-}" = rollback ] && { TXN=1; RB=1; }
     t0=$(now)

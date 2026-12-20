@@ -1061,3 +1061,36 @@ i/lattice
   }
   ^str_concat("INSERT INTO ", str_concat(table, str_concat(" (", str_concat(joinc(hdr), str_concat(") VALUES (", str_concat(vals, ");\n"))))))
 }
+
+/// ---- staged cell edits ------------------------------------------------------------------------------------------------
+
+/// `tsv` with the cell (data row `row`, column `col`) replaced by `val`
+.f/set_cell(tsv: S, row: I, col: I, val: S) > S {
+  tsv = lattice.trim_nl(tsv)
+  n := lattice.nlines(tsv)
+  k := 0
+  out := ""
+  ln := ""
+  nc := 0
+  c := 0
+  nl := ""
+  @k<n{
+    ln = lattice.nth(tsv, k)
+    ?k==(row + 2){
+      nc = lattice.nparts(ln, "\t")
+      nl = ""
+      c = 0
+      @c<nc{
+        ?c==col{ nl = str_concat(nl, val) }
+        ?c!=col{ nl = str_concat(nl, lattice.part(ln, "\t", c)) }
+        ?c<(nc - 1){ nl = str_concat(nl, "\t") }
+        c = c + 1
+      }
+      ln = (nl)
+    }
+    ?k==0{ out = (ln) }
+    ?k>0{ out = lattice.joinl(out, ln) }
+    k = k + 1
+  }
+  ^out
+}

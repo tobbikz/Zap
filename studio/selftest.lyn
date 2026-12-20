@@ -18,7 +18,7 @@ f/main()>U/io{
   ?lattice.suggest("us", "users\norders\nuser_id")=="users\nuser_id"{ print("SELFTEST suggest=ok") }
   ?str_contains(lattice.fmt("select id,name from t where id>1;"), "\nFROM t\nWHERE id>1;"){ print("SELFTEST fmt=ok") }
   ?lattice.cmd_filter2("form", lattice.cmd_base())=="Format SQL|click:fmt|Ctrl Alt L"{ print("SELFTEST cmdk=ok") }
-  ?lattice.nlines(lattice.cmd_filter2("", lattice.cmd_base()))==75{ print("SELFTEST cmdall=ok") }
+  ?lattice.nlines(lattice.cmd_filter2("", lattice.cmd_base()))==82{ print("SELFTEST cmdall=ok") }
   tt := "id\tname\tscore\nn\ts\tn\n1\tAna\t10\n2\tO'Neil, J\tNULL\n"
   ?zcore.sql_lit("O'Neil")=="'O''Neil'"{ print("SELFTEST lit=ok") }
   ?zcore.sql_lit("42")=="42"{ print("SELFTEST litnum=ok") }
@@ -68,4 +68,5 @@ f/main()>U/io{
   ?zcore.collapse_all("0|c|demo|root|1|\n1|d|main|main|1|")=="0|c|demo|root|0|"{ print("SELFTEST coll=ok") }
   ?zcore.blank_insert("t", "id\tname\nn\ts")=="INSERT INTO t (id, name) VALUES (NULL, NULL);\n"{ print("SELFTEST blank2=ok") }
   ?zcore.dump("id\tname\nn\ts\n1\tAna", "t")=="CREATE TABLE t (\n  id numeric,\n  name text\n);\nINSERT INTO t (id, name) VALUES (1, 'Ana');\n"{ print("SELFTEST dump=ok") }
+  ?zcore.set_cell("id\tname\nn\ts\n1\tAna\n2\tBob", 1, 1, "Zed")=="id\tname\nn\ts\n1\tAna\n2\tZed"{ print("SELFTEST setcell=ok") }
 }

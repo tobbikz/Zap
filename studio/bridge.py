@@ -26,6 +26,9 @@ Commands
   nvim_expr ID EXPR          evaluate a Vim expression
   nvim_keys ID KEYS          feed keys (<Esc>, <CR>, ... as in :help key-notation)
   nvim_buf ID                current buffer text
+  sql_open ID [K=V..] CMD..  persistent SQL CLI session (sqlite3 / psql / mysql), for manual transactions
+  sql_run ID TEXT            run text in it, reply = the CLI output
+  sql_close ID
 """
 import fcntl
 import json
@@ -300,6 +303,49 @@ def struct_pack(rows, cols):
     return struct.pack("HHHH", rows, cols, 0, 0)
 
 
+# ---- persistent SQL CLI session (manual transactions) ------------------------------------------------------------------
+class Sql:
+    MARK = "__ZAP_END__"
+
+    def __init__(self, argv, env=None):
+        self.argv = argv
+        base = os.path.basename(argv[0])
+        self.mark_cmd = {"sqlite3": ".print %s", "duckdb": ".print %s", "psql": "\\echo %s", "mysql": "SELECT '%s' AS m;"}.get(base, ".print %s") % self.MARK
+        self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  start_new_session=True, env=dict(os.environ, **(env or {})))
+        self.lock = threading.Lock()
+
+    def run(self, text, timeout=60):
+        with self.lock:
+            self.p.stdin.write((text.rstrip("\n") + "\n" + self.mark_cmd + "\n").encode())
+            self.p.stdin.flush()
+            out, end = [], time.time() + timeout
+            fd = self.p.stdout.fileno()
+            buf = b""
+            while time.time() < end:
+                r, _, _ = select.select([fd], [], [], 0.2)
+                if r:
+                    d = os.read(fd, 65536)
+                    if not d:
+                        return "error: session ended"
+                    buf += d
+                    lines = buf.split(b"\n")
+                    buf = lines.pop()
+                    for ln in lines:
+                        if ln.decode(errors="replace").strip() == self.MARK:
+                            return "\n".join(out)
+                        out.append(ln.decode(errors="replace"))
+                elif self.p.poll() is not None:
+                    return "error: session ended"
+            return "error: timeout"
+
+    def close(self):
+        try:
+            self.p.kill()
+        except Exception:
+            pass
+
+
 # ---- neovim --------------------------------------------------------------------------------------------------------------
 class Nvim:
     def __init__(self, sid, path):
@@ -364,6 +410,23 @@ def handle(cmd, a):
         if s:
             s.close()
         return "stopped" if s else "no such session"
+    if cmd == "sql_open":
+        if a[0] in SESS:
+            SESS.pop(a[0]).close()
+        envs = {}
+        rest = list(a[1:])
+        while rest and "=" in rest[0] and not rest[0].startswith("-") and "/" not in rest[0].split("=")[0]:
+            k, v = rest.pop(0).split("=", 1)
+            envs[k] = v
+        SESS[a[0]] = Sql(rest, envs)
+        return "opened"
+    if cmd == "sql_run":
+        return get(a[0], Sql).run(a[1] if len(a) > 1 else "")
+    if cmd == "sql_close":
+        s = SESS.pop(a[0], None)
+        if s:
+            s.close()
+        return "closed"
     if cmd == "lsp_start":
         sid, argv = a[0], a[1:]
         if sid in SESS:

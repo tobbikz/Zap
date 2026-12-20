@@ -850,6 +850,11 @@ f/main()>U/io,fs{
   erm := ""
   erl := ""
   curf := ""
+  stg := 0
+  pend := ""
+  npend := 0
+  txm := 0
+  ltx := ""
   ck := 0
   twt2 := ""
   tob := ""
@@ -925,7 +930,10 @@ f/main()>U/io,fs{
       mo = str_concat(mo, str_concat(",", str_int(tph)))
       mo = str_concat(mo, str_concat(",", str_int(swn)))
       mo = str_concat(mo, str_concat(",", str_int(exl)))
-      fr := frame(cv, cw, ch, on, conn, running, chip, tree, nt, tsel, toff, rtab, tsv, ncols, nrows, gw, goff, gsel, info, left, right, okk, edh, gx, ntab, tact, thm, sc, sd, flt, nres, ract, hist, ov, mi, acl, acsel, mo, ts, pgs, cl, dlg, erm, erl)
+      ltx = (left)
+      ?txm==1{ ltx = str_concat("MANUAL TX  ", left) }
+      ?npend>0{ ltx = str_concat(str_int(npend), str_concat(" PENDING  ", ltx)) }
+      fr := frame(cv, cw, ch, on, conn, running, chip, tree, nt, tsel, toff, rtab, tsv, ncols, nrows, gw, goff, gsel, info, ltx, right, okk, edh, gx, ntab, tact, thm, sc, sd, flt, nres, ract, hist, ov, mi, acl, acsel, mo, ts, pgs, cl, dlg, erm, erl)
       f = (fr)
       ?first==1{
         f = gui.focus(f, cv, "sql")
@@ -1420,8 +1428,57 @@ f/main()>U/io,fs{
       ?n==1008{
         wr = smk("coll_nt", str_int(nt))
       }
-      ?n==1012{ inj = "click:rtab.6" }
-      ?n==1018{
+      ?n==1010{ r = gui.send(gui.edit_set(gui.begin(), "sql", "insert into users values (50, 'Tx');")) }
+      ?n==1011{ inj = "click:tx.begin" }
+      ?n==1016{
+        wr = smk("txm", str_int(txm))
+        inj = "click:run"
+      }
+      ?n==1024{ inj = "click:tx.rollback" }
+      ?n==1030{
+        wr = smk("txm_off", str_int(txm))
+        r = gui.send(gui.edit_set(gui.begin(), "sql", "select count(*) as n from users where id = 50;"))
+        inj = "click:run"
+      }
+      ?n==1040{
+        wr = smk("tx_rolled", lattice.part(lattice.nth(tsv, 2), "\t", 0))
+        r = gui.send(gui.edit_set(gui.begin(), "sql", "insert into users values (51, 'Tx2');"))
+        inj = "click:tx.begin"
+      }
+      ?n==1046{ inj = "click:run" }
+      ?n==1054{ inj = "click:tx.commit" }
+      ?n==1060{
+        r = gui.send(gui.edit_set(gui.begin(), "sql", "select count(*) as n from users where id = 51;"))
+        inj = "click:run"
+      }
+      ?n==1070{ wr = smk("tx_committed", lattice.part(lattice.nth(tsv, 2), "\t", 0)) }
+      ?n==1074{ r = gui.send(gui.edit_set(gui.begin(), "sql", "select * from users;")) }
+      ?n==1075{ inj = "click:run" }
+      ?n==1086{ inj = "click:stg" }
+      ?n==1090{
+        wr = smk("stg", str_int(stg))
+        inj = "rclick:g.0"
+      }
+      ?n==1094{ inj = "click:cm.edit" }
+      ?n==1098{ r = gui.send(gui.edit_set(gui.begin(), "cellv", "77")) }
+      ?n==1100{ inj = "click:cellok" }
+      ?n==1106{
+        wr = smk("staged", str_int(npend))
+        inj = "click:pend.show"
+      }
+      ?n==1112{
+        r = gui.send(gui.edit_get(gui.begin(), "out"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "UPDATE users SET"){ sv = "1" }
+        wr = smk("pend_sql", sv)
+        inj = "click:pend.apply"
+      }
+      ?n==1120{
+        wr = smk("pend_apply", str_slice(left, 0, 7))
+        wr = smk("npend_after", str_int(npend))
+      }
+      ?n==1130{ inj = "click:rtab.6" }
+      ?n==1136{
         r = gui.send(gui.edit_get(gui.begin(), "rec"))
         sv = "0"
         ?str_contains(gui.cell(0), "Row 1 of"){ sv = "1" }
@@ -1587,6 +1644,9 @@ f/main()>U/io,fs{
       ?ev=="click:txn"{ act = 89 }
       ?ev=="click:cmd"{ act = 41 }
       ?ev=="click:chartk"{ act = 98 }
+      ?ev=="click:stg"{ act = 103 }
+      ?str_slice(ev, 0, 11)=="click:pend."{ act = 103 }
+      ?str_slice(ev, 0, 9)=="click:tx."{ act = 102 }
       ?ev=="click:tfilter"{ act = 101 }
       ?ev=="click:dump"{ act = 99 }
       ?ev=="click:collapse"{ act = 100 }
@@ -2120,6 +2180,60 @@ f/main()>U/io,fs{
         rtab = 6
         dirty = 1
       }
+      ?act==102{
+        tmpv = str_slice(ev, 9, str_len(ev))
+        body = lattice.run(str_concat("tx_", tmpv))
+        txm = 0
+        ?lattice.trim_nl(lattice.run("tx_state"))=="manual"{ txm = 1 }
+        r = gui.send(gui.edit_set(gui.begin(), "out", body))
+        left = lattice.nth(body, 0)
+        okk = 1
+        rtab = 5
+        dirty = 1
+      }
+      ?act==103{
+        tmpv = str_slice(ev, 11, str_len(ev))
+        ?ev=="click:stg"{
+          stg = (1 - stg)
+          left = "cell edits run immediately"
+          ?stg==1{ left = "cell edits are staged: nothing is written until you apply" }
+          okk = 1
+        }
+        ?ev!="click:stg"{
+          body = ""
+          ?tmpv=="show"{
+            body = "No pending changes."
+            ?npend>0{ body = pend }
+            left = str_concat(str_int(npend), " pending")
+          }
+          ?tmpv=="discard"{
+            pend = ""
+            npend = 0
+            body = "Pending changes discarded (re-run the query to see the stored values)."
+            left = "pending discarded"
+          }
+          ?tmpv=="apply"{
+            ?npend==0{ body = "No pending changes." }
+            ?npend>0{
+              out = lattice.exec_txn(pend)
+              body = lattice.pretty(out)
+              ?lattice.is_ok(out)==1{
+                left = str_concat("applied ", str_concat(str_int(npend), " changes in one transaction"))
+                pend = ""
+                npend = 0
+                okk = 1
+              }
+              ?lattice.is_ok(out)==0{
+                left = "apply failed: nothing was written, changes stay pending"
+                okk = 0
+              }
+            }
+          }
+          r = gui.send(gui.edit_set(gui.begin(), "out", body))
+          rtab = 5
+        }
+        dirty = 1
+      }
       ?act==98{
         ck = (1 - ck)
         dirty = 1
@@ -2597,12 +2711,22 @@ f/main()>U/io,fs{
         }
         ?str_len(tbl)>0{
           sq = str_concat("UPDATE ", str_concat(tbl, str_concat(" SET ", str_concat(cname, str_concat(" = ", str_concat(lit, str_concat(" WHERE ", str_concat(lattice.part(lattice.nth(tsv, 0), "\t", 0), str_concat(" = ", str_concat(lattice.part(ln, "\t", 0), ";"))))))))))
-          out = lattice.exec(sq)
-          raw2 = lattice.raw_of(out)
-          ?lattice.is_ok(raw2)==1{
-            left = str_concat("updated  ", sq)
+          ?stg==1{
+            pend = lattice.joinl(pend, sq)
+            npend = lattice.nlines(pend)
+            tsv = zcore.set_cell(tsv, mr, mc, nv)
+            left = str_concat("staged: ", str_concat(str_int(npend), " pending changes (palette: Edits: apply pending)"))
             okk = 1
-            act = 27
+          }
+          ?stg==0{ out = lattice.exec(sq) }
+          ?stg==1{ out = "{\"ok\":true}" }
+          raw2 = lattice.raw_of(out)
+          ?stg==0{
+            ?lattice.is_ok(raw2)==1{
+              left = str_concat("updated  ", sq)
+              okk = 1
+              act = 27
+            }
           }
           ?lattice.is_ok(raw2)==0{
             left = str_concat("update failed  ", raw2)
@@ -2975,6 +3099,7 @@ f/main()>U/io,fs{
     n = (n + 1)
     sleep_ms(30)
   }
+  ?txm==1{ wr = lattice.run("tx_rollback") }
   r = gui.send(gui.edit_get(gui.begin(), "sql"))
   body = gui.cell(0)
   ?tact==0{ e0 = (body) }
