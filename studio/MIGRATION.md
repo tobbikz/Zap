@@ -23,7 +23,7 @@ Status words:
 | `persona.rs`: viewer hides DDL, admin gate, `reload_persona_config` | todo | |
 | `export_csv / export_json / to_sql_inserts` | done | `zcore.to_csv / to_json / to_inserts` + palette |
 | `to_markdown_filtered / export_markdown` | done | `zcore.to_markdown`, palette "Copy as Markdown" (cells are not pipe-escaped) |
-| `export_sql` (dump) | todo | |
+| `export_sql` (dump) | partial | palette "Copy as SQL dump": generic CREATE TABLE (numeric / text) + INSERTs of the current result; not a full-table dump |
 | `codegen_from_structure` | done | `zcore.create_table` |
 | `alter_sql_for_selection`, `destructive_sql_for_selection` | todo | |
 | `db_connect_form.rs`, `add_source / update_source / remove_source / test_data_source`, `secrets.rs` | done | `zui.conndlg`, `~/.config/zap-studio/connections` (0600) |
@@ -33,7 +33,7 @@ Status words:
 | SSH tunnels, TLS options (`uses_ssh_tunnel`, `tls_required`, `verifies_tls_chain`, `accepts_invalid_certs`, `url_via`) | todo | needs a bridge-managed tunnel process |
 | `cli_tools.rs`, `driver_supports_dump_restore`, `pg_dump / restore` | todo | |
 | `er_canvas.rs`, `parse_er_edges` | done | `zcore.er_layout`, ER tab |
-| `result_chart.rs` | partial | bar chart done; `chart_typed` line / pie / histogram, `chart_cycle_*` todo |
+| `result_chart.rs` | partial | bar and line charts (button in the Chart tab toggles); pie / histogram, choosing value / category columns todo |
 | `explain_format.rs`, `explain_cost_hint` | partial | palette "Explain" shows the raw plan; formatted tree / cost hint todo |
 | `snippets.rs`, `insert_recipe / list_recipes_text` | done | snippets + seeded recipes |
 | `import_csv_file` | done | palette "Import CSV as SQL" |
@@ -47,11 +47,13 @@ Status words:
 | `generate_schema_diff_ddl`, `schema_diff_prompt_seed` | done | `zcore.schema_diff`, table menu "Mark for compare / Compare with marked table" (column level; drops stay commented) |
 | `run_data_compare`, `data_compare_prompt_seed` | partial | `zcore.data_diff` writes EXCEPT / COUNT statements into the editor; not executed automatically |
 | `begin_transaction / commit / rollback` | partial | palette "Run all in a transaction" (sqlite `-bail` + BEGIN/COMMIT, mysql/pg batch). No interactive session spanning several Run clicks |
-| editable grid: `set_cell`, `dirty_rows`, `pending_updates*`, `pending_inserts*`, `delete_sql_for_*`, `insert_blank_row`, `set_cell_null`, `paste_tsv_*`, `undo_last_cell_edit`, `delete_result_row`, `apply_pending_updates` | partial | cell edit + "Generate UPDATE" done; pending-changes buffer, blank row, delete row, paste, undo todo |
+| editable grid: `set_cell`, `dirty_rows`, `pending_updates*`, `pending_inserts*`, `delete_sql_for_*`, `insert_blank_row`, `set_cell_null`, `paste_tsv_*`, `undo_last_cell_edit`, `delete_result_row`, `apply_pending_updates` | partial | cell edit + "Generate UPDATE / DELETE / INSERT (blank)" into the editor; run them with "Run all in a transaction". A real pending-changes buffer with commit / rollback, in-grid blank row, paste, undo todo |
 | `move_cell*`, `snap_cursor_to_filter`, `row_matches_filter`, `wide_cell_text` | partial | grid navigation / filter done; wide-cell viewer todo |
 | `schema_cache.rs` (autocomplete / tree cache) | todo | Studio reads the catalog on demand |
-| table-data tab: `build_table_data_sql(_ex)`, `time_range_predicate`, `guess_time_column`, `active_table_where / order_by / time_range` | todo | |
-| explorer: type filter, show system, expand / collapse selected, collapse all / others, `ensure_explorer_visible`, `jump_to_table`, `remember_table`, `jump_recent_key` | partial | expand / collapse + search done; the rest todo |
+| table-data filters: `build_table_data_sql(_ex)`, `active_table_where / order_by` | done | palette "Table: filter rows (WHERE)" / "Table: order by" rebuild the table query and run it |
+| `time_range_predicate`, `guess_time_column`, `active_table_time_range` | todo | |
+| explorer: expand / collapse selected, collapse all | done | context menu + palette "Collapse the navigator" |
+| explorer: type filter, show system, collapse others, `ensure_explorer_visible`, `jump_to_table`, `remember_table`, `jump_recent_key` | todo | |
 | tabs: `new_query_tab`, `close_active_tab`, `select_tab`, `next_tab / prev_tab` | done | up to 6 tabs, session restore on start |
 | tabs: `rename_active_tab`, `toggle_pin_active_tab`, `quit_warning`, `flush_active_tab` | todo | |
 | session restore | done | tabs + active tab saved on exit, restored on start (`ZAP_STUDIO_SESS`) |

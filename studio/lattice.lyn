@@ -117,7 +117,7 @@ m/lattice
 
 /// command palette entries: `label|event|hint` per line (built-in ones; snippets are appended by `cmd_list`)
 .f/cmd_base() > S {
-  ^"Run query|click:run|Ctrl R\nRun all statements|click:script|Ctrl Shift Enter\nExplain query|click:explain|\nFormat SQL|click:fmt|Ctrl Alt L\nNew console|click:tabnew|Ctrl T\nOpen SQL file|click:open|Ctrl O\nSave SQL file|click:save|Ctrl S\nConnections|click:connect|\nConnect or refresh|click:refresh|\nToggle explorer|click:tool.explorer|\nToggle light / dark theme|click:theme|\nCopy results as TSV|click:copy|\nShow raw JSON|click:rtab.1|\nShow query history|click:rtab.2|\nChart results|click:rtab.3|\nShow ER diagram|click:er|\nExport CSV|click:xcsv|\nExport JSON|click:xjson|\nCopy as CSV|click:ccsv|\nCopy as JSON|click:cjson|\nCopy as INSERT statements|click:cins|\nNext page|click:pgnext|\nPrevious page|click:pgprev|\nPage size|click:pgsize|\nMask PII in results|click:mask|\nSave query as snippet|click:snipsave|\nImport CSV as SQL|click:impcsv|\nImport DataGrip connections|click:dgimport|\nExport audit log (CSV)|click:auditx|\nGit: status|click:gitst|\nGit: diff|click:gitdiff|\nGit: log|click:gitlog|\nGit: blame current file|click:gitblame|\nGit: stage all|click:gitadd|\nGit: unstage all|click:gitreset|\nGit: commit|click:gitcommit|\nGit: pull|click:gitpull|\nGit: push|click:gitpush|\nSearch in project|click:search|\nRun shell command|click:shcmd|\nOpen terminal here|click:termhere|\nBookmark current query|click:bmadd|\nRun all in a transaction|click:txn|\nShow output panel|click:rtab.5|\nTerminal: start|click:b.tstart|\nTerminal: type a line|click:bp.tsend|\nTerminal: show screen|click:b.tscreen|\nLSP: start a language server|click:bp.lspstart|\nLSP: diagnostics for the current file|click:b.lspdiag|\nLSP: hover at line:col|click:bp.lsphover|\nLSP: completions at line:col|click:bp.lspcomp|\nDebugger: start an adapter|click:bp.dapstart|\nDebugger: send a DAP request|click:bp.dapreq|\nDebugger: show events|click:b.dapev|\nNeovim: start on the current file|click:b.nvstart|\nNeovim: send keys|click:bp.nvkeys|\nNeovim: evaluate an expression|click:bp.nveval|\nNeovim: buffer into the editor|click:b.nvbuf|\nBridge: list sessions|click:b.blist|\nCopy as Markdown|click:cmd|\nRead-only mode (toggle)|click:rotoggle|\nHelp|click:help|\nCreate object (table, index, view, schema)|click:bp.mkobj|\nQuery: save to a file|click:bp.qsave|\nMigration: save the current query|click:bp.msave|\nMigration: status|click:mig.status|\nMigration: dry run of the latest (rolled back)|click:mig.dry|\nMigration: apply the latest (transaction)|click:mig.apply|\nConnections: export pack (no passwords)|click:bp.packx|\nConnections: import pack|click:bp.packi|"
+  ^"Run query|click:run|Ctrl R\nRun all statements|click:script|Ctrl Shift Enter\nExplain query|click:explain|\nFormat SQL|click:fmt|Ctrl Alt L\nNew console|click:tabnew|Ctrl T\nOpen SQL file|click:open|Ctrl O\nSave SQL file|click:save|Ctrl S\nConnections|click:connect|\nConnect or refresh|click:refresh|\nToggle explorer|click:tool.explorer|\nToggle light / dark theme|click:theme|\nCopy results as TSV|click:copy|\nShow raw JSON|click:rtab.1|\nShow query history|click:rtab.2|\nChart results|click:rtab.3|\nShow ER diagram|click:er|\nExport CSV|click:xcsv|\nExport JSON|click:xjson|\nCopy as CSV|click:ccsv|\nCopy as JSON|click:cjson|\nCopy as INSERT statements|click:cins|\nNext page|click:pgnext|\nPrevious page|click:pgprev|\nPage size|click:pgsize|\nMask PII in results|click:mask|\nSave query as snippet|click:snipsave|\nImport CSV as SQL|click:impcsv|\nImport DataGrip connections|click:dgimport|\nExport audit log (CSV)|click:auditx|\nGit: status|click:gitst|\nGit: diff|click:gitdiff|\nGit: log|click:gitlog|\nGit: blame current file|click:gitblame|\nGit: stage all|click:gitadd|\nGit: unstage all|click:gitreset|\nGit: commit|click:gitcommit|\nGit: pull|click:gitpull|\nGit: push|click:gitpush|\nSearch in project|click:search|\nRun shell command|click:shcmd|\nOpen terminal here|click:termhere|\nBookmark current query|click:bmadd|\nRun all in a transaction|click:txn|\nShow output panel|click:rtab.5|\nTerminal: start|click:b.tstart|\nTerminal: type a line|click:bp.tsend|\nTerminal: show screen|click:b.tscreen|\nLSP: start a language server|click:bp.lspstart|\nLSP: diagnostics for the current file|click:b.lspdiag|\nLSP: hover at line:col|click:bp.lsphover|\nLSP: completions at line:col|click:bp.lspcomp|\nDebugger: start an adapter|click:bp.dapstart|\nDebugger: send a DAP request|click:bp.dapreq|\nDebugger: show events|click:b.dapev|\nNeovim: start on the current file|click:b.nvstart|\nNeovim: send keys|click:bp.nvkeys|\nNeovim: evaluate an expression|click:bp.nveval|\nNeovim: buffer into the editor|click:b.nvbuf|\nBridge: list sessions|click:b.blist|\nCopy as Markdown|click:cmd|\nRead-only mode (toggle)|click:rotoggle|\nHelp|click:help|\nCreate object (table, index, view, schema)|click:bp.mkobj|\nQuery: save to a file|click:bp.qsave|\nMigration: save the current query|click:bp.msave|\nMigration: status|click:mig.status|\nMigration: dry run of the latest (rolled back)|click:mig.dry|\nMigration: apply the latest (transaction)|click:mig.apply|\nConnections: export pack (no passwords)|click:bp.packx|\nConnections: import pack|click:bp.packi|\nCopy as SQL dump|click:dump|\nCollapse the navigator|click:collapse|\nTable: filter rows (WHERE)|click:bp.twhere|\nTable: order by|click:bp.torder|\nChart: switch bars / line|click:chartk|"
 }
 
 /// built-in commands plus snippets, git branches, files, plugins, agents, sessions and bookmarks
@@ -908,6 +908,8 @@ m/lattice
   ?kind=="msave"{ ^16 }
   ?kind=="packx"{ ^17 }
   ?kind=="packi"{ ^18 }
+  ?kind=="twhere"{ ^19 }
+  ?kind=="torder"{ ^20 }
   ^0
 }
 
@@ -925,6 +927,8 @@ m/lattice
   ?pm==16{ ^"msave" }
   ?pm==17{ ^"packx" }
   ?pm==18{ ^"packi" }
+  ?pm==19{ ^"twhere" }
+  ?pm==20{ ^"torder" }
   ^""
 }
 
@@ -940,6 +944,8 @@ m/lattice
   ?kind=="qsave"{ ^"Save query as|Save|Name of the file under ~/.config/zap-studio/queries" }
   ?kind=="msave"{ ^"Migration name|Save|Written to migrations/ with a timestamp prefix" }
   ?kind=="packx"{ ^"Export connections to|Export|File path; passwords are not exported" }
+  ?kind=="twhere"{ ^"Filter rows (WHERE)|Apply|e.g. id > 10 AND name LIKE 'A%'  (empty clears)" }
+  ?kind=="torder"{ ^"Order by|Apply|e.g. name DESC  (empty clears)" }
   ?kind=="packi"{ ^"Import connections from|Import|File path; existing names are kept" }
   ^"Neovim expression|Eval|e.g. line('$') or expand('%')"
 }

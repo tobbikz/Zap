@@ -35,7 +35,7 @@ sql "INSERT INTO shop.public.users (id,name,email,score) VALUES (1,'Ana','ana@za
 sql "INSERT INTO shop.public.users (id,name,email,score) VALUES (2,'Bob','bob@zap.dev',7.25);"
 sql "INSERT INTO shop.public.users (id,name,email,score) VALUES (3,'Chiara','chiara@zap.dev',8);"
 ST="$(ZAP_ROOT="$ROOT" LYN_ROOT="${LYN_ROOT:-$HOME/Projects/lyn}" lyn --eval "$ROOT/studio/selftest.lyn")"
-for k in blank code first second tail nosemi count nth tableof wstart suggest fmt cmdk cmdall lit litnum params seed pget subst substerr page pagelim limonly droprows size drop delnowhere delwhere sel maskmail masknum maskgrid csv json ins ddl stats fixed fixedneg unfixed erh erpos erfind sdiff km rec md ro1 ro2 ro3 ro4 ro5 mk1 mk2 mk3; do grep -q "SELFTEST $k=ok" <<<"$ST" || { echo "selftest $k failed"; exit 1; }; done
+for k in blank code first second tail nosemi count nth tableof wstart suggest fmt cmdk cmdall lit litnum params seed pget subst substerr page pagelim limonly droprows size drop delnowhere delwhere sel maskmail masknum maskgrid csv json ins ddl stats fixed fixedneg unfixed erh erpos erfind sdiff km rec tq coll blank2 dump md ro1 ro2 ro3 ro4 ro5 mk1 mk2 mk3; do grep -q "SELFTEST $k=ok" <<<"$ST" || { echo "selftest $k failed"; exit 1; }; done
 OUT="$(bash "$ROOT/scripts/zap_studio.sh" --headless)"
 echo "$OUT"
 grep -q 'SMOKE conn=1' <<<"$OUT"
@@ -85,6 +85,6 @@ grep -q 'SMOKE mask=a\*\*\*@zap.dev' <<<"$OUT"
 for a in 'git=## master' 'out_tab=5' 'file=select 1;' 'bm=select 42;' 'pm3=3' 'commit=1' 'search=1' 'shell=1' 'agent=launched' 'sess=launched' 'plugin=file=' 'txn_err=1' 'txn_rows=2' 'cmp=-- schema diff' 'cmp_data=1'; do grep -qF "SMOKE $a" <<<"$OUT" || { echo "smoke $a missing"; exit 1; }; done
 grep -q 'ssh.*-p 2222.*ops@10.0.0.5' "$ZAP_STUDIO_TERM.last"
 test -s "$ZAP_STUDIO_SESS/meta"
-for a in 'term=1' 'lsp=started clangd' 'lsp_diag=1' 'nvim=2' 'dap=1' 'md=copied results as Markdown' 'ro=1' 'ro_block=1' 'mkobj=1' 'mig_pending=1' 'mig_dry=1' 'mig_still_pending=1' 'mig_apply=1' 'mig_applied=1' 'qsave=1' 'help=1' 'packx=1' 'packi=1' 'record=1' 'rec_tab=6'; do grep -qF "SMOKE $a" <<<"$OUT" || { echo "smoke $a missing"; exit 1; }; done
+for a in 'term=1' 'lsp=started clangd' 'lsp_diag=1' 'nvim=2' 'dap=1' 'md=copied results as Markdown' 'ro=1' 'ro_block=1' 'mkobj=1' 'mig_pending=1' 'mig_dry=1' 'mig_still_pending=1' 'mig_apply=1' 'mig_applied=1' 'qsave=1' 'help=1' 'packx=1' 'packi=1' 'record=1' 'rec_tab=6' 'tfilter=SELECT * FROM users WHERE id > 1 LIMIT 200;' 'gendel=1' 'genins=1' 'ck=1' 'dump=copied results as a SQL dump (CREATE TABLE + INSERTs)' 'coll_nt=1'; do grep -qF "SMOKE $a" <<<"$OUT" || { echo "smoke $a missing"; exit 1; }; done
 for k in studio output record menu ac multi hist pal toast collapsed light params destr mask conn sqlite chart er; do test -s "${ZAP_STUDIO_SMOKE}_$k.png"; done
 echo "OK zap_studio_smoke (screen: ${ZAP_STUDIO_SMOKE}_studio.png)"

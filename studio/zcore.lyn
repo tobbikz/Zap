@@ -1002,3 +1002,62 @@ i/lattice
   }
   ^out
 }
+
+/// ---- table data query, dump, collapse, blank insert -----------------------------------------------------------------
+
+.f/table_query(tbl: S, wh: S, ob: S) > S {
+  q := str_concat("SELECT * FROM ", tbl)
+  ?str_len(wh)>0{ q = str_concat(q, str_concat(" WHERE ", wh)) }
+  ?str_len(ob)>0{ q = str_concat(q, str_concat(" ORDER BY ", ob)) }
+  ^str_concat(q, " LIMIT 200;\n")
+}
+
+/// CREATE TABLE (generic types from the n/s row) followed by one INSERT per row
+.f/dump(tsv: S, table: S) > S {
+  tsv = lattice.trim_nl(tsv)
+  hdr := lattice.nth(tsv, 0)
+  tys := lattice.nth(tsv, 1)
+  nc := lattice.nparts(hdr, "\t")
+  out := str_concat("CREATE TABLE ", str_concat(table, " (\n"))
+  c := 0
+  ty := ""
+  @c<nc{
+    ty = "text"
+    ?lattice.part(tys, "\t", c)=="n"{ ty = "numeric" }
+    out = str_concat(out, str_concat("  ", str_concat(lattice.part(hdr, "\t", c), str_concat(" ", ty))))
+    ?c<(nc - 1){ out = str_concat(out, ",") }
+    out = str_concat(out, "\n")
+    c = c + 1
+  }
+  out = str_concat(out, ");\n")
+  ^str_concat(out, to_inserts(tsv, table))
+}
+
+/// keep only depth-0 nodes of the explorer tree, closed
+.f/collapse_all(tree: S) > S {
+  n := lattice.nlines(tree)
+  k := 0
+  out := ""
+  ln := ""
+  @k<n{
+    ln = lattice.nth(tree, k)
+    ?lattice.part(ln, "|", 0)=="0"{
+      out = lattice.joinl(out, str_concat(lattice.part(ln, "|", 0), str_concat("|", str_concat(lattice.part(ln, "|", 1), str_concat("|", str_concat(lattice.part(ln, "|", 2), str_concat("|", str_concat(lattice.part(ln, "|", 3), "|0|"))))))))
+    }
+    k = k + 1
+  }
+  ^out
+}
+
+/// INSERT with every column NULL (to be filled in)
+.f/blank_insert(table: S, tsv: S) > S {
+  hdr := lattice.nth(tsv, 0)
+  nc := lattice.nparts(hdr, "\t")
+  vals := "NULL"
+  c := 1
+  @c<nc{
+    vals = str_concat(vals, ", NULL")
+    c = c + 1
+  }
+  ^str_concat("INSERT INTO ", str_concat(table, str_concat(" (", str_concat(joinc(hdr), str_concat(") VALUES (", str_concat(vals, ");\n"))))))
+}
