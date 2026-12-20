@@ -194,11 +194,11 @@ case "${1:-}" in
     if [ "$DRV" = lattice ]; then intent --kind chat.ping; else sqlj "SELECT 1 AS ok"; fi ;;
   status) if [ "$DRV" = lattice ]; then intent --kind zap.status; else sqlj "SELECT 1 AS ok"; fi ;;
   exec)
-    TXN=""; [ "${3:-}" = txn ] && TXN=1
+    TXN=""; RB=""; [ "${3:-}" = txn ] && TXN=1; [ "${3:-}" = rollback ] && { TXN=1; RB=1; }
     t0=$(now)
     { mkdir -p "$(dirname "$AUDIT")"; printf '%s\t%s\t%s\t%s\n' "$(date +%FT%T)" "$(cat "$ACTIVE" 2>/dev/null | head -1)" "$DRV" "$(grep -v '^[[:space:]]*--' "$2" | tr '\n\t' '  ' | sed 's/  */ /g')" >> "$AUDIT"; } 2>/dev/null
     sqltext=$(grep -v '^[[:space:]]*--' "$2")
-    [ -n "$TXN" ] && { [ "$DRV" = lattice ] && sqltext="BEGIN; $sqltext" || sqltext="BEGIN; $sqltext COMMIT;"; }
+    [ -n "$TXN" ] && { [ "$DRV" = lattice ] && sqltext="BEGIN; $sqltext" || sqltext="BEGIN; $sqltext $([ -n "$RB" ] && echo ROLLBACK || echo COMMIT);"; }
     out=$(sqlj "$sqltext")
     t1=$(now)
     echo $(( (t1 - t0) / 1000000 ))

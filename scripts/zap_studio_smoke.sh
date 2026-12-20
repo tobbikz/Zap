@@ -11,7 +11,7 @@ export LAT_INTENT_CLIENT="${LAT_INTENT_CLIENT:-$LYNDB/tools/intent_tcp_client.py
 export ZAP_STUDIO_CFG="$T/zap_studio_smoke_cfg_$$"
 export ZAP_STUDIO_HIST="$T/zap_studio_smoke_hist_$$"
 export ZAP_STUDIO_CONNS="$T/zap_studio_smoke_conns_$$" ZAP_STUDIO_ACTIVE="$T/zap_studio_smoke_active_$$" ZAP_SMOKE_SQLITE="$T/zap_studio_smoke_$$.db" ZAP_STUDIO_SNIPPETS="$T/zap_studio_smoke_snips_$$" ZAP_STUDIO_AUDIT="$T/zap_studio_smoke_audit_$$" ZAP_DG_ROOT="$T/zap_studio_smoke_dg_$$"
-export ZAP_STUDIO_ROOT="$T/zap_studio_smoke_repo_$$" ZAP_STUDIO_PLUGINS="$T/zap_studio_smoke_plug_$$" ZAP_STUDIO_AGENTS="$T/zap_studio_smoke_agents_$$" ZAP_STUDIO_SESSIONS="$T/zap_studio_smoke_sess_$$" ZAP_STUDIO_RECENT="$T/zap_studio_smoke_recent_$$" ZAP_STUDIO_BOOKMARKS="$T/zap_studio_smoke_bm_$$" ZAP_STUDIO_KEYMAP="$T/zap_studio_smoke_km_$$" ZAP_STUDIO_SESS="$T/zap_studio_smoke_session_$$" ZAP_STUDIO_TERM="$T/zap_studio_smoke_term_$$.sh" ZAP_STUDIO_SHELL=sh ZAP_STUDIO_BRIDGE="$T/zap_studio_smoke_bridge_$$.sock"
+export ZAP_STUDIO_ROOT="$T/zap_studio_smoke_repo_$$" ZAP_STUDIO_PLUGINS="$T/zap_studio_smoke_plug_$$" ZAP_STUDIO_AGENTS="$T/zap_studio_smoke_agents_$$" ZAP_STUDIO_SESSIONS="$T/zap_studio_smoke_sess_$$" ZAP_STUDIO_RECENT="$T/zap_studio_smoke_recent_$$" ZAP_STUDIO_BOOKMARKS="$T/zap_studio_smoke_bm_$$" ZAP_STUDIO_KEYMAP="$T/zap_studio_smoke_km_$$" ZAP_STUDIO_SESS="$T/zap_studio_smoke_session_$$" ZAP_STUDIO_TERM="$T/zap_studio_smoke_term_$$.sh" ZAP_STUDIO_QUERIES="$T/zap_studio_smoke_queries_$$" ZAP_STUDIO_SHELL=sh ZAP_STUDIO_BRIDGE="$T/zap_studio_smoke_bridge_$$.sock"
 export LYN_GUI_DIR="$T/zap_studio_gui_smoke_$$" ZAP_STUDIO_SMOKE="$T/zap_studio_smoke"
 rm -rf "$LAT_HOME" "$ZAP_STUDIO_SMOKE"_*.png
 mkdir -p "$LAT_HOME" "$ZAP_STUDIO_ROOT"
@@ -20,7 +20,7 @@ printf '[[session]]\nid="lab"\nname="Lab"\nkind="ssh"\nhost="10.0.0.5"\nuser="op
 (cd "$ZAP_STUDIO_ROOT" && git init -q . && printf 'select 1;\n' > a.sql && git add -A && git -c user.email=smoke@zap -c user.name=smoke commit -qm init && printf 'select 2;\n' > b.sql; printf '#include <stdio.h>\nint main(void){ int x = "s"; return 0; }\n' > t.c)
 python3 "$LYNDB/tools/latticed.py" --port "$LAT_PORT" --home "$LAT_HOME" >"$T/zap_studio_smoke_latticed.log" 2>&1 &
 dpid=$!
-trap 'python3 "$ROOT/studio/bridge.py" call shutdown >/dev/null 2>&1; rm -f "$ZAP_STUDIO_BRIDGE"; kill $dpid 2>/dev/null || true; rm -rf "$ZAP_STUDIO_ROOT" "$ZAP_STUDIO_PLUGINS" "$ZAP_STUDIO_AGENTS" "$ZAP_STUDIO_SESSIONS" "$ZAP_STUDIO_RECENT" "$ZAP_STUDIO_BOOKMARKS" "$ZAP_STUDIO_KEYMAP" "$ZAP_STUDIO_SESS" "$ZAP_STUDIO_TERM" "$ZAP_STUDIO_TERM.last" "$LAT_HOME" "$LYN_GUI_DIR" "$ZAP_STUDIO_HIST" "$ZAP_STUDIO_CFG" "$ZAP_STUDIO_CONNS" "$ZAP_STUDIO_ACTIVE" "$ZAP_SMOKE_SQLITE" "$ZAP_STUDIO_SNIPPETS" "$ZAP_STUDIO_AUDIT" "$ZAP_DG_ROOT"' EXIT
+trap 'python3 "$ROOT/studio/bridge.py" call shutdown >/dev/null 2>&1; rm -f "$ZAP_STUDIO_BRIDGE"; kill $dpid 2>/dev/null || true; rm -rf "$ZAP_STUDIO_QUERIES" "$ZAP_STUDIO_ROOT" "$ZAP_STUDIO_PLUGINS" "$ZAP_STUDIO_AGENTS" "$ZAP_STUDIO_SESSIONS" "$ZAP_STUDIO_RECENT" "$ZAP_STUDIO_BOOKMARKS" "$ZAP_STUDIO_KEYMAP" "$ZAP_STUDIO_SESS" "$ZAP_STUDIO_TERM" "$ZAP_STUDIO_TERM.last" "$LAT_HOME" "$LYN_GUI_DIR" "$ZAP_STUDIO_HIST" "$ZAP_STUDIO_CFG" "$ZAP_STUDIO_CONNS" "$ZAP_STUDIO_ACTIVE" "$ZAP_SMOKE_SQLITE" "$ZAP_STUDIO_SNIPPETS" "$ZAP_STUDIO_AUDIT" "$ZAP_DG_ROOT"' EXIT
 for _ in $(seq 1 50); do python3 "$LAT_INTENT_CLIENT" --port "$LAT_PORT" --kind chat.ping >/dev/null 2>&1 && break; sleep 0.1; done
 sql() { python3 "$LAT_INTENT_CLIENT" --port "$LAT_PORT" --kind zap.sql --sql "$1" >/dev/null; }
 rm -f "$ZAP_SMOKE_SQLITE"
@@ -35,7 +35,7 @@ sql "INSERT INTO shop.public.users (id,name,email,score) VALUES (1,'Ana','ana@za
 sql "INSERT INTO shop.public.users (id,name,email,score) VALUES (2,'Bob','bob@zap.dev',7.25);"
 sql "INSERT INTO shop.public.users (id,name,email,score) VALUES (3,'Chiara','chiara@zap.dev',8);"
 ST="$(ZAP_ROOT="$ROOT" LYN_ROOT="${LYN_ROOT:-$HOME/Projects/lyn}" lyn --eval "$ROOT/studio/selftest.lyn")"
-for k in blank code first second tail nosemi count nth tableof wstart suggest fmt cmdk cmdall lit litnum params seed pget subst substerr page pagelim limonly droprows size drop delnowhere delwhere sel maskmail masknum maskgrid csv json ins ddl stats fixed fixedneg unfixed erh erpos erfind sdiff km; do grep -q "SELFTEST $k=ok" <<<"$ST" || { echo "selftest $k failed"; exit 1; }; done
+for k in blank code first second tail nosemi count nth tableof wstart suggest fmt cmdk cmdall lit litnum params seed pget subst substerr page pagelim limonly droprows size drop delnowhere delwhere sel maskmail masknum maskgrid csv json ins ddl stats fixed fixedneg unfixed erh erpos erfind sdiff km rec md ro1 ro2 ro3 ro4 ro5 mk1 mk2 mk3; do grep -q "SELFTEST $k=ok" <<<"$ST" || { echo "selftest $k failed"; exit 1; }; done
 OUT="$(bash "$ROOT/scripts/zap_studio.sh" --headless)"
 echo "$OUT"
 grep -q 'SMOKE conn=1' <<<"$OUT"
@@ -85,6 +85,6 @@ grep -q 'SMOKE mask=a\*\*\*@zap.dev' <<<"$OUT"
 for a in 'git=## master' 'out_tab=5' 'file=select 1;' 'bm=select 42;' 'pm3=3' 'commit=1' 'search=1' 'shell=1' 'agent=launched' 'sess=launched' 'plugin=file=' 'txn_err=1' 'txn_rows=2' 'cmp=-- schema diff' 'cmp_data=1'; do grep -qF "SMOKE $a" <<<"$OUT" || { echo "smoke $a missing"; exit 1; }; done
 grep -q 'ssh.*-p 2222.*ops@10.0.0.5' "$ZAP_STUDIO_TERM.last"
 test -s "$ZAP_STUDIO_SESS/meta"
-for a in 'term=1' 'lsp=started clangd' 'lsp_diag=1' 'nvim=2' 'dap=1'; do grep -qF "SMOKE $a" <<<"$OUT" || { echo "smoke $a missing"; exit 1; }; done
-for k in studio output menu ac multi hist pal toast collapsed light params destr mask conn sqlite chart er; do test -s "${ZAP_STUDIO_SMOKE}_$k.png"; done
+for a in 'term=1' 'lsp=started clangd' 'lsp_diag=1' 'nvim=2' 'dap=1' 'md=copied results as Markdown' 'ro=1' 'ro_block=1' 'mkobj=1' 'mig_pending=1' 'mig_dry=1' 'mig_still_pending=1' 'mig_apply=1' 'mig_applied=1' 'qsave=1' 'help=1' 'packx=1' 'packi=1' 'record=1' 'rec_tab=6'; do grep -qF "SMOKE $a" <<<"$OUT" || { echo "smoke $a missing"; exit 1; }; done
+for k in studio output record menu ac multi hist pal toast collapsed light params destr mask conn sqlite chart er; do test -s "${ZAP_STUDIO_SMOKE}_$k.png"; done
 echo "OK zap_studio_smoke (screen: ${ZAP_STUDIO_SMOKE}_studio.png)"

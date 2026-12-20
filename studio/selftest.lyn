@@ -18,7 +18,7 @@ f/main()>U/io{
   ?lattice.suggest("us", "users\norders\nuser_id")=="users\nuser_id"{ print("SELFTEST suggest=ok") }
   ?str_contains(lattice.fmt("select id,name from t where id>1;"), "\nFROM t\nWHERE id>1;"){ print("SELFTEST fmt=ok") }
   ?lattice.cmd_filter2("form", lattice.cmd_base())=="Format SQL|click:fmt|Ctrl Alt L"{ print("SELFTEST cmdk=ok") }
-  ?lattice.nlines(lattice.cmd_filter2("", lattice.cmd_base()))==59{ print("SELFTEST cmdall=ok") }
+  ?lattice.nlines(lattice.cmd_filter2("", lattice.cmd_base()))==70{ print("SELFTEST cmdall=ok") }
   tt := "id\tname\tscore\nn\ts\tn\n1\tAna\t10\n2\tO'Neil, J\tNULL\n"
   ?zcore.sql_lit("O'Neil")=="'O''Neil'"{ print("SELFTEST lit=ok") }
   ?zcore.sql_lit("42")=="42"{ print("SELFTEST litnum=ok") }
@@ -54,4 +54,14 @@ f/main()>U/io{
   ?zcore.er_find(el, "b")==1{ print("SELFTEST erfind=ok") }
   ?zcore.schema_diff("a", "id|int\nname|text\nx|int", "b", "id|int\nname|real\ny|int")=="-- schema diff: make b match a\n-- column name differs: a=text b=real\nALTER TABLE b ADD COLUMN x int;\n-- ALTER TABLE b DROP COLUMN y;"{ print("SELFTEST sdiff=ok") }
   ?lattice.km_get("key:ctrl+g=click:fmt\nkey:f5=click:run", "key:f5")=="click:run"{ print("SELFTEST km=ok") }
+  ?zcore.to_markdown("a\tb\nn\ts\n1\tx\n2\ty")=="| a | b |\n| --- | --- |\n| 1 | x |\n| 2 | y |"{ print("SELFTEST md=ok") }
+  ?zcore.is_read_only("-- c\nSELECT 1; with x as (select 1) select * from x")==1{ print("SELFTEST ro1=ok") }
+  ?zcore.is_read_only("select 1; delete from t")==0{ print("SELFTEST ro2=ok") }
+  ?zcore.is_read_only("  update t set a=1")==0{ print("SELFTEST ro3=ok") }
+  ?zcore.create_obj("sqlite", "table users id:int name:text ok:bool")=="CREATE TABLE users (\n  id integer PRIMARY KEY,\n  name text,\n  ok integer\n);\n"{ print("SELFTEST mk1=ok") }
+  ?zcore.create_obj("postgres", "index users name")=="CREATE INDEX idx_users_name ON users (name);\n"{ print("SELFTEST mk2=ok") }
+  ?zcore.create_obj("lattice", "view v select 1")=="CREATE VIEW v AS select 1;\n"{ print("SELFTEST mk3=ok") }
+  ?zcore.is_read_only("delete from users where id = 99;")==0{ print("SELFTEST ro4=ok") }
+  ?zcore.is_read_only("select 1;")==1{ print("SELFTEST ro5=ok") }
+  ?zcore.record_text("id\tname\nn\ts\n1\tAna\n2\tBob", 1)=="Row 2 of 2\nid    2\nname  Bob"{ print("SELFTEST rec=ok") }
 }

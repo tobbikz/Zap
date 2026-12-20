@@ -19,9 +19,11 @@ Status words:
 | `query_paging.rs` | done | `zcore.paginate / limit_only / drop_rows / next_size`; client-side paging because Lattice has no OFFSET ([Lyn-DB#3](https://github.com/tobbikz/Lyn-DB/issues/3)) |
 | `persona.rs`: `is_destructive_ddl`, confirm | done | `zcore.is_destructive`, "Run anyway / Cancel" |
 | `persona.rs`: `mask_pii_*` | done | `zcore.mask_cell / mask_grid`, palette "Mask PII" |
-| `persona.rs`: roles (viewer hides DDL, read-only, admin gate), `reload_persona_config` | todo | |
+| `persona.rs`: read-only guard (`is_read_only_sql`) | done | `zcore.is_read_only`, palette "Read-only mode (toggle)" |
+| `persona.rs`: viewer hides DDL, admin gate, `reload_persona_config` | todo | |
 | `export_csv / export_json / to_sql_inserts` | done | `zcore.to_csv / to_json / to_inserts` + palette |
-| `to_markdown_filtered / export_markdown / export_sql` | todo | |
+| `to_markdown_filtered / export_markdown` | done | `zcore.to_markdown`, palette "Copy as Markdown" (cells are not pipe-escaped) |
+| `export_sql` (dump) | todo | |
 | `codegen_from_structure` | done | `zcore.create_table` |
 | `alter_sql_for_selection`, `destructive_sql_for_selection` | todo | |
 | `db_connect_form.rs`, `add_source / update_source / remove_source / test_data_source`, `secrets.rs` | done | `zui.conndlg`, `~/.config/zap-studio/connections` (0600) |
@@ -36,11 +38,12 @@ Status words:
 | `snippets.rs`, `insert_recipe / list_recipes_text` | done | snippets + seeded recipes |
 | `import_csv_file` | done | palette "Import CSV as SQL" |
 | `datagrip.rs`, `import_datagrip` | done | palette "Import DataGrip connections" |
-| `export_connection_pack / import_connection_pack` | todo | |
+| `export_connection_pack / import_connection_pack` | done | palette "Connections: export / import pack" (passwords are not exported; existing names are kept) |
 | `audit_append / audit_export_csv` | done | automatic log + palette export |
 | query history, multi-result tabs | done | |
 | `bookmark_current_sql / delete_bookmark / rename_bookmark` | partial | add / load done (`tools.sh bm_*`); rename / delete from the UI todo |
-| `save_query_file`, `set_queries_dir`, saved-query folders, `sync_queries_push / pull` | todo | |
+| `save_query_file`, `set_queries_dir` | done | palette "Query: save to a file" -> `~/.config/zap-studio/queries` (`ZAP_STUDIO_QUERIES`), saved queries listed in the palette |
+| saved-query folders, `sync_queries_push / pull` | todo | |
 | `generate_schema_diff_ddl`, `schema_diff_prompt_seed` | done | `zcore.schema_diff`, table menu "Mark for compare / Compare with marked table" (column level; drops stay commented) |
 | `run_data_compare`, `data_compare_prompt_seed` | partial | `zcore.data_diff` writes EXCEPT / COUNT statements into the editor; not executed automatically |
 | `begin_transaction / commit / rollback` | partial | palette "Run all in a transaction" (sqlite `-bail` + BEGIN/COMMIT, mysql/pg batch). No interactive session spanning several Run clicks |
@@ -54,10 +57,10 @@ Status words:
 | session restore | done | tabs + active tab saved on exit, restored on start (`ZAP_STUDIO_SESS`) |
 | health / activity tab, `mark_stale_health`, `peek_kill_session_pid`, `selected_admin_action`, maintenance (`preview_maintenance`, `selected_maintenance_table`), `request_query_cancel` | todo | cancel needs a bridge-managed query process |
 | `export_explore_pack(_to)`, `show_quality_strip`, `timing_histogram_ascii`, `selection_properties_strip` | partial | column stats strip done; the others todo |
-| migrations: `save_migration_file`, `migration_journal_path`, `dry_run_migration_file`, `latest_migration_path`, `migration_status` | todo | |
+| migrations: `save_migration_file`, `migration_journal_path`, `dry_run_migration_file`, `latest_migration_path`, `migration_status` | done | palette "Migration: save / status / dry run (rolled back) / apply (transaction)"; files in `migrations/` with a `.journal`. Dry run and apply need a driver with transactions (not Lattice) |
 | `format_active_sql / format_sql_light` | done | palette "Format SQL" |
 | `statement_at_cursor_text / statement_range_at_cursor` | done | |
-| `studio_help_text` | todo | |
+| `studio_help_text` | done | palette "Help" (text is new, not the Rust text) |
 | `brain_ask.rs` (Brain MCP ask) | todo | |
 | `draw_glyphs.rs` | n/a | replaced by the host's own drawing |
 
@@ -69,8 +72,9 @@ Status words:
 | `palette.rs` | done | command palette with fuzzy filter, dynamic entries (files, branches, plugins, agents, sessions, bookmarks, snippets) |
 | `keymap.rs` | partial | `~/.config/zap-studio/keymap` (`key:ctrl+g=click:fmt`) remaps keys; the full default keymap table and chords todo |
 | `db_connect_form.rs` | done | |
-| `create_object_form.rs`, `create_dialect.rs` (create table / view / index / schema per dialect) | todo | |
+| `create_object_form.rs`, `create_dialect.rs` | partial | palette "Create object": one-line spec -> DDL for table / index / view / schema / database with per-driver type mapping (`zcore.create_obj`). No form dialog, no constraints / defaults / FKs |
 | `icons.rs`, `widgets.rs`, `anim.rs` | done | host-drawn icons / animations |
+| Record view (one row as column = value) | done | results tab "Record" (`zcore.record_text`); refreshes when the tab is clicked, not on every row change |
 | `lib.rs` panels not covered above (structure view, table properties, DDL view, etc.) | todo | |
 
 ## ide-app (13.4k lines)

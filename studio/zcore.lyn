@@ -787,3 +787,218 @@ i/lattice
   s3 := str_concat("-- row counts\nSELECT (SELECT COUNT(*) FROM ", str_concat(ta, str_concat(") AS a_rows, (SELECT COUNT(*) FROM ", str_concat(tb, ") AS b_rows;"))))
   ^lattice.joinl(lattice.joinl(s1, s2), s3)
 }
+
+/// ---- markdown export ---------------------------------------------------------------------------------------------
+
+.f/md_row(ln: S, nc: I) > S {
+  out := "|"
+  c := 0
+  v := ""
+  @c<nc{
+    v = lattice.part(ln, "\t", c)
+    out = str_concat(out, str_concat(" ", str_concat(v, " |")))
+    c = c + 1
+  }
+  ^out
+}
+
+.f/to_markdown(tsv: S) > S {
+  tsv = lattice.trim_nl(tsv)
+  n := lattice.nlines(tsv)
+  hdr := lattice.nth(tsv, 0)
+  nc := lattice.nparts(hdr, "\t")
+  out := md_row(hdr, nc)
+  sep := "|"
+  c := 0
+  @c<nc{
+    sep = str_concat(sep, " --- |")
+    c = c + 1
+  }
+  out = lattice.joinl(out, sep)
+  r := 2
+  @r<n{
+    out = lattice.joinl(out, md_row(lattice.nth(tsv, r), nc))
+    r = r + 1
+  }
+  ^out
+}
+
+/// ---- read-only guard ---------------------------------------------------------------------------------------------
+
+/// first alphabetic word of a statement, lower case, skipping blank and `--` comment lines
+.f/first_word(st: S) > S {
+  n := lattice.nlines(st)
+  k := 0
+  ln := ""
+  i := 0
+  m := 0
+  j := 0
+  w := ""
+  @k<n{
+    ln = lattice.nth(st, k)
+    m = str_len(ln)
+    i = 0
+    @i<m{
+      ?str_slice(ln, i, i + 1)==" "{ i = i + 1 }
+      ?i<m{
+        ?str_slice(ln, i, i + 1)=="\t"{ i = i + 1 }
+      }
+      ?i<m{
+        ?str_slice(ln, i, i + 1)!=" "{
+          ?str_slice(ln, i, i + 1)!="\t"{ m = (0 - i - 1) }
+        }
+      }
+    }
+    ?m<0{
+      i = (0 - m - 1)
+      ?str_slice(ln, i, i + 2)!="--"{
+        w = lattice.lower(str_slice(ln, i, str_len(ln)))
+        j = 0
+        @j<str_len(w){
+          ?is_idch(str_slice(w, j, j + 1))==0{ ^str_slice(w, 0, j) }
+          j = j + 1
+        }
+        ^w
+      }
+    }
+    k = k + 1
+  }
+  ^""
+}
+
+/// 1 when every statement only reads (select / with / show / explain / describe / values / pragma)
+.f/is_read_only(sql: S) > I {
+  n := lattice.stmt_count(sql)
+  k := 0
+  w := ""
+  @k<n{
+    w = first_word(lattice.stmt_nth(sql, k))
+    ?w=="select"{ k = k + 1 }
+    ?w=="with"{ k = k + 1 }
+    ?w=="show"{ k = k + 1 }
+    ?w=="explain"{ k = k + 1 }
+    ?w=="describe"{ k = k + 1 }
+    ?w=="desc"{ k = k + 1 }
+    ?w=="values"{ k = k + 1 }
+    ?w=="pragma"{ k = k + 1 }
+    ?w==""{ k = k + 1 }
+    ?k<n{
+      ?w!="select"{
+        ?w!="with"{
+          ?w!="show"{
+            ?w!="explain"{
+              ?w!="describe"{
+                ?w!="desc"{
+                  ?w!="values"{
+                    ?w!="pragma"{
+                      ?w!=""{ ^0 }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  ^1
+}
+
+/// ---- create object (table / index / view / schema / database) -------------------------------------------------------
+
+/// column of the type table for a driver: generic|postgres|mysql|sqlite|lattice|clickhouse
+.f/drv_tcol(d: S) > I {
+  ?d=="postgres"{ ^1 }
+  ?d=="duckdb"{ ^1 }
+  ?d=="mysql"{ ^2 }
+  ?d=="sqlite"{ ^3 }
+  ?d=="clickhouse"{ ^5 }
+  ^4
+}
+
+.f/ty_map(d: S, t: S) > S {
+  tb := "int|integer|int|integer|i64|Int64\nbigint|bigint|bigint|integer|i64|Int64\ntext|text|text|text|text|String\nreal|double precision|double|real|f64|Float64\nbool|boolean|tinyint(1)|integer|bool|UInt8\ndate|date|date|text|text|Date\ntimestamp|timestamp|datetime|text|text|DateTime"
+  n := lattice.nlines(tb)
+  k := 0
+  ln := ""
+  tl := lattice.lower(t)
+  @k<n{
+    ln = lattice.nth(tb, k)
+    ?lattice.part(ln, "|", 0)==tl{ ^lattice.part(ln, "|", drv_tcol(d)) }
+    k = k + 1
+  }
+  ^t
+}
+
+/// `table NAME col:type ...` | `index TABLE COL` | `view NAME SELECT ...` | `schema NAME` | `database NAME` -> DDL for driver `d`
+.f/create_obj(d: S, spec: S) > S {
+  kind := lattice.part(spec, " ", 0)
+  nm := lattice.part(spec, " ", 1)
+  ?kind=="schema"{
+    ?d=="mysql"{ ^str_concat("CREATE DATABASE ", str_concat(nm, ";\n")) }
+    ^str_concat("CREATE SCHEMA ", str_concat(nm, ";\n"))
+  }
+  ?kind=="database"{ ^str_concat("CREATE DATABASE ", str_concat(nm, ";\n")) }
+  ?kind=="index"{
+    cn := lattice.part(spec, " ", 2)
+    ^str_concat("CREATE INDEX idx_", str_concat(nm, str_concat("_", str_concat(cn, str_concat(" ON ", str_concat(nm, str_concat(" (", str_concat(cn, ");\n"))))))))
+  }
+  ?kind=="view"{
+    q := str_slice(spec, str_len(kind) + str_len(nm) + 2, str_len(spec))
+    ^str_concat("CREATE VIEW ", str_concat(nm, str_concat(" AS ", str_concat(q, ";\n"))))
+  }
+  ?kind=="table"{
+    nc := lattice.nparts(spec, " ")
+    out := str_concat("CREATE TABLE ", str_concat(nm, " (\n"))
+    k := 2
+    tok := ""
+    cn2 := ""
+    ct := ""
+    ln := ""
+    @k<nc{
+      tok = lattice.part(spec, " ", k)
+      cn2 = lattice.part(tok, ":", 0)
+      ct = ty_map(d, lattice.part(tok, ":", 1))
+      ln = str_concat("  ", str_concat(cn2, str_concat(" ", ct)))
+      ?cn2=="id"{ ln = str_concat(ln, " PRIMARY KEY") }
+      out = str_concat(out, ln)
+      ?k<(nc - 1){ out = str_concat(out, ",") }
+      out = str_concat(out, "\n")
+      k = k + 1
+    }
+    ^str_concat(out, ");\n")
+  }
+  ^"-- usage: table NAME col:type ... | index TABLE COL | view NAME SELECT ... | schema NAME | database NAME\n-- types: int bigint text real bool date timestamp"
+}
+
+/// ---- record view: one row as `column = value` lines (DBeaver's Record mode) ------------------------------------------
+
+.f/record_text(tsv: S, row: I) > S {
+  tsv = lattice.trim_nl(tsv)
+  n := lattice.nlines(tsv)
+  ?n<3{ ^"No rows: run a query first." }
+  r := row
+  ?r<0{ r = 0 }
+  ?r>(n - 3){ r = n - 3 }
+  hdr := lattice.nth(tsv, 0)
+  tys := lattice.nth(tsv, 1)
+  ln := lattice.nth(tsv, r + 2)
+  nc := lattice.nparts(hdr, "\t")
+  out := str_concat("Row ", str_concat(str_int(r + 1), str_concat(" of ", str_int(n - 2))))
+  c := 0
+  w := 0
+  @c<nc{
+    ?str_len(lattice.part(hdr, "\t", c))>w{ w = str_len(lattice.part(hdr, "\t", c)) }
+    c = c + 1
+  }
+  c = 0
+  nm := ""
+  @c<nc{
+    nm = lattice.part(hdr, "\t", c)
+    @str_len(nm)<w{ nm = str_concat(nm, " ") }
+    out = lattice.joinl(out, str_concat(nm, str_concat("  ", lattice.part(ln, "\t", c))))
+    c = c + 1
+  }
+  ^out
+}

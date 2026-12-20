@@ -18,6 +18,8 @@
 # gnome-terminal konsole xterm) ZAP_STUDIO_PLUGINS ZAP_STUDIO_AGENTS ZAP_STUDIO_SESSIONS ZAP_STUDIO_RECENT ZAP_STUDIO_BOOKMARKS
 set -u
 ROOT="${ZAP_STUDIO_ROOT:-$PWD}"
+QUERIES="${ZAP_STUDIO_QUERIES:-$HOME/.config/zap-studio/queries}"
+MIGS="${ZAP_STUDIO_MIGRATIONS:-$ROOT/migrations}"
 CFG="${XDG_CONFIG_HOME:-$HOME/.config}/zap-studio"
 PLUGINS="${ZAP_STUDIO_PLUGINS:-$CFG/plugins}"
 AGENTS="${ZAP_STUDIO_AGENTS:-$CFG/agents.toml}"
@@ -162,6 +164,38 @@ for s in d.get("session", []):
   bm_list) [ -f "$BOOKMARKS" ] && cut -c1-60 "$BOOKMARKS" | nl -w1 -s'|' -v0 ;;
   bm_get) [ -f "$BOOKMARKS" ] && sed -n "$(( $2 + 1 ))p" "$BOOKMARKS" ;;
   bm_del) [ -f "$BOOKMARKS" ] && sed -i "$(( $2 + 1 ))d" "$BOOKMARKS" ;;
+  query_save)
+    # query_save NAMEFILE BODYFILE: store the body as a named query file
+    n=$(tr -c 'A-Za-z0-9_-' '_' < "$2" | head -c 60); [ -n "$n" ] || { echo "name required"; exit 0; }
+    mkdir -p "$QUERIES" && cp "$3" "$QUERIES/$n.sql" && echo "saved $QUERIES/$n.sql" ;;
+  query_list) [ -d "$QUERIES" ] && ls "$QUERIES" | sed -n 's/\.sql$//p' | head -40 ;;
+  query_get) cat "$QUERIES/$2.sql" 2>/dev/null ;;
+  mig_save)
+    n=$(tr -c 'A-Za-z0-9_-' '_' < "$2" | head -c 60); [ -n "$n" ] || { echo "name required"; exit 0; }
+    mkdir -p "$MIGS"; f="$MIGS/$(date +%Y%m%d%H%M%S)_$n.sql"
+    cp "$3" "$f" && printf '%s|saved|%s\n' "$f" "$(date +%FT%T)" >> "$MIGS/.journal" && echo "$f" ;;
+  mig_latest) ls "$MIGS"/*.sql 2>/dev/null | tail -1 ;;
+  mig_mark) printf '%s|applied|%s\n' "$2" "$(date +%FT%T)" >> "$MIGS/.journal" && echo "marked applied: $2" ;;
+  mig_status)
+    ls "$MIGS"/*.sql >/dev/null 2>&1 || { echo "no migrations in $MIGS"; exit 0; }
+    for f in "$MIGS"/*.sql; do
+      st=pending; grep -q "^$f|applied|" "$MIGS/.journal" 2>/dev/null && st=applied
+      printf '%s  %s\n' "$st" "$(basename "$f")"
+    done ;;
+  pack_export)
+    # connections without passwords (field 7), path read from the file $2
+    dest=$(head -1 "$2"); CONNS="${ZAP_STUDIO_CONNS:-$HOME/.config/zap-studio/connections}"
+    [ -f "$CONNS" ] || { echo "no saved connections"; exit 0; }
+    awk -F'|' -v OFS='|' '{ $7 = ""; print }' "$CONNS" > "$dest" && echo "exported $(wc -l < "$dest" | tr -d ' ') connections (no passwords) to $dest" ;;
+  pack_import)
+    src=$(head -1 "$2"); CONNS="${ZAP_STUDIO_CONNS:-$HOME/.config/zap-studio/connections}"
+    [ -f "$src" ] || { echo "no such file: $src"; exit 0; }
+    mkdir -p "$(dirname "$CONNS")"; umask 077; touch "$CONNS"; added=0
+    while IFS= read -r ln; do
+      nm=${ln%%|*}; [ -n "$nm" ] || continue
+      grep -q "^$nm|" "$CONNS" || { printf '%s\n' "$ln" >> "$CONNS"; added=$((added+1)); }
+    done < "$src"
+    chmod 600 "$CONNS"; echo "imported $added new connections" ;;
   root) echo "$ROOT" ;;
   session_dir) d="${ZAP_STUDIO_SESS:-${XDG_DATA_HOME:-$HOME/.local/share}/zap-studio/session}"; mkdir -p "$d" && echo "$d" ;;
   palette_extra)
@@ -172,6 +206,7 @@ for s in d.get("session", []):
     sh "$0" plugin_list | awk -F'|' '{ print "Plugin: " $2 "|click:plug." $1 "|" }'
     sh "$0" agent_list | awk -F'|' '{ print "Agent: " $2 "|click:agent." $1 "|" }'
     sh "$0" sess_list | awk -F'|' '{ print "Session (" $2 "): " $3 "|click:sess." $1 "|" }'
+    sh "$0" query_list | awk '{ print "Query: " $0 "|click:q." $0 "|" }'
     sh "$0" bm_list | awk -F'|' '{ print "Bookmark: " $2 "|click:bm." $1 "|" }' ;;
   keymap) [ -f "$KEYMAP" ] && grep -v '^[[:space:]]*#' "$KEYMAP" | grep '=' ;;
   *) echo "usage: tools.sh git_*|search|files_list|recent_*|plugin_*|agent_*|sess_*|term_here|cmd_run|bm_*|keymap" >&2; exit 2 ;;
