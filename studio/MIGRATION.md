@@ -1,0 +1,105 @@
+# Rust Zap -> Lyn Studio: migration ledger
+
+The Rust Zap lives in `archive/rust-v1` (git: `8e4d7e9^`), about 2.5 MB of Rust: `ide-db` 24.8k lines, `ide-ui` 15.6k, `ide-app` 13.4k and
+14 smaller crates. **Goal: migrate all of it.** This file is the ledger: every Rust area with an honest status.
+
+Status words:
+
+- **done**: in `studio/`, covered by `selftest.lyn` or `scripts/zap_studio_smoke.sh`.
+- **partial**: some of it is done, the rest is listed in the row.
+- **bridge**: works through `studio/bridge.py` / `studio/tools.sh` and is exercised by the smoke, but the UI is a text panel / palette
+  command, not the integrated experience the Rust app had.
+- **todo**: not started. Nothing here is hidden under "not planned".
+
+## ide-db (24.8k lines)
+
+| Rust | Status | Lyn |
+|------|--------|-----|
+| `query_params.rs` | done | `zcore.params / param_seed / param_get / param_subst / sql_lit`, parameter dialog on Run |
+| `query_paging.rs` | done | `zcore.paginate / limit_only / drop_rows / next_size`; client-side paging because Lattice has no OFFSET ([Lyn-DB#3](https://github.com/tobbikz/Lyn-DB/issues/3)) |
+| `persona.rs`: `is_destructive_ddl`, confirm | done | `zcore.is_destructive`, "Run anyway / Cancel" |
+| `persona.rs`: `mask_pii_*` | done | `zcore.mask_cell / mask_grid`, palette "Mask PII" |
+| `persona.rs`: roles (viewer hides DDL, read-only, admin gate), `reload_persona_config` | todo | |
+| `export_csv / export_json / to_sql_inserts` | done | `zcore.to_csv / to_json / to_inserts` + palette |
+| `to_markdown_filtered / export_markdown / export_sql` | todo | |
+| `codegen_from_structure` | done | `zcore.create_table` |
+| `alter_sql_for_selection`, `destructive_sql_for_selection` | todo | |
+| `db_connect_form.rs`, `add_source / update_source / remove_source / test_data_source`, `secrets.rs` | done | `zui.conndlg`, `~/.config/zap-studio/connections` (0600) |
+| `duplicate_source`, `toggle_pin_source`, `connection_search_items` | todo | |
+| `engines.rs`, `alt_engines.rs` | done / untested | `lattice.sh` drivers: sqlite **tested**; lattice **tested**; postgres / mysql / clickhouse / duckdb via their CLIs (binaries not installed here, only the converters are tested) |
+| `http_engines.rs` (ClickHouse HTTP / cloud), `oauth.rs` | todo | |
+| SSH tunnels, TLS options (`uses_ssh_tunnel`, `tls_required`, `verifies_tls_chain`, `accepts_invalid_certs`, `url_via`) | todo | needs a bridge-managed tunnel process |
+| `cli_tools.rs`, `driver_supports_dump_restore`, `pg_dump / restore` | todo | |
+| `er_canvas.rs`, `parse_er_edges` | done | `zcore.er_layout`, ER tab |
+| `result_chart.rs` | partial | bar chart done; `chart_typed` line / pie / histogram, `chart_cycle_*` todo |
+| `explain_format.rs`, `explain_cost_hint` | partial | palette "Explain" shows the raw plan; formatted tree / cost hint todo |
+| `snippets.rs`, `insert_recipe / list_recipes_text` | done | snippets + seeded recipes |
+| `import_csv_file` | done | palette "Import CSV as SQL" |
+| `datagrip.rs`, `import_datagrip` | done | palette "Import DataGrip connections" |
+| `export_connection_pack / import_connection_pack` | todo | |
+| `audit_append / audit_export_csv` | done | automatic log + palette export |
+| query history, multi-result tabs | done | |
+| `bookmark_current_sql / delete_bookmark / rename_bookmark` | partial | add / load done (`tools.sh bm_*`); rename / delete from the UI todo |
+| `save_query_file`, `set_queries_dir`, saved-query folders, `sync_queries_push / pull` | todo | |
+| `generate_schema_diff_ddl`, `schema_diff_prompt_seed` | done | `zcore.schema_diff`, table menu "Mark for compare / Compare with marked table" (column level; drops stay commented) |
+| `run_data_compare`, `data_compare_prompt_seed` | partial | `zcore.data_diff` writes EXCEPT / COUNT statements into the editor; not executed automatically |
+| `begin_transaction / commit / rollback` | partial | palette "Run all in a transaction" (sqlite `-bail` + BEGIN/COMMIT, mysql/pg batch). No interactive session spanning several Run clicks |
+| editable grid: `set_cell`, `dirty_rows`, `pending_updates*`, `pending_inserts*`, `delete_sql_for_*`, `insert_blank_row`, `set_cell_null`, `paste_tsv_*`, `undo_last_cell_edit`, `delete_result_row`, `apply_pending_updates` | partial | cell edit + "Generate UPDATE" done; pending-changes buffer, blank row, delete row, paste, undo todo |
+| `move_cell*`, `snap_cursor_to_filter`, `row_matches_filter`, `wide_cell_text` | partial | grid navigation / filter done; wide-cell viewer todo |
+| `schema_cache.rs` (autocomplete / tree cache) | todo | Studio reads the catalog on demand |
+| table-data tab: `build_table_data_sql(_ex)`, `time_range_predicate`, `guess_time_column`, `active_table_where / order_by / time_range` | todo | |
+| explorer: type filter, show system, expand / collapse selected, collapse all / others, `ensure_explorer_visible`, `jump_to_table`, `remember_table`, `jump_recent_key` | partial | expand / collapse + search done; the rest todo |
+| tabs: `new_query_tab`, `close_active_tab`, `select_tab`, `next_tab / prev_tab` | done | up to 6 tabs, session restore on start |
+| tabs: `rename_active_tab`, `toggle_pin_active_tab`, `quit_warning`, `flush_active_tab` | todo | |
+| session restore | done | tabs + active tab saved on exit, restored on start (`ZAP_STUDIO_SESS`) |
+| health / activity tab, `mark_stale_health`, `peek_kill_session_pid`, `selected_admin_action`, maintenance (`preview_maintenance`, `selected_maintenance_table`), `request_query_cancel` | todo | cancel needs a bridge-managed query process |
+| `export_explore_pack(_to)`, `show_quality_strip`, `timing_histogram_ascii`, `selection_properties_strip` | partial | column stats strip done; the others todo |
+| migrations: `save_migration_file`, `migration_journal_path`, `dry_run_migration_file`, `latest_migration_path`, `migration_status` | todo | |
+| `format_active_sql / format_sql_light` | done | palette "Format SQL" |
+| `statement_at_cursor_text / statement_range_at_cursor` | done | |
+| `studio_help_text` | todo | |
+| `brain_ask.rs` (Brain MCP ask) | todo | |
+| `draw_glyphs.rs` | n/a | replaced by the host's own drawing |
+
+## ide-ui (15.6k lines)
+
+| Rust | Status | Lyn |
+|------|--------|-----|
+| `theme.rs`, `theme_custom.rs` | partial | cobalt dark / light done; user theme files todo |
+| `palette.rs` | done | command palette with fuzzy filter, dynamic entries (files, branches, plugins, agents, sessions, bookmarks, snippets) |
+| `keymap.rs` | partial | `~/.config/zap-studio/keymap` (`key:ctrl+g=click:fmt`) remaps keys; the full default keymap table and chords todo |
+| `db_connect_form.rs` | done | |
+| `create_object_form.rs`, `create_dialect.rs` (create table / view / index / schema per dialect) | todo | |
+| `icons.rs`, `widgets.rs`, `anim.rs` | done | host-drawn icons / animations |
+| `lib.rs` panels not covered above (structure view, table properties, DDL view, etc.) | todo | |
+
+## ide-app (13.4k lines)
+
+`app.rs` is the event loop and glue for everything above. What is ported follows from the rows above (event loop, tabs, overlays,
+palette, results, tree). The remaining glue belongs to the **todo** rows (create-object flows, health, migrations, maintenance).
+
+## IDE crates
+
+| Crate | Status | Lyn |
+|-------|--------|-----|
+| `ide-git` | bridge | palette: status / diff / log / blame / stage all / unstage all / commit / checkout branch / pull / push -> Output tab. No inline gutter blame, no per-hunk staging |
+| `ide-search` | bridge | "Search in project" (rg, grep fallback) -> Output tab. Results are text, not clickable |
+| `ide-fs` | bridge | file list (`git ls-files` / rg), recent files, open into editor, save. No tree view of the filesystem |
+| `ide-sessions` | bridge | `sessions.toml` (ssh / rdp) listed in the palette and launched in an external terminal. No integrated PTY session |
+| `ide-plugins` | bridge | TOML manifests, listed in the palette, run with file / root / line env. No plugin UI surface |
+| `ide-agents` | bridge | `agents.toml` launches (cursor, claude, opencode, python, dbt) in a terminal. No agent chat pane |
+| `ide-term` | bridge | `bridge.py` pty terminal with a 30x110 screen emulation (cursor moves, erase, scroll; colors ignored), driven from palette commands, screen shown in Output. Not an interactive widget: no live keystrokes, no resize, no colors. Not verified with zsh + a heavy user rc (the screen stayed empty) |
+| `ide-lsp` | bridge | `bridge.py` speaks LSP over stdio (initialize, didOpen, diagnostics, hover, completion, definition, raw requests). **Tested with clangd.** The editor does not show squiggles / hover popups / completion popups yet; results go to Output |
+| `ide-dap` | bridge | `bridge.py` speaks DAP over stdio (generic request / events). **Tested with `gdb -i dap`** (initialize, launch, breakpoints, stopped event, stack trace; the smoke covers initialize only). No breakpoint gutter, no variables / stack panels |
+| `ide-nvim` | bridge | headless Neovim with a listen socket: start on the current file, send keys, evaluate expressions, pull the buffer into the editor. **Not the embedded UI** (`--embed` + grid rendering is todo) |
+| `ide-config` | partial | connections / snippets / keymap / session / theme files done; the Rust config schema is not read |
+| `ide-buffer` | done | text editing lives in the host (`draw_edit`): caret, selection, undo, IME, clipboard |
+| `ide-syntax` | partial | SQL highlighting in the host; other languages todo |
+| `ide-core` | done | shared types replaced by Lyn records / pipe-delimited rows |
+
+## Known limits (not a plan to leave them)
+
+- Lattice has no `OFFSET`; `UPDATE` / `DELETE` take integer predicates only.
+- CLI drivers run one process per statement, so there are no pooled sessions or open transactions across statements.
+- The bridge runs one session per kind (`term`, `lsp`, `dap`, `nvim`).
+- The Lyn evaluator crashes when a user function call is nested in `sh_eval(str_concat(...))` ([Lyn#544](https://github.com/tobbikz/Lyn/issues/544)); helpers bind it to a local first.

@@ -1,0 +1,562 @@
+m/zui
+i/gui
+i/ui
+i/lattice
+
+/// Zap Studio visual kit: palette + IDE widgets painted on Lyn `gui` (DataGrip-class dark chrome).
+/// Every widget is a pure frame builder (threads the frame string `f`, one `gui.send` per frame).
+/// Hit-test names are plain tokens; hover / pressed / focus colours are resolved by the host.
+
+/// ---- palette (dark; the light theme is a host-side colour remap, see light_pairs) ----------
+
+.f/bg() > S { ^"#0a1426" }
+.f/pnl() > S { ^"#0f1d35" }
+.f/pnl2() > S { ^"#0c182e" }
+.f/rulec() > S { ^"#1a2c4b" }
+.f/fg() > S { ^"#e8eefb" }
+.f/dim() > S { ^"#8ea3c4" }
+.f/faint() > S { ^"#566c8f" }
+.f/accent() > S { ^"#2f6bff" }
+.f/accent_h() > S { ^"#5a8fff" }
+.f/accent_p() > S { ^"#1f55e0" }
+.f/hover() > S { ^"#14284a" }
+.f/press() > S { ^"#1b3562" }
+.f/sel() > S { ^"#15356b" }
+.f/zebra() > S { ^"#0c1930" }
+.f/green() > S { ^"#3ec28f" }
+.f/green_h() > S { ^"#5ad8a6" }
+.f/red() > S { ^"#f0646c" }
+.f/amber() > S { ^"#e5b254" }
+.f/blue() > S { ^"#6cb4ff" }
+.f/clear() > S { ^"#00000000" }
+
+/// ---- small drawing helpers --------------------------------------------------
+
+.f/outline(f: S, cv: I, x: I, y: I, w: I, h: I, r: I, color: S) > S {
+  j := gui.kn(gui.kn(gui.box(gui.o("draw_round", cv), x, y, w, h), "r", r), "filled", 0)
+  j = gui.ks(j, "color", color)
+  ^gui.fin(f, j)
+}
+
+.f/hl(f: S, cv: I, x: I, y: I, w: I) > S { ^gui.rect(f, cv, x, y, w, 1, rulec()) }
+.f/vl(f: S, cv: I, x: I, y: I, h: I) > S { ^gui.rect(f, cv, x, y, 1, h, rulec()) }
+
+/// right chevron (collapsed)
+.f/chev_r(f: S, cv: I, x: I, y: I, color: S) > S {
+  a := gui.line(f, cv, x, y, x + 4, y + 4, 1, color)
+  ^gui.line(a, cv, x + 4, y + 4, x, y + 8, 1, color)
+}
+
+/// down chevron (expanded)
+.f/chev_d(f: S, cv: I, x: I, y: I, color: S) > S {
+  a := gui.line(f, cv, x, y + 1, x + 4, y + 5, 1, color)
+  ^gui.line(a, cv, x + 4, y + 5, x + 8, y + 1, 1, color)
+}
+
+/// solid right-pointing play triangle (h = 12)
+.f/play(f: S, cv: I, x: I, y: I, color: S) > S {
+  a := (f)
+  r := 0
+  hf := 0
+  @r<12{
+    hf = (r)
+    ?r>5{ hf = (11 - r) }
+    a = gui.rect(a, cv, x, y + r, 2 + (hf * 2), 1, color)
+    r = (r + 1)
+  }
+  ^a
+}
+
+/// database icon: three stacked discs (14 x 14, no cut-outs so it works on any surface)
+.f/ic_db(f: S, cv: I, x: I, y: I, color: S) > S {
+  a := gui.round(f, cv, x + 1, y + 1, 12, 3, 1, color)
+  a = gui.round(a, cv, x + 1, y + 5, 12, 3, 1, color)
+  ^gui.round(a, cv, x + 1, y + 9, 12, 3, 1, color)
+}
+
+/// folder / schema icon
+.f/ic_schema(f: S, cv: I, x: I, y: I, color: S) > S {
+  a := gui.round(f, cv, x + 1, y + 2, 6, 4, 1, color)
+  ^gui.round(a, cv, x + 1, y + 4, 13, 9, 2, color)
+}
+
+/// table icon (outlined grid)
+.f/ic_table(f: S, cv: I, x: I, y: I, color: S) > S {
+  a := outline(f, cv, x + 1, y + 2, 13, 11, 2, color)
+  a = gui.rect(a, cv, x + 1, y + 5, 13, 1, color)
+  ^gui.rect(a, cv, x + 6, y + 5, 1, 8, color)
+}
+
+/// column icon (small tile)
+.f/ic_col(f: S, cv: I, x: I, y: I, color: S) > S {
+  ^gui.round(f, cv, x + 4, y + 4, 7, 7, 2, color)
+}
+
+/// magnifier (12 x 12)
+.f/ic_search(f: S, cv: I, x: I, y: I, color: S) > S {
+  a := ring(f, cv, x + 5, y + 5, 4, color)
+  ^gui.line(a, cv, x + 8, y + 8, x + 11, y + 11, 1, color)
+}
+
+/// outlined circle
+.f/ring(f: S, cv: I, x: I, y: I, r: I, color: S) > S {
+  j := gui.kn(gui.kn(gui.kn(gui.kn(gui.o("draw_circle", cv), "x", x), "y", y), "r", r), "filled", 0)
+  ^gui.fin(f, gui.ks(j, "color", color))
+}
+
+/// text with weight (400 regular, 500 medium, 600 semibold); w > 0 ellipsizes, align 0/1/2
+.f/tw(f: S, cv: I, x: I, y: I, w: I, align: I, size: I, wt: I, color: S, s: S) > S {
+  a := gui.ks(gui.kn(gui.kn(gui.kn(gui.kn(gui.o("draw_text", cv), "x", x), "y", y), "w", w), "align", align), "color", color)
+  a = gui.kn(gui.kn(a, "size", size), "weight", wt)
+  ^gui.finr(f, a, s)
+}
+
+/// centred label with weight inside a box
+.f/lbl(f: S, cv: I, x: I, y: I, w: I, h: I, size: I, wt: I, color: S, s: S) > S {
+  ^tw(f, cv, x, y + ((h - size - 4) / 2), w, 1, size, wt, color, s)
+}
+
+/// keyboard-key chip (width from the label), returns the frame; `kw(label)` is its width
+.f/kw(s: S) > I { ^(str_len(s) * 7 + 14) }
+.f/kbd(f: S, cv: I, x: I, y: I, s: S) > S {
+  w := kw(s)
+  a := gui.round(f, cv, x, y, w, 20, 5, pnl())
+  a = outline(a, cv, x, y, w, 20, 5, rulec())
+  ^tw(a, cv, x, y + 3, w, 1, 11, 500, dim(), s)
+}
+
+/// ---- buttons ----------------------------------------------------------------
+
+/// flat hit area with hover / pressed background (the host fades between the states); caller draws the glyph on top
+.f/hit(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, r: I) > S {
+  a := gui.region_x(f, cv, name, x, y, w, h, "button", "", "", "pointer")
+  j := gui.kn(gui.box(gui.o("draw_round", cv), x, y, w, h), "r", r)
+  j = gui.ks(j, "color", clear())
+  j = gui.var(j, name, hover(), press(), "")
+  ^gui.fin(a, j)
+}
+
+/// text button (ghost)
+.f/tbtn(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, s: S) > S {
+  a := hit(f, cv, name, x, y, w, h, 7)
+  ^lbl(a, cv, x, y, w, h, 12, 500, dim(), s)
+}
+
+/// filled button (accent = primary, green = run)
+.f/pbtn(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, c0: S, c1: S, c2: S) > S {
+  a := gui.region_x(f, cv, name, x, y, w, h, "button", "", "", "pointer")
+  j := gui.kn(gui.box(gui.o("draw_round", cv), x, y, w, h), "r", 7)
+  j = gui.ks(j, "color", c0)
+  j = gui.var(j, name, c1, c2, "")
+  ^gui.fin(a, j)
+}
+
+/// ---- chrome -----------------------------------------------------------------
+
+/// title bar (draggable): logo, connection chip, Run, command pill, window controls
+.f/titlebar(f: S, cv: I, w: I, status: S, conn: I, running: I) > S {
+  a := gui.rect(f, cv, 0, 0, w, 38, pnl())
+  a = hl(a, cv, 0, 37, w)
+  a = gui.region_x(a, cv, "title.drag", 0, 0, w - 140, 38, "drag", "", "", "")
+  a = gui.round(a, cv, 12, 8, 22, 22, 7, accent())
+  a = tw(a, cv, 12, 11, 22, 1, 14, 700, "#ffffff", "Z")
+  a = tw(a, cv, 44, 10, 0, 0, 13, 600, fg(), "Zap Studio")
+  a = chip(a, cv, 150, 6, 260, 26, conn, status)
+  a = run_btn(a, cv, 422, 6, running)
+  ?w>1100{
+    a = hit(a, cv, "palette", (w / 2) - 140, 6, 280, 26, 8)
+    a = outline(a, cv, (w / 2) - 140, 6, 280, 26, 8, rulec())
+    a = ic_search(a, cv, (w / 2) - 126, 13, faint())
+    a = tw(a, cv, (w / 2) - 106, 11, 0, 0, 12, 400, dim(), "Search commands")
+    a = kbd(a, cv, (w / 2) + 78, 9, "Ctrl K")
+  }
+  ^a
+}
+
+/// connection chip: status dot (soft halo when connected) + label (click = connect / reconnect)
+.f/chip(f: S, cv: I, x: I, y: I, w: I, h: I, conn: I, label: S) > S {
+  a := hit(f, cv, "connect", x, y, w, h, 8)
+  a = outline(a, cv, x, y, w, h, 8, rulec())
+  dot := red()
+  ?conn==1{
+    dot = green()
+    a = gui.circle(a, cv, x + 14, y + (h / 2), 7, "#3ec28f2a")
+  }
+  a = gui.circle(a, cv, x + 14, y + (h / 2), 4, dot)
+  ^tw(a, cv, x + 28, y + 5, w - 38, 0, 12, 500, fg(), label)
+}
+
+.f/run_btn(f: S, cv: I, x: I, y: I, running: I) > S {
+  c0 := accent()
+  ?running==1{ c0 = amber() }
+  a := pbtn(f, cv, "run", x, y, 78, 26, c0, accent_h(), accent_p())
+  a = play(a, cv, x + 12, y + 7, "#ffffff")
+  ^tw(a, cv, x + 30, y + 5, 44, 0, 12, 600, "#ffffff", "Run")
+}
+
+/// one window-control button (act = min | max | close handled by the host)
+.f/wbtn(f: S, cv: I, name: S, x: I, act: S) > S {
+  c1 := hover()
+  c2 := press()
+  ?act=="close"{
+    c1 = red()
+    c2 = "#c24d54"
+  }
+  a := gui.region_x(f, cv, name, x, 0, 46, 37, "button", act, "", "")
+  j := gui.box(gui.o("draw_rect", cv), x, 0, 46, 37)
+  j = gui.ks(j, "color", clear())
+  j = gui.var(j, name, c1, c2, "")
+  a = gui.fin(a, j)
+  ?act=="min"{ a = gui.line(a, cv, x + 18, 18, x + 28, 18, 1, dim()) }
+  ?act=="max"{ a = outline(a, cv, x + 18, 13, 10, 10, 2, dim()) }
+  ?act=="close"{
+    a = gui.line(a, cv, x + 18, 13, x + 28, 23, 1, dim())
+    a = gui.line(a, cv, x + 28, 13, x + 18, 23, 1, dim())
+  }
+  ^a
+}
+
+/// window controls (min / max / close) at the right edge of the 38px title bar
+.f/winctl(f: S, cv: I, w: I) > S {
+  a := wbtn(f, cv, "win.min", w - 138, "min")
+  a = wbtn(a, cv, "win.max", w - 92, "max")
+  ^wbtn(a, cv, "win.close", w - 46, "close")
+}
+
+/// left tool rail (44 px)
+.f/strip(f: S, cv: I, y: I, h: I, explorer_on: I) > S {
+  a := gui.rect(f, cv, 0, y, 44, h, pnl())
+  a = vl(a, cv, 43, y, h)
+  a = hit(a, cv, "tool.explorer", 6, y + 8, 32, 32, 9)
+  ?explorer_on==1{
+    a = gui.round(a, cv, 0, y + 14, 3, 20, 1, accent())
+    a = gui.round(a, cv, 6, y + 8, 32, 32, 9, sel())
+  }
+  col := dim()
+  ?explorer_on==1{ col = accent_h() }
+  ^ic_db(a, cv, 15, y + 17, col)
+}
+
+/// status bar (24 px)
+.f/statusbar(f: S, cv: I, y: I, w: I, left: S, right: S, ok: I) > S {
+  a := gui.rect(f, cv, 0, y, w, 24, pnl())
+  a = hl(a, cv, 0, y, w)
+  col := dim()
+  dot := green()
+  ?ok==0{
+    col = amber()
+    dot = amber()
+  }
+  a = gui.circle(a, cv, 16, y + 12, 3, dot)
+  a = tw(a, cv, 28, y + 5, w - 360, 0, 11, 400, col, left)
+  ^tw(a, cv, w - 320, y + 5, 308, 2, 11, 400, faint(), right)
+}
+
+/// ---- tabs -------------------------------------------------------------------
+
+/// editor / result tab label (the sliding underline is drawn once by the caller from the tweened position)
+.f/tab(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, s: S, active: I) > S {
+  a := hit(f, cv, name, x, y, w, h - 2, 7)
+  t := dim()
+  wt := 400
+  ?active==1{
+    t = fg()
+    wt = 600
+  }
+  ^lbl(a, cv, x, y, w, h - 2, 12, wt, t, s)
+}
+
+/// the one sliding indicator under a tab row
+.f/slider(f: S, cv: I, x: I, y: I, w: I, rname: S) > S {
+  j := gui.kn(gui.box(gui.o("draw_round", cv), x, y, w, 2), "r", 1)
+  j = gui.ks(gui.ks(j, "color", accent()), "rx", rname)
+  ^gui.fin(f, j)
+}
+
+/// ---- empty state / toast / progress ----------------------------------------------
+
+/// centred empty state: icon (kind "t" table, "d" database), title, subtitle
+.f/emptys(f: S, cv: I, x: I, y: I, w: I, kind: S, title: S, sub: S) > S {
+  cx := x + (w / 2)
+  a := gui.round(f, cv, cx - 28, y, 56, 56, 16, sel())
+  ?kind=="t"{ a = ic_table(a, cv, cx - 7, y + 20, accent_h()) }
+  ?kind=="d"{ a = ic_db(a, cv, cx - 7, y + 20, accent_h()) }
+  ?kind=="q"{ a = ic_search(a, cv, cx - 6, y + 21, accent_h()) }
+  a = tw(a, cv, x, y + 70, w, 1, 14, 600, fg(), title)
+  a = tw(a, cv, x + 12, y + 94, w - 24, 1, 12, 400, dim(), lattice.part(sub, "|", 0))
+  ^tw(a, cv, x + 12, y + 112, w - 24, 1, 12, 400, dim(), lattice.part(sub, "|", 1))
+}
+
+/// transient message (bottom right); the caller wraps it in a register-driven group (fade + slide)
+.f/toast(f: S, cv: I, cw: I, ch: I, msg: S) > S {
+  tw2 := (str_len(msg) * 7 + 56)
+  x := cw - tw2 - 18
+  y := ch - 24 - 52
+  a := gui.shadow(f, cv, x, y, tw2, 36, 10, 16)
+  a = gui.round(a, cv, x, y, tw2, 36, 10, pnl())
+  a = outline(a, cv, x, y, tw2, 36, 10, rulec())
+  a = gui.circle(a, cv, x + 18, y + 18, 4, accent())
+  ^tw(a, cv, x + 32, y + 10, tw2 - 44, 0, 12, 500, fg(), msg)
+}
+
+/// thin accent sweep along the top of the results pane; `rname` is a host register that moves it (linear)
+.f/sweep(f: S, cv: I, x: I, y: I, w: I, rname: S) > S {
+  a := gui.clip(f, cv, x, y, w, 2)
+  j := gui.ks(gui.ks(gui.box(gui.o("draw_grad", cv), x, y, 90, 2), "c0", "#2f6bff00"), "c1", accent())
+  a = gui.fin(a, gui.ks(j, "rx", rname))
+  k := gui.ks(gui.ks(gui.box(gui.o("draw_rect", cv), x + 90, y, 4, 2), "color", accent_h()), "rx", rname)
+  a = gui.fin(a, k)
+  ^gui.unclip(a, cv)
+}
+
+/// ---- editor -----------------------------------------------------------------
+
+/// SQL editor: gutter with line numbers, current-line band, syntax colours (all host-side)
+.f/editor(f: S, cv: I, name: S, x: I, y: I, w: I, h: I) > S {
+  a := gui.rect(f, cv, x, y, w, h, bg())
+  a = gui.region_x(a, cv, name, x, y, w, h, "edit", "", "", "text")
+  a = gui.edit_cfg(a, name, 1, 0)
+  e := gui.kn(gui.kn(gui.box(gui.o("draw_edit", cv), x, y + 6, w, h - 8), "size", 13), "mono", 1)
+  e = gui.kn(gui.kn(e, "lang", 1), "gutter", 1)
+  e = gui.ks(gui.ks(gui.ks(e, "name", name), "color", "#cfd9ee"), "sel", "#1d4285")
+  e = gui.ks(gui.ks(gui.ks(e, "caret", "#e8eefb"), "ckw", "#7fa8ff"), "cstr", "#7fd6a0")
+  e = gui.ks(gui.ks(gui.ks(e, "cnum", "#f2a66b"), "ccom", "#5a7094"), "cgut", "#40577d")
+  e = gui.ks(e, "cline", "#0e203d")
+  ^gui.finr(a, e, "")
+}
+
+/// read-only monospace text view (raw JSON tab)
+.f/viewer(f: S, cv: I, name: S, x: I, y: I, w: I, h: I) > S {
+  a := gui.rect(f, cv, x, y, w, h, bg())
+  a = gui.region_x(a, cv, name, x, y, w, h, "edit", "", "", "text")
+  a = gui.edit_cfg(a, name, 1, 1)
+  e := gui.kn(gui.kn(gui.box(gui.o("draw_edit", cv), x + 12, y + 8, w - 20, h - 12), "size", 12), "mono", 1)
+  e = gui.ks(gui.ks(gui.ks(e, "name", name), "color", "#cfd9ee"), "sel", "#1d4285")
+  ^gui.finr(a, e, "")
+}
+
+/// ---- overlays ---------------------------------------------------------------------------
+
+/// context menu. `items` = one `label|name|hint` per line (`-` label = separator); clamped into the window
+.f/menu(f: S, cv: I, cw: I, ch: I, x: I, y: I, items: S) > S {
+  nn := lattice.nlines(items)
+  mw := 230
+  mh := (nn * 26 + 10)
+  px := (x)
+  py := (y)
+  ?(px + mw)>cw{ px = (cw - mw - 6) }
+  ?(py + mh)>ch{ py = (ch - mh - 6) }
+  a := gui.region(f, cv, "scrim", 0, 0, cw, ch, "area")
+  a = gui.shadow(a, cv, px, py, mw, mh, 10, 20)
+  a = gui.round(a, cv, px, py, mw, mh, 10, pnl())
+  a = outline(a, cv, px, py, mw, mh, 10, rulec())
+  a = gui.region(a, cv, "menu.surface", px, py, mw, mh, "area")
+  k := 0
+  iy := 0
+  ln := ""
+  lb := ""
+  @k<nn{
+    ln = lattice.nth(items, k)
+    lb = lattice.part(ln, "|", 0)
+    iy = (py + 5 + (k * 26))
+    ?lb=="-"{ a = hl(a, cv, px + 10, iy + 13, mw - 20) }
+    ?lb!="-"{
+      a = hit(a, cv, lattice.part(ln, "|", 1), px + 4, iy, mw - 8, 26, 6)
+      a = tw(a, cv, px + 16, iy + 6, 0, 0, 12, 400, fg(), lb)
+      a = tw(a, cv, px + mw - 90, iy + 7, 74, 2, 11, 400, faint(), lattice.part(ln, "|", 2))
+    }
+    k = (k + 1)
+  }
+  ^a
+}
+
+/// autocomplete list at (x, y): one candidate per line, `cur` highlighted (`ac.<k>` regions)
+.f/ac_popup(f: S, cv: I, x: I, y: I, items: S, cur: I) > S {
+  nn := lattice.nlines(items)
+  aw := 270
+  ah := (nn * 24 + 8)
+  a := gui.shadow(f, cv, x, y, aw, ah, 10, 16)
+  a = gui.round(a, cv, x, y, aw, ah, 10, pnl())
+  a = outline(a, cv, x, y, aw, ah, 10, rulec())
+  a = gui.region(a, cv, "ac.surface", x, y, aw, ah, "area")
+  k := 0
+  iy := 0
+  @k<nn{
+    iy = (y + 4 + (k * 24))
+    ?k==cur{ a = gui.round(a, cv, x + 4, iy, aw - 8, 24, 6, sel()) }
+    a = hit(a, cv, str_concat("ac.", str_int(k)), x + 4, iy, aw - 8, 24, 6)
+    a = tw(a, cv, x + 14, iy + 5, aw - 28, 0, 12, 400, fg(), lattice.nth(items, k))
+    k = (k + 1)
+  }
+  ^a
+}
+
+/// command palette: modal at the top centre. items = `label|name|hint` per line, `cur` highlighted, input "pal"
+.f/cmdk(f: S, cv: I, cw: I, ch: I, items: S, cur: I) > S {
+  nn := lattice.nlines(items)
+  ?nn>8{ nn = 8 }
+  pw := 560
+  ph := (nn * 34 + 64)
+  ?lattice.nlines(items)==0{ ph = 104 }
+  px := ((cw - pw) / 2)
+  py := 84
+  a := gui.region(f, cv, "scrim", 0, 0, cw, ch, "area")
+  a = gui.rect(a, cv, 0, 0, cw, ch, "#00000080")
+  a = gui.shadow(a, cv, px, py, pw, ph, 14, 28)
+  a = gui.round(a, cv, px, py, pw, ph, 14, pnl())
+  a = outline(a, cv, px, py, pw, ph, 14, rulec())
+  a = gui.region(a, cv, "pal.surface", px, py, pw, ph, "area")
+  a = ic_search(a, cv, px + 18, py + 19, dim())
+  e := gui.kn(gui.kn(gui.box(gui.o("draw_edit", cv), px + 42, py + 16, pw - 90, 24), "size", 14), "mono", 0)
+  e = gui.ks(gui.ks(gui.ks(e, "name", "pal"), "color", fg()), "caret", fg())
+  e = gui.ks(gui.ks(e, "sel", "#1d4285"), "phc", faint())
+  a = gui.region_x(a, cv, "pal", px + 40, py + 12, pw - 80, 32, "edit", "", "", "text")
+  a = gui.edit_cfg(a, "pal", 0, 0)
+  a = gui.finr(a, e, "Type a command…")
+  a = kbd(a, cv, px + pw - 52, py + 17, "Esc")
+  a = hl(a, cv, px, py + 52, pw)
+  ?nn==0{ ^tw(a, cv, px, py + 72, pw, 1, 12, 400, dim(), "No matching command") }
+  k := 0
+  iy := 0
+  ln := ""
+  @k<nn{
+    ln = lattice.nth(items, k)
+    iy = (py + 58 + (k * 34))
+    ?k==cur{ a = gui.round(a, cv, px + 6, iy, pw - 12, 32, 8, sel()) }
+    a = hit(a, cv, str_concat("pal.", str_int(k)), px + 6, iy, pw - 12, 32, 8)
+    a = tw(a, cv, px + 20, iy + 8, pw - 160, 0, 13, 500, fg(), lattice.part(ln, "|", 0))
+    a = tw(a, cv, px + pw - 140, iy + 9, 120, 2, 11, 400, faint(), lattice.part(ln, "|", 2))
+    k = (k + 1)
+  }
+  ^a
+}
+
+/// single-line input with placeholder (host edit model); focus ring fades in on the accent
+.f/input(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, ph: S) > S {
+  a := gui.region_x(f, cv, name, x, y, w, h, "edit", "", "", "text")
+  a = gui.edit_cfg(a, name, 0, 0)
+  a = gui.round(a, cv, x, y, w, h, 7, bg())
+  j := gui.kn(gui.kn(gui.box(gui.o("draw_round", cv), x, y, w, h), "r", 7), "filled", 0)
+  j = gui.ks(j, "color", rulec())
+  j = gui.var(j, name, "", "", accent())
+  a = gui.fin(a, j)
+  e := gui.kn(gui.kn(gui.box(gui.o("draw_edit", cv), x + 9, y + 6, w - 18, h - 12), "size", 12), "mono", 0)
+  e = gui.ks(gui.ks(gui.ks(e, "name", name), "color", fg()), "caret", fg())
+  e = gui.ks(gui.ks(e, "sel", "#1d4285"), "phc", faint())
+  ^gui.finr(a, e, ph)
+}
+
+
+/// password input (the host paints one `*` per byte)
+.f/input_pw(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, ph: S) > S {
+  a := gui.region_x(f, cv, name, x, y, w, h, "edit", "", "", "text")
+  a = gui.edit_cfg(a, name, 0, 0)
+  a = gui.round(a, cv, x, y, w, h, 7, bg())
+  j := gui.kn(gui.kn(gui.box(gui.o("draw_round", cv), x, y, w, h), "r", 7), "filled", 0)
+  j = gui.ks(j, "color", rulec())
+  j = gui.var(j, name, "", "", accent())
+  a = gui.fin(a, j)
+  e := gui.kn(gui.kn(gui.kn(gui.box(gui.o("draw_edit", cv), x + 9, y + 6, w - 18, h - 12), "size", 12), "mono", 0), "pw", 1)
+  e = gui.ks(gui.ks(gui.ks(e, "name", name), "color", fg()), "caret", fg())
+  e = gui.ks(gui.ks(e, "sel", "#1d4285"), "phc", faint())
+  ^gui.finr(a, e, ph)
+}
+
+/// small field caption
+.f/cap(f: S, cv: I, x: I, y: I, s: S) > S { ^tw(f, cv, x, y, 0, 0, 11, 600, dim(), s) }
+
+/// connection manager: saved connections on the left, editable form on the right
+///   cl   = `name|driver|host|port|db|user|file|active` per row (row 0 is the built-in Lattice entry)
+///   dlg  = `selected row|driver index|message`
+.f/conndlg(f: S, cv: I, cw: I, ch: I, cl: S, dlg: S) > S {
+  pw := 700
+  ph := 440
+  px := ((cw - pw) / 2)
+  py := ((ch - ph) / 2)
+  ?py<8{ py = 8 }
+  csel := json_parse(lattice.part(dlg, "|", 0))
+  cdrv := json_parse(lattice.part(dlg, "|", 1))
+  msg := lattice.part(dlg, "|", 2)
+  dn := lattice.nth(lattice.drivers(), cdrv)
+  a := gui.rect(f, cv, 0, 0, cw, ch, "#00000080")
+  a = gui.region(a, cv, "scrim", 0, 0, cw, ch, "area")
+  a = gui.shadow(a, cv, px, py, pw, ph, 14, 28)
+  a = gui.round(a, cv, px, py, pw, ph, 14, pnl())
+  a = outline(a, cv, px, py, pw, ph, 14, rulec())
+  a = gui.region(a, cv, "dlg.surface", px, py, pw, ph, "area")
+  a = tw(a, cv, px + 20, py + 16, 0, 0, 14, 700, fg(), "Connections")
+  a = tbtn(a, cv, "cfclose", px + pw - 44, py + 10, 30, 28, "x")
+  a = hl(a, cv, px, py + 48, pw)
+  a = vl(a, cv, px + 214, py + 48, ph - 48)
+  nn := lattice.nlines(cl)
+  k := 0
+  ln := ""
+  ry := 0
+  ac := 0
+  a = gui.rect(a, cv, px + 1, py + 49, 213, ph - 49, pnl2())
+  @k<nn{
+    ln = lattice.nth(cl, k)
+    ry = (py + 58 + (k * 34))
+    ac = 0
+    ?lattice.part(ln, "|", 7)=="1"{ ac = 1 }
+    ?csel==k{ a = gui.round(a, cv, px + 8, ry, 198, 30, 7, sel()) }
+    a = hit(a, cv, str_concat("cn.", str_int(k)), px + 8, ry, 198, 30, 7)
+    ?ac==1{ a = gui.circle(a, cv, px + 20, ry + 15, 4, green()) }
+    ?ac==0{ a = gui.circle(a, cv, px + 20, ry + 15, 3, faint()) }
+    a = tw(a, cv, px + 32, ry + 5, 120, 0, 12, 500, fg(), lattice.part(ln, "|", 0))
+    a = tw(a, cv, px + 32, ry + 18, 120, 0, 10, 400, faint(), lattice.part(ln, "|", 1))
+    k = (k + 1)
+  }
+  a = pbtn(a, cv, "cnnew", px + 12, py + ph - 44, 190, 30, accent(), accent_h(), accent_p())
+  a = tw(a, cv, px + 12, py + ph - 37, 190, 1, 12, 600, "#ffffff", "+  New connection")
+  fx := (px + 232)
+  fw := (pw - 232 - 20)
+  a = cap(a, cv, fx, py + 62, "Name")
+  a = input(a, cv, "cf_name", fx, py + 80, fw, 28, "my-database")
+  a = cap(a, cv, fx, py + 120, "Driver")
+  k = 0
+  @k<6{
+    a = hit(a, cv, str_concat("cd.", str_int(k)), fx + (k * 76), py + 138, 72, 26, 7)
+    ?cdrv==k{
+      a = gui.round(a, cv, fx + (k * 76), py + 138, 72, 26, 7, accent())
+      a = tw(a, cv, fx + (k * 76), py + 144, 72, 1, 11, 600, "#ffffff", lattice.nth(lattice.drivers(), k))
+    }
+    ?cdrv!=k{
+      a = outline(a, cv, fx + (k * 76), py + 138, 72, 26, 7, rulec())
+      a = tw(a, cv, fx + (k * 76), py + 144, 72, 1, 11, 500, dim(), lattice.nth(lattice.drivers(), k))
+    }
+    k = (k + 1)
+  }
+  ?lattice.is_file_drv(dn)==1{
+    a = cap(a, cv, fx, py + 178, "Database file")
+    a = input(a, cv, "cf_file", fx, py + 196, fw - 90, 28, "/path/to/file.db")
+    a = tbtn(a, cv, "cfbrowse", fx + fw - 82, py + 196, 82, 28, "Browse…")
+  }
+  ?lattice.is_file_drv(dn)==0{
+    a = cap(a, cv, fx, py + 178, "Host")
+    a = input(a, cv, "cf_host", fx, py + 196, fw - 120, 28, "127.0.0.1")
+    a = cap(a, cv, fx + fw - 110, py + 178, "Port")
+    a = input(a, cv, "cf_port", fx + fw - 110, py + 196, 110, 28, lattice.default_port(dn))
+    ?dn!="lattice"{
+      a = cap(a, cv, fx, py + 238, "Database")
+      a = input(a, cv, "cf_db", fx, py + 256, (fw / 2) - 6, 28, "database")
+      a = cap(a, cv, fx + (fw / 2) + 6, py + 238, "User")
+      a = input(a, cv, "cf_user", fx + (fw / 2) + 6, py + 256, (fw / 2) - 6, 28, "user")
+      a = cap(a, cv, fx, py + 298, "Password")
+      a = input_pw(a, cv, "cf_pass", fx, py + 316, (fw / 2) - 6, 28, "(unchanged when empty)")
+    }
+  }
+  ?str_len(msg)>0{ a = gui.text_box(a, cv, fx, py + ph - 84, fw, 0, 11, amber(), msg) }
+  by := (py + ph - 44)
+  a = tbtn(a, cv, "cftest", fx, by, 64, 30, "Test")
+  a = tbtn(a, cv, "cfsave", fx + 68, by, 64, 30, "Save")
+  a = tbtn(a, cv, "cfdel", fx + 136, by, 64, 30, "Delete")
+  a = pbtn(a, cv, "cfconn", fx + fw - 116, by, 116, 30, accent(), accent_h(), accent_p())
+  ^tw(a, cv, fx + fw - 116, by + 7, 116, 1, 12, 600, "#ffffff", "Connect")
+}
+
+/// ---- light theme: dark palette colour -> light colour (host remaps when frames are parsed) ----
+
+.f/light_pairs() > S {
+  ^"#0a1426 #ffffff\n#0f1d35 #f4f7fc\n#0c182e #f8fafd\n#1a2c4b #dfe6f2\n#e8eefb #14213a\n#8ea3c4 #5b6b85\n#566c8f #9aa8bf\n#2f6bff #0047ab\n#5a8fff #1a5fc4\n#1f55e0 #003a8c\n#14284a #e8eefa\n#1b3562 #d9e4f7\n#15356b #d6e4ff\n#0c1930 #f8faff\n#3ec28f #1f9d63\n#5ad8a6 #2fb577\n#f0646c #d93f4a\n#e5b254 #b57a0a\n#6cb4ff #1d62c9\n#8fa6c8 #5f7494\n#7aa7ff #2f5fc0\n#7cc4ff #1d6fd0\n#cfd9ee #14213a\n#1d4285 #cfe0ff\n#7fa8ff #0b4fc7\n#7fd6a0 #187f3a\n#f2a66b #b35a00\n#5a7094 #8a98b0\n#40577d #b3bfd3\n#0e203d #eef3fc\n#00000080 #14213a33\n#2f6bff00 #0047ab00\n#3ec28f2a #1f9d6330\n"
+}

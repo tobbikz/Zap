@@ -1,0 +1,57 @@
+m/selftest
+i/lattice
+i/zcore
+
+/// pure checks for the statement splitter (no window, no server): `lyn --eval studio/selftest.lyn`
+f/main()>U/io{
+  t := "-- c\nSELECT 1;\n\nSELECT 2;\n-- tail\n"
+  ?lattice.is_blank("  \n-- x\n")==1{ print("SELFTEST blank=ok") }
+  ?lattice.is_blank("SELECT 1")==0{ print("SELFTEST code=ok") }
+  ?str_contains(lattice.stmt_at(t, 3), "SELECT 1")==1{ print("SELFTEST first=ok") }
+  ?str_contains(lattice.stmt_at(t, 15), "SELECT 2")==1{ print("SELFTEST second=ok") }
+  ?str_contains(lattice.stmt_at(t, 40), "SELECT 2")==1{ print("SELFTEST tail=ok") }
+  ?lattice.stmt_at("SELECT 9", 4)=="SELECT 9"{ print("SELFTEST nosemi=ok") }
+  ?lattice.stmt_count("SELECT 1; SELECT 2;")==2{ print("SELFTEST count=ok") }
+  ?lattice.stmt_nth("SELECT 1; SELECT 2;", 1)==" SELECT 2;"{ print("SELFTEST nth=ok") }
+  ?lattice.table_of("select a from s.p.t where a>1")=="s.p.t"{ print("SELFTEST tableof=ok") }
+  ?lattice.word_start("select us", 9)==7{ print("SELFTEST wstart=ok") }
+  ?lattice.suggest("us", "users\norders\nuser_id")=="users\nuser_id"{ print("SELFTEST suggest=ok") }
+  ?str_contains(lattice.fmt("select id,name from t where id>1;"), "\nFROM t\nWHERE id>1;"){ print("SELFTEST fmt=ok") }
+  ?lattice.cmd_filter2("form", lattice.cmd_base())=="Format SQL|click:fmt|Ctrl Alt L"{ print("SELFTEST cmdk=ok") }
+  ?lattice.nlines(lattice.cmd_filter2("", lattice.cmd_base()))==59{ print("SELFTEST cmdall=ok") }
+  tt := "id\tname\tscore\nn\ts\tn\n1\tAna\t10\n2\tO'Neil, J\tNULL\n"
+  ?zcore.sql_lit("O'Neil")=="'O''Neil'"{ print("SELFTEST lit=ok") }
+  ?zcore.sql_lit("42")=="42"{ print("SELFTEST litnum=ok") }
+  ?zcore.params("select * from t where a=:a and b=$2 and c=':no' and d=a::int and e=:a")=="a\n2"{ print("SELFTEST params=ok") }
+  ?zcore.param_seed("x=:foo and y=:bar")=="foo=,bar="{ print("SELFTEST seed=ok") }
+  ?zcore.param_get("a=1,b=x, y,c=3", "b")=="x, y"{ print("SELFTEST pget=ok") }
+  ?zcore.param_subst("select :a, $2 from t where n=':a'", "a=hi,2=7")=="select 'hi', 7 from t where n=':a'"{ print("SELFTEST subst=ok") }
+  ?zcore.param_subst("select :a", "b=1")=="ERR:a"{ print("SELFTEST substerr=ok") }
+  ?zcore.paginate("SELECT * FROM t;", 2, 50)=="SELECT * FROM t LIMIT 50 OFFSET 100"{ print("SELFTEST page=ok") }
+  ?zcore.paginate("SELECT * FROM t LIMIT 200;", 1, 50)=="SELECT * FROM t LIMIT 50 OFFSET 50"{ print("SELFTEST pagelim=ok") }
+  ?zcore.limit_only("SELECT * FROM t LIMIT 9;", 150)=="SELECT * FROM t LIMIT 150"{ print("SELFTEST limonly=ok") }
+  ?zcore.drop_rows(tt, 1)=="id\tname\tscore\nn\ts\tn\n2\tO'Neil, J\tNULL"{ print("SELFTEST droprows=ok") }
+  ?zcore.next_size(50)==100{ print("SELFTEST size=ok") }
+  ?zcore.is_destructive("DROP TABLE t")==1{ print("SELFTEST drop=ok") }
+  ?zcore.is_destructive("DELETE FROM t")==1{ print("SELFTEST delnowhere=ok") }
+  ?zcore.is_destructive("DELETE FROM t WHERE id=1")==0{ print("SELFTEST delwhere=ok") }
+  ?zcore.is_destructive("SELECT * FROM t")==0{ print("SELFTEST sel=ok") }
+  ?zcore.mask_cell("ana@zap.dev")=="a***@zap.dev"{ print("SELFTEST maskmail=ok") }
+  ?zcore.mask_cell("12345678901")=="****8901"{ print("SELFTEST masknum=ok") }
+  ?zcore.to_csv(tt)=="id,name,score\n1,Ana,10\n2,\"O'Neil, J\",\n"{ print("SELFTEST csv=ok") }
+  ?str_contains(zcore.to_json(tt), "{\"id\": 1, \"name\": \"Ana\", \"score\": 10}")==1{ print("SELFTEST json=ok") }
+  ?str_contains(zcore.to_inserts(tt, "t"), "INSERT INTO t (id, name, score) VALUES (2, 'O''Neil, J', NULL);")==1{ print("SELFTEST ins=ok") }
+  ?zcore.create_table("t", "id i64\nname text")=="CREATE TABLE t (\n  id i64,\n  name text\n);\n"{ print("SELFTEST ddl=ok") }
+  ?zcore.mask_grid(tt)=="id\tname\tscore\nn\ts\tn\n1\tAna\t10\n2\tO'Neil, J\tNULL"{ print("SELFTEST maskgrid=ok") }
+  ?zcore.col_stats(tt, 2)=="2 rows · 1 distinct · 1 null · min 10 max 10 sum 10"{ print("SELFTEST stats=ok") }
+  ?zcore.fixed("9.5")==950{ print("SELFTEST fixed=ok") }
+  ?zcore.fixed("-2")==(0 - 200){ print("SELFTEST fixedneg=ok") }
+  ?zcore.unfixed(1250)=="12.5"{ print("SELFTEST unfixed=ok") }
+  em := "T|a|id:int,b_id:int\nT|b|id:int\nE|a|b_id|b|id"
+  el := zcore.er_layout(em, 700)
+  ?lattice.nth(el, 0)=="H|116"{ print("SELFTEST erh=ok") }
+  ?lattice.nth(el, 2)=="292|16|220|54|b"{ print("SELFTEST erpos=ok") }
+  ?zcore.er_find(el, "b")==1{ print("SELFTEST erfind=ok") }
+  ?zcore.schema_diff("a", "id|int\nname|text\nx|int", "b", "id|int\nname|real\ny|int")=="-- schema diff: make b match a\n-- column name differs: a=text b=real\nALTER TABLE b ADD COLUMN x int;\n-- ALTER TABLE b DROP COLUMN y;"{ print("SELFTEST sdiff=ok") }
+  ?lattice.km_get("key:ctrl+g=click:fmt\nkey:f5=click:run", "key:f5")=="click:run"{ print("SELFTEST km=ok") }
+}
