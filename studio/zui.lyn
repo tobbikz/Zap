@@ -2,6 +2,7 @@ m/zui
 i/gui
 i/ui
 i/lattice
+i/zcore
 
 /// Zap Studio visual kit: palette + IDE widgets painted on Lyn `gui` (DataGrip-class dark chrome).
 /// Every widget is a pure frame builder (threads the frame string `f`, one `gui.send` per frame).
@@ -470,13 +471,15 @@ i/lattice
 ///   dlg  = `selected row|driver index|message`
 .f/conndlg(f: S, cv: I, cw: I, ch: I, cl: S, dlg: S) > S {
   pw := 700
-  ph := 440
+  ph := 500
   px := ((cw - pw) / 2)
   py := ((ch - ph) / 2)
   ?py<8{ py = 8 }
   csel := json_parse(lattice.part(dlg, "|", 0))
   cdrv := json_parse(lattice.part(dlg, "|", 1))
-  msg := lattice.part(dlg, "|", 2)
+  ctls := json_parse(lattice.part(dlg, "|", 2))
+  crl := json_parse(lattice.part(dlg, "|", 3))
+  msg := lattice.part(dlg, "|", 4)
   dn := lattice.nth(lattice.drivers(), cdrv)
   a := gui.rect(f, cv, 0, 0, cw, ch, "#00000080")
   a = gui.region(a, cv, "scrim", 0, 0, cw, ch, "area")
@@ -531,6 +534,8 @@ i/lattice
     a = cap(a, cv, fx, py + 178, "Database file")
     a = input(a, cv, "cf_file", fx, py + 196, fw - 90, 28, "/path/to/file.db")
     a = tbtn(a, cv, "cfbrowse", fx + fw - 82, py + 196, 82, 28, "Browse…")
+    a = cap(a, cv, fx, py + 238, "Role")
+    a = tbtn(a, cv, "cdrole", fx, py + 256, 150, 28, str_concat("Role: ", lattice.nth(zcore.roles(), crl)))
   }
   ?lattice.is_file_drv(dn)==0{
     a = cap(a, cv, fx, py + 178, "Host")
@@ -544,6 +549,10 @@ i/lattice
       a = input(a, cv, "cf_user", fx + (fw / 2) + 6, py + 256, (fw / 2) - 6, 28, "user")
       a = cap(a, cv, fx, py + 298, "Password")
       a = input_pw(a, cv, "cf_pass", fx, py + 316, (fw / 2) - 6, 28, "(unchanged when empty)")
+      a = cap(a, cv, fx, py + 358, "TLS / role / SSH tunnel")
+      a = tbtn(a, cv, "cdtls", fx, py + 376, 150, 28, str_concat("TLS: ", lattice.nth(zcore.tls_modes(), ctls)))
+      a = tbtn(a, cv, "cdrole", fx + 156, py + 376, 120, 28, str_concat("Role: ", lattice.nth(zcore.roles(), crl)))
+      a = input(a, cv, "cf_ssh", fx + 282, py + 376, fw - 282, 28, "ssh [-p 22 -i key] user@bastion  (empty = no tunnel)")
     }
   }
   ?str_len(msg)>0{ a = gui.text_box(a, cv, fx, py + ph - 84, fw, 0, 11, amber(), msg) }

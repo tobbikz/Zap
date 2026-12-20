@@ -24,7 +24,8 @@ intent() { python3 "$CLIENT" --host "$HOST" --port "$PORT" "$@" 2>&1; }
 now() { date +%s%N; }
 
 # ---- saved connections + driver layer ---------------------------------------------------------------
-# record: name|driver|host|port|database|user|password|file   (password never leaves this script)
+# record: name|driver|host|port|database|user|password|file|opts   (password never leaves this script)
+# opts: `tls=MODE;role=viewer|editor|admin;ssh=[ssh options] user@host` (all optional, ';' separated)
 CONNS="${ZAP_STUDIO_CONNS:-$HOME/.config/zap-studio/connections}"
 ACTIVE="${ZAP_STUDIO_ACTIVE:-$HOME/.config/zap-studio/active}"
 DRV=lattice; CH=""; CP=""; CD=""; CU=""; CW=""; CF=""
@@ -35,12 +36,21 @@ load_active() {
   rec=$(awk -F'|' -v n="$an" '$1 == n { print; exit }' "$CONNS")
   apply_rec "$rec"
 }
+OPTS=""; TLS=""; ROLE=""; SSH=""; SRH=""; SRP=""; MYSSL=""; CHSEC=""
+opt() { printf '%s' "$OPTS" | tr ';' '\n' | sed -n "s/^$1=//p" | head -1; }
 apply_rec() {
   rec="$1"
   [ -n "$rec" ] || return 0
   DRV=$(printf '%s' "$rec" | cut -d'|' -f2); CH=$(printf '%s' "$rec" | cut -d'|' -f3); CP=$(printf '%s' "$rec" | cut -d'|' -f4)
   CD=$(printf '%s' "$rec" | cut -d'|' -f5); CU=$(printf '%s' "$rec" | cut -d'|' -f6); CW=$(printf '%s' "$rec" | cut -d'|' -f7)
   CF=$(printf '%s' "$rec" | cut -d'|' -f8)
+  OPTS=$(printf '%s' "$rec" | cut -d'|' -f9)
+  TLS=$(opt tls); ROLE=$(opt role); SSH=$(opt ssh); SRH="$CH"; SRP="$CP"; MYSSL=""; CHSEC=""
+  case "$TLS" in
+    ""|prefer) ;;
+    *) export PGSSLMODE="$TLS"
+       case "$TLS" in disable) MYSSL="--ssl-mode=DISABLED" ;; allow) MYSSL="--ssl-mode=PREFERRED" ;; require) MYSSL="--ssl-mode=REQUIRED"; CHSEC="--secure" ;; verify-ca) MYSSL="--ssl-mode=VERIFY_CA"; CHSEC="--secure" ;; verify-full) MYSSL="--ssl-mode=VERIFY_IDENTITY"; CHSEC="--secure" ;; esac ;;
+  esac
   if [ "$DRV" = lattice ]; then [ -n "$CH" ] && HOST="$CH"; [ -n "$CP" ] && PORT="$CP"; fi
 }
 [ "${1:-}" = conn_test ] || load_active
@@ -81,6 +91,15 @@ print(json.dumps([{h[i]: cv(r[i]) if i < len(r) else None for i in range(len(h))
 TXF="${ZAP_STUDIO_TX:-$HOME/.config/zap-studio/tx.active}"
 BR="$(dirname "$0")/bridge.py"
 bcall() { python3 "$BR" call "$@"; }
+# SSH tunnel for this connection: the bridge keeps `ssh -N -L` alive; the driver then talks to 127.0.0.1:LOCAL
+conn_prep() {
+  [ -n "$SSH" ] || return 0
+  case "$DRV" in sqlite|duckdb|lattice) return 0 ;; esac
+  rp="$SRP"; [ -n "$rp" ] || case "$DRV" in postgres) rp=5432 ;; mysql) rp=3306 ;; clickhouse) rp=9000 ;; esac
+  lp=$(( 20000 + $(printf '%s' "$SRH:$rp:$SSH" | cksum | cut -d' ' -f1) % 20000 ))
+  case "$(bcall list 2>/dev/null)" in *"tun_$lp|"*) ;; *) bcall tunnel_open "tun_$lp" "$SSH $lp:${SRH:-127.0.0.1}:$rp" >/dev/null 2>&1 ;; esac
+  CH=127.0.0.1; CP=$lp
+}
 # statement(s) through the persistent manual-transaction session
 sqls() {
   f=$(mktemp); printf '%s\n' "$1" > "$f"; o=$(bcall sql_run tx "@$f" 2>&1); rm -f "$f"
@@ -91,6 +110,7 @@ sqls() {
   esac
 }
 sqlj() {
+  conn_prep
   [ -f "$TXF" ] && [ "$DRV" != lattice ] && { sqls "$1"; return; }
   case "$DRV" in
     lattice) intent --kind zap.sql --sql "$1" ;;
@@ -101,9 +121,9 @@ sqlj() {
     postgres)
       o=$(PGPASSWORD="$CW" psql -h "${CH:-127.0.0.1}" -p "${CP:-5432}" -U "${CU:-postgres}" -d "${CD:-postgres}" -X -q --csv -c "$1" 2>&1) && printf '%s' "$o" | tabj csv | wrapj || errj "$o" ;;
     mysql)
-      o=$(MYSQL_PWD="$CW" mysql -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" ${CD:+"$CD"} -B --raw -e "$1" 2>&1) && printf '%s' "$o" | tabj tsv | wrapj || errj "$o" ;;
+      o=$(MYSQL_PWD="$CW" mysql $MYSSL -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" ${CD:+"$CD"} -B --raw -e "$1" 2>&1) && printf '%s' "$o" | tabj tsv | wrapj || errj "$o" ;;
     clickhouse)
-      o=$(clickhouse-client --host "${CH:-127.0.0.1}" --port "${CP:-9000}" --user "${CU:-default}" --password "$CW" ${CD:+-d "$CD"} --output_format_json_quote_64bit_integers=0 --format JSONEachRow -q "$1" 2>&1) && { printf '%s' "$o" | jq -sc '.' | wrapj; } || errj "$o" ;;
+      o=$(clickhouse-client $CHSEC --host "${CH:-127.0.0.1}" --port "${CP:-9000}" --user "${CU:-default}" --password "$CW" ${CD:+-d "$CD"} --output_format_json_quote_64bit_integers=0 --format JSONEachRow -q "$1" 2>&1) && { printf '%s' "$o" | jq -sc '.' | wrapj; } || errj "$o" ;;
     *) errj "unknown driver $DRV" ;;
   esac
 }
@@ -134,6 +154,37 @@ cat_schemas() {
     postgres) col1 "SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ('pg_catalog','information_schema') AND schema_name NOT LIKE 'pg_toast%' ORDER BY 1" ;;
     mysql|clickhouse) echo "$1" ;;
   esac
+}
+# object-type filter of the explorer (all | tables | views), written by tools.sh typef_set
+TYPEF="${ZAP_STUDIO_TYPEF:-$HOME/.config/zap-studio/typefilter}"
+cat_views() {
+  tparts "$1.x"
+  case "$DRV" in
+    sqlite) col1 "SELECT name FROM sqlite_master WHERE type = 'view' ORDER BY 1" ;;
+    duckdb|postgres|mysql) col1 "SELECT table_name FROM information_schema.tables WHERE table_schema='$(sq "$SC")' AND table_type = 'VIEW' ORDER BY 1" ;;
+    clickhouse) col1 "SELECT name FROM system.tables WHERE database='$(sq "$SC")' AND engine LIKE '%View' ORDER BY 1" ;;
+  esac
+}
+cat_tables_f() {
+  all=$(cat_tables "$1"); tf=$(cat "$TYPEF" 2>/dev/null)
+  case "$tf" in
+    views) cat_views "$1" ;;
+    tables) vf=$(mktemp); cat_views "$1" > "$vf"; printf '%s\n' "$all" | grep -vxF -f "$vf"; rm -f "$vf" ;;
+    *) printf '%s\n' "$all" ;;
+  esac
+}
+# schema cache: schemas / tables / columns per connection, ZAP_STUDIO_CACHE_TTL seconds (default 300, 0 = off); cleared on refresh and after DDL
+CACHE="${ZAP_STUDIO_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/zap-studio/schema}"
+cached() { # cached KIND FN ARG
+  ttl="${ZAP_STUDIO_CACHE_TTL:-300}"
+  an=$(head -1 "$ACTIVE" 2>/dev/null); tf=$(cat "$TYPEF" 2>/dev/null)
+  key=$(printf '%s|%s|%s|%s|%s|%s' "$an" "$DRV" "$CF" "$CD" "$3" "$tf" | cksum | cut -d' ' -f1)
+  f="$CACHE/$1.$key"
+  if [ "$ttl" -ge 60 ] && [ -s "$f" ] && [ -z "$(find "$f" -mmin +$((ttl / 60)) 2>/dev/null)" ]; then cat "$f"; return; fi
+  conn_prep
+  o=$($2 "$3")
+  [ "$ttl" -ge 60 ] && [ -n "$o" ] && { mkdir -p "$CACHE"; printf '%s\n' "$o" > "$f"; }
+  printf '%s\n' "$o"
 }
 cat_tables() {
   tparts "$1.x"
@@ -225,12 +276,13 @@ case "${1:-}" in
       c=$(command -v "$1" 2>/dev/null) && { echo "$c"; return; }
       for d in /usr/lib/postgresql/*/bin /usr/pgsql-*/bin /usr/local/bin /opt/homebrew/bin; do [ -x "$d/$1" ] && { echo "$d/$1"; return; }; done; }
     need() { B=$(cli "$1"); [ -n "$B" ] || { echo "$1 not found - install the $DRV client tools (postgresql-client / mysql-client / sqlite3) and put them on PATH"; exit 0; }; }
+    conn_prep
     SO=""; [ "${3:-}" = schema ] && SO=1
     if [ "$1" = dump_db ]; then
       case "$DRV" in
         sqlite) need sqlite3; if [ -n "$SO" ]; then "$B" "$CF" .schema > "$P" 2>&1; else "$B" "$CF" .dump > "$P" 2>&1; fi ;;
         postgres) need pg_dump; PGPASSWORD="$CW" "$B" -h "${CH:-127.0.0.1}" -p "${CP:-5432}" -U "${CU:-postgres}" -d "${CD:-postgres}" --no-owner --no-acl ${SO:+--schema-only} -f "$P" 2>&1 ;;
-        mysql) need mysqldump; [ -n "$CD" ] || { echo "select a database first (connection database field)"; exit 0; }; MYSQL_PWD="$CW" "$B" -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" ${SO:+--no-data} "$CD" > "$P" 2>&1 ;;
+        mysql) need mysqldump; [ -n "$CD" ] || { echo "select a database first (connection database field)"; exit 0; }; MYSQL_PWD="$CW" "$B" $MYSSL -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" ${SO:+--no-data} "$CD" > "$P" 2>&1 ;;
         *) echo "dump is available for sqlite, postgres and mysql (driver: $DRV)"; exit 0 ;;
       esac
       rc=$?
@@ -240,7 +292,7 @@ case "${1:-}" in
       case "$DRV" in
         sqlite) need sqlite3; o=$("$B" "$CF" < "$P" 2>&1) ;;
         postgres) need psql; o=$(PGPASSWORD="$CW" "$B" -h "${CH:-127.0.0.1}" -p "${CP:-5432}" -U "${CU:-postgres}" -d "${CD:-postgres}" -v ON_ERROR_STOP=1 -q -f "$P" 2>&1) ;;
-        mysql) need mysql; [ -n "$CD" ] || { echo "select a database first (connection database field)"; exit 0; }; o=$(MYSQL_PWD="$CW" "$B" -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" "$CD" < "$P" 2>&1) ;;
+        mysql) need mysql; [ -n "$CD" ] || { echo "select a database first (connection database field)"; exit 0; }; o=$(MYSQL_PWD="$CW" "$B" $MYSSL -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" "$CD" < "$P" 2>&1) ;;
         *) echo "restore is available for sqlite, postgres and mysql (driver: $DRV)"; exit 0 ;;
       esac
       rc=$?
@@ -253,11 +305,12 @@ case "${1:-}" in
     awk -v d="$DRV" -v v="$2" '/^## / { on = ($2 == d && $3 == v); next } on { print }' "$(dirname "$0")/dba.sql" ;;
   tx_state) [ -f "$TXF" ] && echo manual || echo auto ;;
   tx_begin)
+    conn_prep
     [ -f "$TXF" ] && { echo "a manual transaction is already open"; exit 0; }
     case "$DRV" in
       sqlite) bcall sql_open tx sqlite3 -json "$CF" >/dev/null ;;
-      postgres) bcall sql_open tx "PGPASSWORD=$CW" psql -h "${CH:-127.0.0.1}" -p "${CP:-5432}" -U "${CU:-postgres}" -d "${CD:-postgres}" -X -q --csv >/dev/null ;;
-      mysql) bcall sql_open tx "MYSQL_PWD=$CW" mysql -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" ${CD:+"$CD"} -B --raw >/dev/null ;;
+      postgres) bcall sql_open tx "PGPASSWORD=$CW" ${TLS:+"PGSSLMODE=$TLS"} psql -h "${CH:-127.0.0.1}" -p "${CP:-5432}" -U "${CU:-postgres}" -d "${CD:-postgres}" -X -q --csv >/dev/null ;;
+      mysql) bcall sql_open tx "MYSQL_PWD=$CW" mysql $MYSSL -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" ${CD:+"$CD"} -B --raw >/dev/null ;;
       *) echo "manual transactions are not supported by the $DRV driver (sqlite, postgres, mysql only)"; exit 0 ;;
     esac
     o=$(bcall sql_run tx "BEGIN;")
@@ -272,6 +325,7 @@ case "${1:-}" in
     t0=$(now)
     { mkdir -p "$(dirname "$AUDIT")"; printf '%s\t%s\t%s\t%s\n' "$(date +%FT%T)" "$(cat "$ACTIVE" 2>/dev/null | head -1)" "$DRV" "$(grep -v '^[[:space:]]*--' "$2" | tr '\n\t' '  ' | sed 's/  */ /g')" >> "$AUDIT"; } 2>/dev/null
     sqltext=$(grep -v '^[[:space:]]*--' "$2")
+    printf '%s' "$sqltext" | grep -qiE '^[[:space:]]*(create|alter|drop|rename)[[:space:]]' && rm -rf "$CACHE"
     [ -n "$TXN" ] && { [ "$DRV" = lattice ] && sqltext="BEGIN; $sqltext" || sqltext="BEGIN; $sqltext $([ -n "$RB" ] && echo ROLLBACK || echo COMMIT);"; }
     out=$(sqlj "$sqltext")
     t1=$(now)
@@ -306,9 +360,10 @@ case "${1:-}" in
     mkdir -p "$(dirname "$C")" && printf '%s\n' "$2" > "$C" ;;
   pretty) jq . "$2" 2>/dev/null || cat "$2" ;;
   dbs) cat_dbs ;;
-  schemas) cat_schemas "$2" ;;
-  tables) cat_tables "$2" ;;
-  columns) cat_columns "$2" ;;
+  schemas) cached schemas cat_schemas "$2" ;;
+  tables) cached tables cat_tables_f "$2" ;;
+  columns) cached columns cat_columns "$2" ;;
+  cache_clear) rm -rf "$CACHE"; echo cleared ;;
   er)
     # er DB.SCHEMA -> `T|table|col:type,...` per table (max 16) then `E|table|col|reftable|refcol`
     tparts "$2.x"; n=0
@@ -394,8 +449,9 @@ PYEOF
   conn_active) [ -f "$ACTIVE" ] && head -1 "$ACTIVE" || true ;;
   conn_list)
     an=""; [ -f "$ACTIVE" ] && an=$(head -1 "$ACTIVE")
-    [ -f "$CONNS" ] && awk -F'|' -v a="$an" '{ printf "%s|%s|%s|%s|%s|%s|%s|%d\n", $1, $2, $3, $4, $5, $6, $8, ($1 == a) }' "$CONNS" ;;
-  conn_get) [ -f "$CONNS" ] && awk -F'|' -v n="$2" '$1 == n { printf "%s|%s|%s|%s|%s|%s|%s\n", $1, $2, $3, $4, $5, $6, $8; exit }' "$CONNS" ;;
+    [ -f "$CONNS" ] && awk -F'|' -v a="$an" '{ printf "%s|%s|%s|%s|%s|%s|%s|%d|%s\n", $1, $2, $3, $4, $5, $6, $8, ($1 == a), $9 }' "$CONNS" ;;
+  conn_get) [ -f "$CONNS" ] && awk -F'|' -v n="$2" '$1 == n { printf "%s|%s|%s|%s|%s|%s|%s|%s\n", $1, $2, $3, $4, $5, $6, $8, $9; exit }' "$CONNS" ;;
+  conn_role) [ -n "$ROLE" ] && echo "$ROLE" || echo admin ;;
   conn_save)
     # FILE holds one record line; an empty password keeps the stored one
     new=$(head -1 "$2"); nm=$(printf '%s' "$new" | cut -d'|' -f1)

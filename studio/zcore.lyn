@@ -1959,3 +1959,116 @@ i/lattice
   }
   ^str_slice(s, a, b)
 }
+
+/// ---- connection options (`tls=..;role=..;ssh=..`) --------------------------------------------------------------------
+
+.f/tls_modes() > S { ^"default\ndisable\nallow\nrequire\nverify-ca\nverify-full" }
+.f/roles() > S { ^"admin\neditor\nviewer" }
+
+.f/opt_get(opts: S, key: S) > S {
+  n := lattice.nparts(opts, ";")
+  k := 0
+  p := str_concat(key, "=")
+  e := ""
+  @k<n{
+    e = lattice.part(opts, ";", k)
+    ?str_slice(e, 0, str_len(p))==p{ ^str_slice(e, str_len(p), str_len(e)) }
+    k = k + 1
+  }
+  ^""
+}
+
+.f/idx_of(list: S, v: S) > I {
+  n := lattice.nlines(list)
+  k := 0
+  @k<n{
+    ?lattice.nth(list, k)==v{ ^k }
+    k = k + 1
+  }
+  ^0
+}
+
+.f/opts_make(ti: I, ri: I, ssh: S) > S {
+  o := ""
+  ?ti>0{ o = str_concat("tls=", lattice.nth(tls_modes(), ti)) }
+  ?ri>0{
+    ?str_len(o)>0{ o = str_concat(o, ";") }
+    o = str_concat(o, str_concat("role=", lattice.nth(roles(), ri)))
+  }
+  ?str_len(ssh)>0{
+    ?str_len(o)>0{ o = str_concat(o, ";") }
+    o = str_concat(o, str_concat("ssh=", ssh))
+  }
+  ^o
+}
+
+/// 1 for statements that change schema or privileges (blocked for the editor role)
+.f/is_ddl(sql: S) > I {
+  w := lattice.lower(first_word(sql))
+  ?w=="create"{ ^1 }
+  ?w=="alter"{ ^1 }
+  ?w=="drop"{ ^1 }
+  ?w=="truncate"{ ^1 }
+  ?w=="grant"{ ^1 }
+  ?w=="revoke"{ ^1 }
+  ?w=="rename"{ ^1 }
+  ?w=="vacuum"{ ^1 }
+  ?w=="reindex"{ ^1 }
+  ?w=="optimize"{ ^1 }
+  ^0
+}
+
+/// ---- fixed-size slot lists (tab names / pins): "a;b;;;;" ------------------------------------------------------------------
+
+/// replace element `k` of a 6-element list joined by `sep`
+.f/slot_set(list: S, sep: S, k: I, v: S) > S {
+  out := ""
+  i := 0
+  e := ""
+  @i<6{
+    e = lattice.part(list, sep, i)
+    ?i==k{ e = (v) }
+    ?i>0{ out = str_concat(out, sep) }
+    out = str_concat(out, e)
+    i = i + 1
+  }
+  ^out
+}
+
+/// drop element `k`, shift the rest left and pad with `pad`
+.f/slot_del(list: S, sep: S, k: I, pad: S) > S {
+  out := ""
+  i := 0
+  e := ""
+  @i<6{
+    e = pad
+    ?i<k{ e = lattice.part(list, sep, i) }
+    ?i>=k{
+      ?i<5{ e = lattice.part(list, sep, i + 1) }
+    }
+    ?i>0{ out = str_concat(out, sep) }
+    out = str_concat(out, e)
+    i = i + 1
+  }
+  ^out
+}
+
+/// letters, digits, space, dash, underscore, dot only (so the value is safe inside | ; , lists)
+.f/safe_label(s: S) > S {
+  n := str_len(s)
+  k := 0
+  out := ""
+  c := ""
+  @k<n{
+    c = str_slice(s, k, k + 1)
+    ?is_idch(c)==1{ out = str_concat(out, c) }
+    ?is_idch(c)==0{
+      ?c==" "{ out = str_concat(out, c) }
+      ?c=="-"{ out = str_concat(out, c) }
+      ?c=="."{ out = str_concat(out, c) }
+    }
+    k = k + 1
+  }
+  ?str_len(out)>14{ out = str_slice(out, 0, 14) }
+  ^out
+}

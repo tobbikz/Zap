@@ -165,11 +165,13 @@ for s in d.get("session", []):
   bm_get) [ -f "$BOOKMARKS" ] && sed -n "$(( $2 + 1 ))p" "$BOOKMARKS" ;;
   bm_del) [ -f "$BOOKMARKS" ] && sed -i "$(( $2 + 1 ))d" "$BOOKMARKS" ;;
   query_save)
-    # query_save NAMEFILE BODYFILE: store the body as a named query file
-    n=$(tr -c 'A-Za-z0-9_-' '_' < "$2" | head -c 60); [ -n "$n" ] || { echo "name required"; exit 0; }
-    mkdir -p "$QUERIES" && cp "$3" "$QUERIES/$n.sql" && echo "saved $QUERIES/$n.sql" ;;
-  query_list) [ -d "$QUERIES" ] && ls "$QUERIES" | sed -n 's/\.sql$//p' | head -40 ;;
-  query_get) cat "$QUERIES/$2.sql" 2>/dev/null ;;
+    # query_save NAMEFILE BODYFILE: store the body as a named query file; folder/name groups queries (one level)
+    n=$(head -1 "$2" | tr -c 'A-Za-z0-9_/-' '_' | sed 's#//*#/#g; s#^/##; s#/$##' | head -c 60); [ -n "$n" ] || { echo "name required"; exit 0; }
+    case "$n" in */*/*) n=$(printf '%s' "$n" | awk -F/ '{ print $1 "/" $NF }') ;; esac
+    mkdir -p "$QUERIES/$(dirname "$n")" && cp "$3" "$QUERIES/$n.sql" && echo "saved $QUERIES/$n.sql" ;;
+  query_list) [ -d "$QUERIES" ] && (cd "$QUERIES" && find . -name '*.sql' | sed 's#^\./##; s#\.sql$##' | sort | head -60) ;;
+  query_get) case "$2" in *..*) ;; *) cat "$QUERIES/$2.sql" 2>/dev/null ;; esac ;;
+  typef_set) d="${ZAP_STUDIO_TYPEF:-$HOME/.config/zap-studio/typefilter}"; mkdir -p "$(dirname "$d")"; head -1 "$2" > "$d"; echo "explorer filter: $(cat "$d")" ;;
   mig_save)
     n=$(tr -c 'A-Za-z0-9_-' '_' < "$2" | head -c 60); [ -n "$n" ] || { echo "name required"; exit 0; }
     mkdir -p "$MIGS"; f="$MIGS/$(date +%Y%m%d%H%M%S)_$n.sql"

@@ -18,7 +18,7 @@ f/main()>U/io{
   ?lattice.suggest("us", "users\norders\nuser_id")=="users\nuser_id"{ print("SELFTEST suggest=ok") }
   ?str_contains(lattice.fmt("select id,name from t where id>1;"), "\nFROM t\nWHERE id>1;"){ print("SELFTEST fmt=ok") }
   ?lattice.cmd_filter2("form", lattice.cmd_base())=="Format SQL|click:fmt|Ctrl Alt L"{ print("SELFTEST cmdk=ok") }
-  ?lattice.nlines(lattice.cmd_filter2("", lattice.cmd_base()))==114{ print("SELFTEST cmdall=ok") }
+  ?lattice.nlines(lattice.cmd_filter2("", lattice.cmd_base()))==119{ print("SELFTEST cmdall=ok") }
   tt := "id\tname\tscore\nn\ts\tn\n1\tAna\t10\n2\tO'Neil, J\tNULL\n"
   ?zcore.sql_lit("O'Neil")=="'O''Neil'"{ print("SELFTEST lit=ok") }
   ?zcore.sql_lit("42")=="42"{ print("SELFTEST litnum=ok") }
@@ -93,4 +93,13 @@ f/main()>U/io{
   ?zcore.explain_tree("sqlite", "id\tparent\tnotused\tdetail\nn\tn\tn\ts\n3\t0\t0\tSEARCH items\n7\t3\t0\tSCAN o")=="== Plan tree ==\n|- SEARCH items\n   |- SCAN o"{ print("SELFTEST xt1=ok") }
   ?zcore.explain_tree("postgres", "QUERY PLAN\ns\nSeq Scan on a  (cost=0.00..5.00 rows=10 width=4) (actual time=0.010..0.500 rows=10 loops=1)")=="== Plan tree ==\n|- Seq Scan on a                ######################## 0.500\nbars: relative actual time (or estimated cost when there is no ANALYZE)"{ print("SELFTEST xt2=ok") }
   ?zcore.timing_histogram("3\n12\n600")=="query timing - last 3 runs (ms)\n       <=10 |######################## 1\n      11-50 |######################## 1\n     51-100 |                         0\n    101-250 |                         0\n    251-500 |                         0\n   501-1000 |######################## 1\n  1001-2500 |                         0\n  2501-5000 |                         0\n 5001-10000 |                         0\n     >10000 |                         0\navg 205 ms, max 600 ms"{ print("SELFTEST hist=ok") }
+  ?zcore.opts_make(3, 2, "-p 2222 me@h")=="tls=require;role=viewer;ssh=-p 2222 me@h"{ print("SELFTEST opts1=ok") }
+  ?zcore.opts_make(0, 0, "")==""{ print("SELFTEST opts2=ok") }
+  ?zcore.opt_get("tls=require;role=viewer;ssh=-p 22 u@h", "role")=="viewer"{ print("SELFTEST optget=ok") }
+  ?zcore.idx_of(zcore.tls_modes(), "verify-ca")==4{ print("SELFTEST idx=ok") }
+  ?zcore.is_ddl("  DROP table t")==1{ print("SELFTEST ddl1=ok") }
+  ?zcore.is_ddl("select 1")==0{ print("SELFTEST ddl2=ok") }
+  ?zcore.slot_set(";;;;;", ";", 2, "x")==";;x;;;"{ print("SELFTEST slot1=ok") }
+  ?zcore.slot_del("a;b;c;d;e;f", ";", 1, "")=="a;c;d;e;f;"{ print("SELFTEST slot2=ok") }
+  ?zcore.safe_label("a|b;c d")=="abc d"{ print("SELFTEST label=ok") }
 }

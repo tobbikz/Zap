@@ -346,8 +346,50 @@ i/zcore
   }
   a = zui.tw(a, cv, x + 16, y + 10, w - 32, 0, 12, 600, zui.fg(), str_concat(lattice.part(hdr, "\t", vc), str_concat("  by  ", lattice.part(hdr, "\t", lc))))
   ckl := "Line"
-  ?ck==1{ ckl = "Bars" }
+  ?ck==1{ ckl = "Share" }
+  ?ck==2{ ckl = "Bars" }
   a = zui.tbtn(a, cv, "chartk", x + w - 80, y + 6, 64, 24, ckl)
+  ?ck==2{
+    sw := (w - 64)
+    ?sw<80{ sw = 80 }
+    tot := 0
+    r = 0
+    @r<nr{
+      v = zcore.fixed(lattice.part(lattice.nth(tsv, r + 2), "\t", vc))
+      ?v<0{ v = (0 - v) }
+      tot = tot + v
+      r = r + 1
+    }
+    ?tot<1{ tot = 1 }
+    cols := "#2f6bff #3ec28f #e5b254 #f0646c #6cb4ff #7fd6a0 #f2a66b #7aa7ff"
+    ns := (nr)
+    ?ns>8{ ns = 8 }
+    sx := (x + 32)
+    segx := 0
+    segw := 0
+    used := 0
+    sh := 0
+    ly := (y + 112)
+    a = gui.round(a, cv, sx, y + 50, sw, 38, 6, zui.pnl())
+    r = 0
+    @r<ns{
+      v = zcore.fixed(lattice.part(lattice.nth(tsv, r + 2), "\t", vc))
+      ?v<0{ v = (0 - v) }
+      segw = (v * sw / tot)
+      ?segw>0{ a = gui.rect(a, cv, sx + segx, y + 50, segw, 38, lattice.part(cols, " ", r)) }
+      segx = segx + segw
+      used = used + v
+      sh = (v * 1000 / tot)
+      a = gui.circle(a, cv, sx + 6, ly + (r * 24) + 8, 5, lattice.part(cols, " ", r))
+      a = zui.tw(a, cv, sx + 22, ly + (r * 24), 260, 0, 12, 400, zui.fg(), lattice.part(lattice.nth(tsv, r + 2), "\t", lc))
+      a = zui.tw(a, cv, sx + 300, ly + (r * 24), 160, 0, 12, 500, zui.dim(), str_concat(zcore.pct1(v, tot), str_concat("%   ", lattice.part(lattice.nth(tsv, r + 2), "\t", vc))))
+      r = r + 1
+    }
+    ?nr>8{
+      a = zui.tw(a, cv, sx + 22, ly + (8 * 24), 400, 0, 12, 400, zui.dim(), str_concat("other: ", str_concat(zcore.pct1(tot - used, tot), "%")))
+    }
+    ^a
+  }
   ?ck==1{
     pw := (w - 120)
     ph := (h - 110)
@@ -512,7 +554,7 @@ i/zcore
   ^gui.scroll_end(a, cv, "hist")
 }
 
-.f/editor_bar(f: S, cv: I, x: I, w: I, ntab: I, tact: I) > S {
+.f/editor_bar(f: S, cv: I, x: I, w: I, ntab: I, tact: I, tn2: S) > S {
   a := gui.rect(f, cv, x, 38, w, 32, zui.pnl())
   a = zui.hl(a, cv, x, 69, w)
   k := 0
@@ -524,6 +566,8 @@ i/zcore
   @k<ntab{
     tl = "console"
     ?k>0{ tl = str_concat("console ", str_int(k + 1)) }
+    ?str_len(lattice.part(lattice.part(tn2, "|", 1), ";", k))>0{ tl = lattice.part(lattice.part(tn2, "|", 1), ";", k) }
+    ?lattice.part(lattice.part(tn2, "|", 0), ",", k)=="1"{ tl = str_concat("* ", tl) }
     tn = str_concat("tab.", str_int(k))
     a = zui.hit(a, cv, tn, tx, 38, 118, 30, 7)
     a = zui.ic_db(a, cv, tx + 10, 46, zui.blue())
@@ -535,9 +579,11 @@ i/zcore
     }
     a = zui.tw(a, cv, tx + 30, 47, 62, 0, 12, twt, tc, tl)
     ?ntab>1{
+     ?lattice.part(lattice.part(tn2, "|", 0), ",", k)!="1"{
       tn = str_concat("tabx.", str_int(k))
       a = zui.hit(a, cv, tn, tx + 96, 44, 18, 18, 5)
       a = zui.tw(a, cv, tx + 96, 44, 18, 1, 13, 400, zui.dim(), "×")
+     }
     }
     tx = (tx + 122)
     k = (k + 1)
@@ -620,7 +666,7 @@ i/zcore
   ^a
 }
 
-.f/frame(cv: I, cw: I, ch: I, on: I, conn: I, running: I, chip: S, tree: S, nt: I, tsel: I, toff: I, rtab: I, tsv: S, ncols: I, nrows: I, gw: S, goff: I, gsel: I, info: S, left: S, right: S, okk: I, edh: I, gx: I, ntab: I, tact: I, thm: I, sc: S, sd: I, flt: S, nres: I, ract: I, hist: S, ov: S, mi: S, acl: S, acsel: I, mo: S, ts: S, pgs: S, cl: S, dlg: S, erm: S, erl: S, tb: S) > S {
+.f/frame(cv: I, cw: I, ch: I, on: I, conn: I, running: I, chip: S, tree: S, nt: I, tsel: I, toff: I, rtab: I, tsv: S, ncols: I, nrows: I, gw: S, goff: I, gsel: I, info: S, left: S, right: S, okk: I, edh: I, gx: I, ntab: I, tact: I, thm: I, sc: S, sd: I, flt: S, nres: I, ract: I, hist: S, ov: S, mi: S, acl: S, acsel: I, mo: S, ts: S, pgs: S, cl: S, dlg: S, erm: S, erl: S, tb: S, tinf: S) > S {
   f := gui.reset(gui.begin(), cv)
   f = gui.fill(f, cv, zui.bg())
   mxp := mx(on * 270)
@@ -644,7 +690,7 @@ i/zcore
   ?rtab==6{ rtg = (14 + (nn2 * 88) + 408) }
   f = gui.reg(f, "tabx", 10 + (tact * 122), 200)
   f = gui.reg(f, "rtab", rtg, 200)
-  f = editor_bar(f, cv, mxp, w, ntab, tact)
+  f = editor_bar(f, cv, mxp, w, ntab, tact, tinf)
   f = zui.editor(f, cv, "sql", mxp, 70, w, edh)
   ry0 := resy(edh)
   gy := (ry0 + 32)
@@ -876,6 +922,16 @@ f/main()>U/io,fs{
   curf := ""
   nul := 0
   tbs := ""
+  tpn := "0,0,0,0,0,0"
+  tnm := ";;;;;"
+  tinf := ""
+  tview := 0
+  har := 0
+  hrc := 0
+  hview := ""
+  hth := 150
+  hte := env_get("ZAP_STUDIO_HEALTH_TICKS")
+  ?str_len(hte)>0{ hth = json_parse(hte) }
   stg := 0
   pend := ""
   npend := 0
@@ -906,6 +962,10 @@ f/main()>U/io,fs{
   snm := ""
   csel := 0
   cdrv := 0
+  ctls := 0
+  crl := 0
+  crole := "admin"
+  copts := ""
   cmsg := ""
   dlg := ""
   drvn := "lattice"
@@ -929,6 +989,8 @@ f/main()>U/io,fs{
     tact = json_parse(lattice.nth(tmpv, 1))
     ?ntab<1{ ntab = 1 }
     ?tact>(ntab - 1){ tact = 0 }
+    ?str_len(lattice.nth(tmpv, 2))>0{ tpn = lattice.nth(tmpv, 2) }
+    ?str_len(lattice.nth(tmpv, 3))>0{ tnm = lattice.nth(tmpv, 3) }
     e0 = read_file_soft(str_concat(sdir, "/tab0.sql"))
     e1 = read_file_soft(str_concat(sdir, "/tab1.sql"))
     e2 = read_file_soft(str_concat(sdir, "/tab2.sql"))
@@ -956,17 +1018,18 @@ f/main()>U/io,fs{
     }
     ?dirty==1{
       ?rtab==4{ erl = zcore.er_layout(erm, cw - mx(on * 270)) }
-      dlg = str_concat(str_int(csel), str_concat("|", str_concat(str_int(cdrv), str_concat("|", cmsg))))
+      dlg = str_concat(str_int(csel), str_concat("|", str_concat(str_int(cdrv), str_concat("|", str_concat(str_int(ctls), str_concat("|", str_concat(str_int(crl), str_concat("|", cmsg))))))))
       mo = str_int(ovn)
       mo = str_concat(mo, str_concat(",", str_int(tn)))
       mo = str_concat(mo, str_concat(",", str_int(tph)))
       mo = str_concat(mo, str_concat(",", str_int(swn)))
       mo = str_concat(mo, str_concat(",", str_int(exl)))
+      tinf = str_concat(tpn, str_concat("|", tnm))
       tbs = str_concat(str_int(txm), str_concat("|", str_concat(str_int(stg), str_concat("|", str_int(npend)))))
       ltx = (left)
       ?txm==1{ ltx = str_concat("MANUAL TX  ", left) }
       ?npend>0{ ltx = str_concat(str_int(npend), str_concat(" PENDING  ", ltx)) }
-      fr := frame(cv, cw, ch, on, conn, running, chip, tree, nt, tsel, toff, rtab, tsv, ncols, nrows, gw, goff, gsel, info, ltx, right, okk, edh, gx, ntab, tact, thm, sc, sd, flt, nres, ract, hist, ov, mi, acl, acsel, mo, ts, pgs, cl, dlg, erm, erl, tbs)
+      fr := frame(cv, cw, ch, on, conn, running, chip, tree, nt, tsel, toff, rtab, tsv, ncols, nrows, gw, goff, gsel, info, ltx, right, okk, edh, gx, ntab, tact, thm, sc, sd, flt, nres, ract, hist, ov, mi, acl, acsel, mo, ts, pgs, cl, dlg, erm, erl, tbs, tinf)
       f = (fr)
       ?first==1{
         f = gui.focus(f, cv, "sql")
@@ -1133,17 +1196,26 @@ f/main()>U/io,fs{
       ?n==418{
         wr = smk("dlg", str_slice(ov, 0, 1))
         wr = smk("dlg_rows", str_int(lattice.nlines(cl)))
-        r = gui.send(gui.sim_click(gui.begin(), 400, 591))
+        r = gui.send(gui.sim_click(gui.begin(), 400, 621))
       }
-      ?n==424{ r = gui.send(gui.sim_click(gui.begin(), 630, 331)) }
+      ?n==424{ r = gui.send(gui.sim_click(gui.begin(), 630, 301)) }
       ?n==428{
         r = gui.send(gui.edit_set(gui.begin(), "cf_name", "demo"))
         r = gui.send(gui.edit_set(gui.begin(), "cf_file", env_get("ZAP_SMOKE_SQLITE")))
       }
+      ?n==429{ inj = "click:cdrole" }
+      ?n==430{ inj = "click:cdrole" }
+      ?n==431{ inj = "click:cfsave" }
       ?n==432{ r = gui.send(gui.snapshot(gui.begin(), cv, str_concat(smoke, "_conn.png"))) }
-      ?n==434{ r = gui.send(gui.sim_click(gui.begin(), 550, 591)) }
+      ?n==433{
+        sv = "0"
+        ?str_contains(read_file_soft(env_get("ZAP_STUDIO_CONNS")), "|role=viewer"){ sv = "1" }
+        wr = smk("conn_role_saved", sv)
+      }
+      ?n==436{ inj = "click:cdrole" }
+      ?n==434{ r = gui.send(gui.sim_click(gui.begin(), 550, 621)) }
       ?n==442{ wr = smk("ctest", cmsg) }
-      ?n==444{ r = gui.send(gui.sim_click(gui.begin(), 910, 591)) }
+      ?n==444{ r = gui.send(gui.sim_click(gui.begin(), 910, 621)) }
       ?n==460{
         wr = smk("drv", drvn)
         wr = smk("sqlite_tree", str_int(nt))
@@ -1712,6 +1784,62 @@ f/main()>U/io,fs{
         sv = "0"
         ?str_contains(gui.cell(0), "restored"){ sv = "1" }
         wr = smk("dba_restore", sv)
+        inj = "click:tabpin"
+      }
+      ?n==1430{
+        wr = smk("tabpin", lattice.part(tpn, ",", 0))
+        inj = "click:tabpin"
+      }
+      ?n==1434{
+        wr = smk("tabunpin", lattice.part(tpn, ",", 0))
+        inj = "click:bp.tabname"
+      }
+      ?n==1438{ r = gui.send(gui.edit_set(gui.begin(), "cellv", "Orders")) }
+      ?n==1440{ inj = "click:cellok" }
+      ?n==1446{
+        wr = smk("tabname", lattice.part(tnm, ";", 0))
+        r = gui.send(gui.snapshot(gui.begin(), cv, str_concat(smoke, "_tabs.png")))
+        inj = "click:tfcycle"
+      }
+      ?n==1454{ inj = "click:tfcycle" }
+      ?n==1462{
+        wr = smk("typef_views", lattice.trim_nl(read_file_soft(env_get("ZAP_STUDIO_TYPEF"))))
+        inj = "click:tfcycle"
+      }
+      ?n==1470{
+        wr = smk("typef_all", lattice.trim_nl(read_file_soft(env_get("ZAP_STUDIO_TYPEF"))))
+        r = gui.send(gui.edit_set(gui.begin(), "sql", "select id, total from orders;"))
+        inj = "click:run"
+      }
+      ?n==1480{ inj = "click:rtab.3" }
+      ?n==1484{ inj = "click:chartk" }
+      ?n==1490{
+        wr = smk("ck_share", str_int(ck))
+        r = gui.send(gui.snapshot(gui.begin(), cv, str_concat(smoke, "_share.png")))
+        r = gui.send(gui.edit_set(gui.begin(), "sql", "select 5;"))
+        inj = "click:bp.qsave"
+      }
+      ?n==1494{ r = gui.send(gui.edit_set(gui.begin(), "cellv", "grp/q1")) }
+      ?n==1496{ inj = "click:cellok" }
+      ?n==1502{
+        sv = "0"
+        ?str_contains(read_file_soft(str_concat(env_get("ZAP_STUDIO_QUERIES"), "/grp/q1.sql")), "select 5"){ sv = "1" }
+        wr = smk("qfolder", sv)
+        left = ""
+        inj = "click:hauto"
+      }
+      ?n==1530{
+        sv = "0"
+        ?str_contains(sqlq, "page_count"){ sv = "1" }
+        wr = smk("health_auto", sv)
+        inj = "click:hauto"
+      }
+      ?n==1536{
+        wr = smk("health_off", str_int(har))
+        inj = "click:cacheclear"
+      }
+      ?n==1542{
+        wr = smk("cache_clear", left)
         go = 0
       }
     }
@@ -1784,6 +1912,19 @@ f/main()>U/io,fs{
           ev = (inj)
           inj = ""
         }
+        ?ev=="none"{
+          ?har==1{
+            ?i==0{
+              ?str_len(hview)>0{
+                hrc = hrc + 1
+                ?hrc>=hth{
+                  hrc = 0
+                  ev = str_concat("click:dba.", hview)
+                }
+              }
+            }
+          }
+        }
       }
       act = 0
       ?str_slice(ev, 0, 4)=="key:"{
@@ -1799,6 +1940,8 @@ f/main()>U/io,fs{
       ?ev=="click:cnnew"{ act = 53 }
       ?str_slice(ev, 0, 9)=="click:cd."{ act = 54 }
       ?ev=="click:cfbrowse"{ act = 55 }
+      ?ev=="click:cdtls"{ act = 105 }
+      ?ev=="click:cdrole"{ act = 105 }
       ?ev=="click:cftest"{ act = 56 }
       ?ev=="click:cfsave"{ act = 57 }
       ?ev=="click:cfdel"{ act = 58 }
@@ -1817,7 +1960,19 @@ f/main()>U/io,fs{
         }
       }
       ?str_slice(ev, 0, 10)=="click:tab."{ act = 11 }
-      ?str_slice(ev, 0, 11)=="click:tabx."{ act = 13 }
+      ?str_slice(ev, 0, 11)=="click:tabx."{
+        act = 13
+        ?lattice.part(tpn, ",", json_parse(str_slice(ev, 11, str_len(ev))))=="1"{
+          act = 0
+          left = "pinned tab: unpin it first (palette: Tab: pin / unpin)"
+          okk = 0
+          dirty = 1
+        }
+      }
+      ?ev=="click:tabpin"{ act = 106 }
+      ?ev=="click:tfcycle"{ act = 107 }
+      ?ev=="click:hauto"{ act = 108 }
+      ?ev=="click:cacheclear"{ act = 109 }
       ?ev=="click:open"{ act = 2 }
       ?ev=="key:ctrl+o"{ act = 2 }
       ?ev=="click:save"{ act = 3 }
@@ -2011,6 +2166,8 @@ f/main()>U/io,fs{
         drvn = lattice.drv()
         dn2 = (ep)
         ?drvn!="lattice"{ dn2 = lattice.conn_active() }
+        crole = lattice.trim_nl(lattice.run("conn_role"))
+        ?crole=="viewer"{ ro = 1 }
         out = lattice.ping()
         ok = lattice.is_ok(out)
         tree = ""
@@ -2060,6 +2217,10 @@ f/main()>U/io,fs{
         r = gui.send(gui.edit_set(gui.begin(), "cf_user", lattice.part(ln, "|", 5)))
         r = gui.send(gui.edit_set(gui.begin(), "cf_pass", ""))
         r = gui.send(gui.edit_set(gui.begin(), "cf_file", lattice.part(ln, "|", 6)))
+        copts = lattice.part(ln, "|", 8)
+        ctls = zcore.idx_of(zcore.tls_modes(), zcore.opt_get(copts, "tls"))
+        crl = zcore.idx_of(zcore.roles(), zcore.opt_get(copts, "role"))
+        r = gui.send(gui.edit_set(gui.begin(), "cf_ssh", zcore.opt_get(copts, "ssh")))
         cmsg = ""
         ?csel==0{ cmsg = "Built-in entry: pick New connection to add another server." }
         dirty = 1
@@ -2075,6 +2236,9 @@ f/main()>U/io,fs{
         r = gui.send(gui.edit_set(gui.begin(), "cf_user", ""))
         r = gui.send(gui.edit_set(gui.begin(), "cf_pass", ""))
         r = gui.send(gui.edit_set(gui.begin(), "cf_file", ""))
+        r = gui.send(gui.edit_set(gui.begin(), "cf_ssh", ""))
+        ctls = 0
+        crl = 0
         r = gui.send(gui.focus(gui.begin(), cv, "cf_name"))
         dirty = 1
       }
@@ -2107,8 +2271,17 @@ f/main()>U/io,fs{
           rec = str_concat(rec, str_concat("|", gui.cell(0)))
           r = gui.send(gui.edit_get(gui.begin(), "cf_file"))
           rec = str_concat(rec, str_concat("|", gui.cell(0)))
+          r = gui.send(gui.edit_get(gui.begin(), "cf_ssh"))
+          rec = str_concat(rec, str_concat("|", zcore.opts_make(ctls, crl, gui.cell(0))))
           dirty = 1
         }
+      }
+      ?act==105{
+        ?ev=="click:cdtls"{ ctls = ctls + 1 }
+        ?ctls>5{ ctls = 0 }
+        ?ev=="click:cdrole"{ crl = crl + 1 }
+        ?crl>2{ crl = 0 }
+        dirty = 1
       }
       ?act==56{
         out = lattice.conn_test(rec)
@@ -2357,6 +2530,7 @@ f/main()>U/io,fs{
       }
       ?act==92{
         ro = (1 - ro)
+        ?crole=="viewer"{ ro = 1 }
         left = "read-only mode off"
         ?ro==1{ left = "read-only mode on: only SELECT-style statements run" }
         okk = 1
@@ -2560,6 +2734,7 @@ f/main()>U/io,fs{
           ?drvn=="lattice"{ body = "DBA views are not available for the lattice driver" }
           ?drvn!="lattice"{
             body = lattice.run(str_concat("dba_sql ", tmpv))
+            hview = (tmpv)
             tgt = "sql"
             inj = "click:run"
           }
@@ -2576,8 +2751,47 @@ f/main()>U/io,fs{
         ?tgt=="sql"{ rtab = 0 }
         dirty = 1
       }
+      ?act==106{
+        tmpv = "1"
+        ?lattice.part(tpn, ",", tact)=="1"{ tmpv = "0" }
+        tpn = zcore.slot_set(tpn, ",", tact, tmpv)
+        left = "tab pinned"
+        ?tmpv=="0"{ left = "tab unpinned" }
+        okk = 1
+        dirty = 1
+      }
+      ?act==107{
+        tview = tview + 1
+        ?tview>2{ tview = 0 }
+        tmpv = "all"
+        ?tview==1{ tmpv = "tables" }
+        ?tview==2{ tmpv = "views" }
+        wr = lattice.tools_text("typef_set", tmpv)
+        left = str_concat("explorer shows ", tmpv)
+        okk = 1
+        inj = "click:refresh"
+        dirty = 1
+      }
+      ?act==108{
+        har = (1 - har)
+        left = "health auto-refresh off"
+        ?har==1{
+          left = "health auto-refresh on: re-runs the last DBA view every few seconds"
+          ?str_len(hview)==0{ left = "health auto-refresh on: open a DBA view first (palette: DBA: ...)" }
+        }
+        hrc = 0
+        okk = 1
+        dirty = 1
+      }
+      ?act==109{
+        wr = lattice.run("cache_clear")
+        left = "schema cache cleared"
+        okk = 1
+        dirty = 1
+      }
       ?act==98{
-        ck = (1 - ck)
+        ck = (ck + 1)
+        ?ck>2{ ck = 0 }
         dirty = 1
       }
       ?act==99{
@@ -2994,6 +3208,10 @@ f/main()>U/io,fs{
             tob = (nv)
             inj = "click:tfilter"
           }
+          ?pm==32{
+            tnm = zcore.slot_set(tnm, ";", tact, zcore.safe_label(nv))
+            left = "tab renamed"
+          }
           ?pm==28{
             tmpv = zcore.time_range(drvn, nv, zcore.pick_time_col(tsv))
             ?str_len(nv)==0{
@@ -3240,8 +3458,17 @@ f/main()>U/io,fs{
         ?ro==1{
           ?zcore.is_read_only(q)==0{ ro2 = 1 }
         }
+        ?crole=="editor"{
+          ?zcore.is_ddl(q)==1{ ro2 = 2 }
+        }
         nm2 = ""
         ?ro2==0{ nm2 = zcore.params(q) }
+        ?ro2==2{
+          rn = 0
+          left = "role editor: DDL and privilege changes need the admin role (connection settings)"
+          okk = 0
+          dirty = 1
+        }
         ?ro2==1{
           rn = 0
           left = "read-only mode: only SELECT-style statements run (palette: Read-only mode)"
@@ -3374,6 +3601,8 @@ f/main()>U/io,fs{
             ?kc<5{ e4 = (e5) }
             e5 = ""
             ntab = (ntab - 1)
+            tnm = zcore.slot_del(tnm, ";", kc, "")
+            tpn = zcore.slot_del(tpn, ",", kc, "0")
             ?tact>kc{ tact = (tact - 1) }
             ?tact>(ntab - 1){ tact = (ntab - 1) }
           }
@@ -3551,6 +3780,6 @@ f/main()>U/io,fs{
   wr = write_file(str_concat(sdir, "/tab3.sql"), e3)
   wr = write_file(str_concat(sdir, "/tab4.sql"), e4)
   wr = write_file(str_concat(sdir, "/tab5.sql"), e5)
-  wr = write_file(str_concat(sdir, "/meta"), str_concat(str_int(ntab), str_concat("\n", str_int(tact))))
+  wr = write_file(str_concat(sdir, "/meta"), str_concat(str_int(ntab), str_concat("\n", str_concat(str_int(tact), str_concat("\n", str_concat(tpn, str_concat("\n", tnm)))))))
   r = gui.send(gui.shutdown(gui.begin()))
 }

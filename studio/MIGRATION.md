@@ -98,7 +98,15 @@ palette, results, tree). The remaining glue belongs to the **todo** rows (create
 | `timing_histogram_ascii` | done | per-session durations (not persisted across restarts, unlike the Rust history) |
 | Formatted explain (`explain_format.rs`) | partial | "DBA: Explain as a tree": sqlite plan tree (verified end to end) and postgres-style text plans with relative time bars (selftest only). The boxes / funnel views are not ported. Note: sqlite 3.4x prints EXPLAIN QUERY PLAN as text even with `-json`; `lattice.sh` converts it |
 | `cli_tools` dump / restore | partial | palette "Backup: dump / dump schema / restore": sqlite (`.dump`, verified), postgres (`pg_dump` / `psql`) and mysql (`mysqldump` / `mysql`) **untested**; tool lookup = PATH + `/usr/lib/postgresql/*/bin` etc., no per-tool path override; restore is refused in read-only mode |
-| Still todo | todo | roles viewer / admin gate, `schema_cache`, pie chart, tab rename / pin, explorer type filter, saved-query folders, http engines / oauth, health auto-refresh, TLS options, tunnel in the connection dialog |
+| Connection options: TLS, role, SSH tunnel | done | 9th connection field `opts` (`tls=..;role=..;ssh=..`), editable in the connection dialog. TLS maps to `PGSSLMODE` / `--ssl-mode` / `--secure`; the tunnel (`ssh -N -L`, bridge-managed, deterministic local port) is opened lazily by `lattice.sh` before the first query / transaction / dump. **Verified with fake `psql`, `mysql` and `ssh` on PATH** (arguments, env, tunnel list) and earlier with a real local sshd; no real postgres / mysql server was reached. `tls=verify-*` needs the CA configured on the client side; there is no CA path field |
+| Roles (viewer / editor / admin) | done | `viewer` forces read-only mode (toggle refused), `editor` blocks DDL / privilege statements (`zcore.is_ddl`), `admin` is unrestricted. Enforced in the editor run path only; statements arriving through the pending-edit / migration / restore paths are not checked against `editor` (viewer is covered by read-only mode in the run path and restore) |
+| Pie chart | partial | "Share" chart: 100% stacked bar with a legend and percentages (no real pie: the host has no arc primitive) |
+| Tab rename / pin | done | palette; names (14 chars) and pins persist in the session; pinned tabs cannot be closed |
+| Explorer type filter | done | all / tables / views (sqlite, postgres, duckdb, mysql, clickhouse queries; **only sqlite executed**); "show system objects" not ported |
+| Saved-query folders | done | `folder/name` when saving (one level); palette lists `Query: folder/name` |
+| Health auto-refresh | done | toggle re-runs the last DBA view every `ZAP_STUDIO_HEALTH_TICKS` loop ticks (default 150) |
+| `schema_cache` | partial | file cache of schemas / tables / columns per connection (TTL `ZAP_STUDIO_CACHE_TTL`, default 300 s), cleared on refresh and after DDL run through the editor. It speeds up the explorer; it is not the Rust in-memory structure used by completion |
+| Still todo | todo | http engines / oauth (the Rust talked to ClickHouse over HTTP; Studio uses `clickhouse-client`), explorer "show system objects", CA path / client certificates for TLS |
 
 ## IDE crates (out of scope since the user decision: database only)
 
