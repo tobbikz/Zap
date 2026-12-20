@@ -191,13 +191,13 @@ LIMIT 500;
 
 ## mysql health-overview
 SELECT VARIABLE_NAME AS metric, VARIABLE_VALUE AS value
-FROM information_schema.GLOBAL_STATUS
+FROM performance_schema.global_status
 WHERE VARIABLE_NAME IN (
   'Threads_connected','Threads_running','Uptime','Questions','Slow_queries'
 )
 UNION ALL
 SELECT VARIABLE_NAME, VARIABLE_VALUE
-FROM information_schema.GLOBAL_VARIABLES
+FROM performance_schema.global_variables
 WHERE VARIABLE_NAME = 'max_connections'
 ORDER BY metric;
 
@@ -223,7 +223,7 @@ LIMIT 100;
 
 ## mysql health-innodb
 SELECT VARIABLE_NAME AS metric, VARIABLE_VALUE AS value
-FROM information_schema.GLOBAL_STATUS
+FROM performance_schema.global_status
 WHERE VARIABLE_NAME IN (
   'Innodb_buffer_pool_read_requests','Innodb_buffer_pool_reads',
   'Innodb_buffer_pool_pages_dirty','Innodb_row_lock_current_waits',

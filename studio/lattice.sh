@@ -15,6 +15,8 @@
 #                              (ZAP_STUDIO_ACTIVE); drivers: lattice (default) | sqlite | postgres | mysql | clickhouse | duckdb via their CLIs
 #   lattice.sh dbs | schemas DB | tables DB.SCHEMA | columns DB.SCHEMA.TABLE     -> one entry per line
 set -u
+# duckdb switches to an agent-oriented output when it sees an agent env var; Studio needs plain JSON
+unset CURSOR_AGENT
 HOST="${LAT_HOST:-127.0.0.1}"
 PORT="${LAT_PORT:-17540}"
 CLIENT="${LAT_INTENT_CLIENT:-$HOME/Projects/Lyn-DB/tools/intent_tcp_client.py}"
@@ -67,7 +69,16 @@ qplanj() {
     printf "%s{\"id\":%d,\"parent\":%d,\"notused\":0,\"detail\":\"%s\"}", (NR > 2 ? "," : "["), id, par, line
   } END { print "]" }'
 }
-errj() { jq -nc --arg e "$(printf '%s' "$1" | sed 's/^Parse error in [0-9a-z ]*argument: //; s/^Error: in prepare, //')" '{ok: false, error: $e}'; }
+errj() {
+  m=$(printf '%s' "$1" | sed 's/^Parse error in [0-9a-z ]*argument: //; s/^Error: in prepare, //')
+  case "$m" in
+    *pg_stat_statements*"does not exist"*) m="$m
+hint: add pg_stat_statements to shared_preload_libraries, restart postgres, then CREATE EXTENSION pg_stat_statements in this database" ;;
+    *performance_schema*|*"Unknown table 'global_status'"*) m="$m
+hint: needs MySQL 5.7+/8.x with performance_schema enabled" ;;
+  esac
+  jq -nc --arg e "$m" '{ok: false, error: $e}'
+}
 # CSV / TSV (header line first) -> JSON array of objects (numbers inferred, NULL -> null for TSV)
 tabj() {
   python3 -c '
@@ -280,13 +291,14 @@ case "${1:-}" in
     SO=""; [ "${3:-}" = schema ] && SO=1
     if [ "$1" = dump_db ]; then
       case "$DRV" in
-        sqlite) need sqlite3; if [ -n "$SO" ]; then "$B" "$CF" .schema > "$P" 2>&1; else "$B" "$CF" .dump > "$P" 2>&1; fi ;;
-        postgres) need pg_dump; PGPASSWORD="$CW" "$B" -h "${CH:-127.0.0.1}" -p "${CP:-5432}" -U "${CU:-postgres}" -d "${CD:-postgres}" --no-owner --no-acl ${SO:+--schema-only} -f "$P" 2>&1 ;;
-        mysql) need mysqldump; [ -n "$CD" ] || { echo "select a database first (connection database field)"; exit 0; }; MYSQL_PWD="$CW" "$B" $MYSSL -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" ${SO:+--no-data} "$CD" > "$P" 2>&1 ;;
+        sqlite) need sqlite3; if [ -n "$SO" ]; then "$B" "$CF" .schema > "$P" 2> "$P.err"; else "$B" "$CF" .dump > "$P" 2> "$P.err"; fi ;;
+        postgres) need pg_dump; PGPASSWORD="$CW" "$B" -h "${CH:-127.0.0.1}" -p "${CP:-5432}" -U "${CU:-postgres}" -d "${CD:-postgres}" --no-owner --no-acl ${SO:+--schema-only} -f "$P" 2> "$P.err" ;;
+        mysql) need mysqldump; GP=""; "$B" --help 2>&1 | grep -q set-gtid-purged && GP=--set-gtid-purged=OFF; [ -n "$CD" ] || { echo "select a database first (connection database field)"; exit 0; }; MYSQL_PWD="$CW" "$B" $MYSSL -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" ${SO:+--no-data} $GP "$CD" > "$P" 2> "$P.err";;
         *) echo "dump is available for sqlite, postgres and mysql (driver: $DRV)"; exit 0 ;;
       esac
       rc=$?
-      [ $rc -eq 0 ] && echo "dumped ${SO:+schema of }$DRV database to $P ($(wc -c < "$P" | tr -d ' ') bytes)" || echo "dump failed (exit $rc): $(head -c 400 "$P")"
+      [ $rc -eq 0 ] && echo "dumped ${SO:+schema of }$DRV database to $P ($(wc -c < "$P" | tr -d ' ') bytes)" || echo "dump failed (exit $rc): $(head -c 400 "$P.err")"
+      rm -f "$P.err"
     else
       [ -f "$P" ] || { echo "no such file: $P"; exit 0; }
       case "$DRV" in

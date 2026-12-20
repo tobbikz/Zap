@@ -1239,7 +1239,7 @@ i/lattice
 
 .f/cdc_lag_sql(d: S) > S {
   ?d=="postgres"{ ^"SELECT client_addr, state, sent_lsn, write_lsn, flush_lsn, replay_lsn,\n  pg_wal_lsn_diff(sent_lsn, replay_lsn) AS replay_lag_bytes\nFROM pg_stat_replication;\n" }
-  ?d=="mysql"{ ^"SHOW SLAVE STATUS; -- or SHOW REPLICA STATUS (MySQL 8.0.22+)\n" }
+  ?d=="mysql"{ ^"SHOW REPLICA STATUS; -- MySQL before 8.0.22 / MariaDB: SHOW SLAVE STATUS\n" }
   ^"-- replication / CDC lag is available for postgres and mysql only\n"
 }
 

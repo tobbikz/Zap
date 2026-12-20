@@ -1,0 +1,35 @@
+m/e2e_gen
+i/lattice
+i/zcore
+
+/// prints the SQL Studio generates for the driver in $E2E_DRV, one `@@name` block each
+/// (used by scripts/zap_engines_e2e.sh to run it against real engines)
+f/main()>U/io{
+  d := env_get("E2E_DRV")
+  t := env_get("E2E_TABLE")
+  c := env_get("E2E_TCOL")
+  print("@@tr7d")
+  print(zcore.time_range(d, "7d", c))
+  print("@@trtoday")
+  print(zcore.time_range(d, "today", c))
+  print("@@tryest")
+  print(zcore.time_range(d, "yesterday", c))
+  print("@@trdates")
+  print(zcore.time_range(d, "2026-01-01..2026-12-31", c))
+  print("@@tr24h")
+  print(zcore.time_range(d, "24h", c))
+  print("@@mvac")
+  print(zcore.maintenance_sql(d, "vacuum", t))
+  print("@@mana")
+  print(zcore.maintenance_sql(d, "analyze", t))
+  print("@@mrei")
+  print(zcore.maintenance_sql(d, "reindex", t))
+  print("@@mfull")
+  print(zcore.maintenance_sql(d, "vacuumfull", t))
+  print("@@kill")
+  print(zcore.kill_sql(d, "cancel", "999999"))
+  print("@@audit")
+  print(zcore.privilege_audit_sql(d, env_get("E2E_USER")))
+  print("@@cdc")
+  print(zcore.cdc_lag_sql(d))
+}
