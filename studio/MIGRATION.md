@@ -20,7 +20,7 @@ Status words:
 | `persona.rs`: `is_destructive_ddl`, confirm | done | `zcore.is_destructive`, "Run anyway / Cancel" |
 | `persona.rs`: `mask_pii_*` | done | `zcore.mask_cell / mask_grid`, palette "Mask PII" |
 | `persona.rs`: read-only guard (`is_read_only_sql`) | done | `zcore.is_read_only`, palette "Read-only mode (toggle)" |
-| `persona.rs`: viewer hides DDL, admin gate, `reload_persona_config` | todo | |
+| `persona.rs`: viewer / admin gate | done | roles viewer / editor / admin per connection (see DBA batch); `reload_persona_config` todo, viewer does not hide DDL palette entries, it blocks them |
 | `export_csv / export_json / to_sql_inserts` | done | `zcore.to_csv / to_json / to_inserts` + palette |
 | `to_markdown_filtered / export_markdown` | done | `zcore.to_markdown`, palette "Copy as Markdown" (cells are not pipe-escaped) |
 | `export_sql` (dump) | partial | palette "Copy as SQL dump": generic CREATE TABLE (numeric / text) + INSERTs of the current result; not a full-table dump |
@@ -31,10 +31,10 @@ Status words:
 | `engines.rs`, `alt_engines.rs` | done / untested | `lattice.sh` drivers: sqlite **tested**; lattice **tested**; postgres / mysql / clickhouse / duckdb via their CLIs (binaries not installed here, only the converters are tested) |
 | `http_engines.rs` (ClickHouse HTTP / cloud), `oauth.rs` | todo | |
 | SSH tunnels (`uses_ssh_tunnel`, `url_via`) | done | bridge `tunnel_open` (real `ssh -N -L`, waits for the local port, `ZAP_STUDIO_SSH` override); palette "SSH tunnel: open / close / list". **Verified against a temporary local sshd (HTTP 200 through the forward).** Not wired into the connection dialog: you open the tunnel, then connect to `127.0.0.1:LOCALPORT`. TLS options (`tls_required`, `verifies_tls_chain`, `accepts_invalid_certs`) still todo |
-| `cli_tools.rs`, `driver_supports_dump_restore`, `pg_dump / restore` | todo | |
+| `cli_tools.rs`, `driver_supports_dump_restore`, `pg_dump / restore` | partial | see DBA batch: sqlite verified, postgres / mysql untested |
 | `er_canvas.rs`, `parse_er_edges` | done | `zcore.er_layout`, ER tab |
-| `result_chart.rs` | partial | bar and line charts (button in the Chart tab toggles); pie / histogram, choosing value / category columns todo |
-| `explain_format.rs`, `explain_cost_hint` | partial | palette "Explain" shows the raw plan; formatted tree / cost hint todo |
+| `result_chart.rs` | partial | bars, line, share (stacked bar); no real pie / histogram, no value / category column chooser |
+| `explain_format.rs`, `explain_cost_hint` | partial | tree view + cost hints done; boxes / funnel views todo |
 | `snippets.rs`, `insert_recipe / list_recipes_text` | done | snippets + seeded recipes |
 | `import_csv_file` | done | palette "Import CSV as SQL" |
 | `datagrip.rs`, `import_datagrip` | done | palette "Import DataGrip connections" |
@@ -43,7 +43,8 @@ Status words:
 | query history, multi-result tabs | done | |
 | `bookmark_current_sql / delete_bookmark / rename_bookmark` | partial | add / load done (`tools.sh bm_*`); rename / delete from the UI todo |
 | `save_query_file`, `set_queries_dir` | done | palette "Query: save to a file" -> `~/.config/zap-studio/queries` (`ZAP_STUDIO_QUERIES`), saved queries listed in the palette |
-| saved-query folders, `sync_queries_push / pull` | todo | |
+| saved-query folders | done | `folder/name` |
+| `sync_queries_push / pull` | todo | |
 | `generate_schema_diff_ddl`, `schema_diff_prompt_seed` | done | `zcore.schema_diff`, table menu "Mark for compare / Compare with marked table" (column level; drops stay commented) |
 | `run_data_compare`, `data_compare_prompt_seed` | partial | `zcore.data_diff` writes EXCEPT / COUNT statements into the editor; not executed automatically |
 | `begin_transaction / commit / rollback` | done / partial | palette "Transaction: begin (manual commit) / commit / rollback": `bridge.py` keeps one `sqlite3` process open, so several Run clicks share the transaction; the status bar shows MANUAL TX. **Tested on sqlite.** The postgres (`psql`) and mysql paths exist but are untested; lattice / duckdb / clickhouse are refused. Also "Run all in a transaction" for a single script. No toolbar buttons yet; an open transaction is rolled back when Studio quits |
@@ -51,16 +52,19 @@ Status words:
 | editable grid: `pending_inserts*`, `delete_sql_for_*`, `insert_blank_row`, `set_cell_null`, `paste_tsv_*`, `undo_last_cell_edit`, `delete_result_row` | done / partial | cell menu: "Set cell to NULL", "Stage DELETE of this row", "Stage a blank INSERT"; palette: "Edits: undo the last pending change", "paste clipboard rows as INSERTs". Pending statements are SQL text (blank INSERT is all NULL, to be edited via show pending / UPDATE); there is no in-grid blank row, and undo does not revert the grid display |
 | title-bar quick actions (Auto / Commit / Rollback, Explain, Staging, Apply N) | done | `toolbar` in `studio.lyn`, shown when the window is wider than 1100 px; text buttons, no icons |
 | `move_cell*`, `snap_cursor_to_filter`, `row_matches_filter`, `wide_cell_text` | partial | grid navigation / filter done; wide-cell viewer todo |
-| `schema_cache.rs` (autocomplete / tree cache) | todo | Studio reads the catalog on demand |
+| `schema_cache.rs` (autocomplete / tree cache) | partial | file cache for the explorer, see DBA batch; no in-memory cache for completion |
 | table-data filters: `build_table_data_sql(_ex)`, `active_table_where / order_by` | done | palette "Table: filter rows (WHERE)" / "Table: order by" rebuild the table query and run it |
-| `time_range_predicate`, `guess_time_column`, `active_table_time_range` | todo | |
+| `time_range_predicate`, `guess_time_column`, `active_table_time_range` | done | see DBA batch |
 | explorer: expand / collapse selected, collapse all | done | context menu + palette "Collapse the navigator" |
-| explorer: type filter, show system, collapse others, `ensure_explorer_visible`, `jump_to_table`, `remember_table`, `jump_recent_key` | todo | |
+| explorer: type filter | done | all / tables / views |
+| explorer: show system, collapse others, `ensure_explorer_visible`, `jump_to_table`, `remember_table`, `jump_recent_key` | todo | |
 | tabs: `new_query_tab`, `close_active_tab`, `select_tab`, `next_tab / prev_tab` | done | up to 6 tabs, session restore on start |
-| tabs: `rename_active_tab`, `toggle_pin_active_tab`, `quit_warning`, `flush_active_tab` | todo | |
+| tabs: `rename_active_tab`, `toggle_pin_active_tab` | done | |
+| tabs: `quit_warning`, `flush_active_tab` | todo | unsaved-changes warning on exit |
 | session restore | done | tabs + active tab saved on exit, restored on start (`ZAP_STUDIO_SESS`) |
-| health / activity tab, `mark_stale_health`, `peek_kill_session_pid`, `selected_admin_action`, maintenance (`preview_maintenance`, `selected_maintenance_table`), `request_query_cancel` | todo | cancel needs a bridge-managed query process |
-| `export_explore_pack(_to)`, `show_quality_strip`, `timing_histogram_ascii`, `selection_properties_strip` | partial | column stats strip done; the others todo |
+| health / activity views, `peek_kill_session_pid`, maintenance, kill / cancel statements | done | DBA batch; `request_query_cancel` (cancel a running Studio query) todo: needs a bridge-managed query process |
+| `show_quality_strip`, `timing_histogram_ascii`, column stats strip | done | |
+| `export_explore_pack(_to)`, `selection_properties_strip` | todo | the result-pack folder export covers the data part only |
 | migrations: `save_migration_file`, `migration_journal_path`, `dry_run_migration_file`, `latest_migration_path`, `migration_status` | done | palette "Migration: save / status / dry run (rolled back) / apply (transaction)"; files in `migrations/` with a `.journal`. Dry run and apply need a driver with transactions (not Lattice) |
 | `format_active_sql / format_sql_light` | done | palette "Format SQL" |
 | `statement_at_cursor_text / statement_range_at_cursor` | done | |
