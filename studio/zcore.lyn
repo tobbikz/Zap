@@ -1567,3 +1567,395 @@ i/lattice
   ?str_len(s)>0{ ^str_concat("\"", str_concat(s, str_concat("\".\"", str_concat(t, "\"")))) }
   ^str_concat("\"", str_concat(t, "\""))
 }
+
+.f/hashes(n: I) > S {
+  out := ""
+  k := 0
+  @k<n{
+    out = str_concat(out, "#")
+    k = k + 1
+  }
+  ^out
+}
+
+.f/padl(s: S, w: I) > S {
+  out := s
+  @str_len(out)<w{ out = str_concat(" ", out) }
+  ^out
+}
+
+.f/padr(s: S, w: I) > S {
+  out := s
+  @str_len(out)<w{ out = str_concat(out, " ") }
+  ^out
+}
+
+/// ASCII histogram of query durations; `msl` = one integer millisecond value per line, newest first
+.f/timing_histogram(msl: S) > S {
+  msl = lattice.trim_nl(msl)
+  n := lattice.nlines(msl)
+  ?str_len(msl)==0{ ^"no timed queries yet - run some SQL first" }
+  ?n>40{ n = 40 }
+  e0 := 10
+  e1 := 50
+  e2 := 100
+  e3 := 250
+  e4 := 500
+  e5 := 1000
+  e6 := 2500
+  e7 := 5000
+  e8 := 10000
+  c0 := 0
+  c1 := 0
+  c2 := 0
+  c3 := 0
+  c4 := 0
+  c5 := 0
+  c6 := 0
+  c7 := 0
+  c8 := 0
+  c9 := 0
+  k := 0
+  v := 0
+  sum := 0
+  mx := 0
+  used := 0
+  s := ""
+  @k<n{
+    s = lattice.nth(msl, k)
+    ?is_num(s)==1{
+      v = json_parse(s)
+      ?v>0{
+        used = used + 1
+        sum = sum + v
+        ?v>mx{ mx = (v) }
+        ?v<=e0{ c0 = c0 + 1 }
+        ?v>e0{
+          ?v<=e1{ c1 = c1 + 1 }
+          ?v>e1{
+            ?v<=e2{ c2 = c2 + 1 }
+            ?v>e2{
+              ?v<=e3{ c3 = c3 + 1 }
+              ?v>e3{
+                ?v<=e4{ c4 = c4 + 1 }
+                ?v>e4{
+                  ?v<=e5{ c5 = c5 + 1 }
+                  ?v>e5{
+                    ?v<=e6{ c6 = c6 + 1 }
+                    ?v>e6{
+                      ?v<=e7{ c7 = c7 + 1 }
+                      ?v>e7{
+                        ?v<=e8{ c8 = c8 + 1 }
+                        ?v>e8{ c9 = c9 + 1 }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    k = k + 1
+  }
+  ?used==0{ ^"no timed queries yet - run some SQL first" }
+  top := c0
+  ?c1>top{ top = (c1) }
+  ?c2>top{ top = (c2) }
+  ?c3>top{ top = (c3) }
+  ?c4>top{ top = (c4) }
+  ?c5>top{ top = (c5) }
+  ?c6>top{ top = (c6) }
+  ?c7>top{ top = (c7) }
+  ?c8>top{ top = (c8) }
+  ?c9>top{ top = (c9) }
+  out := str_concat("query timing - last ", str_concat(str_int(used), " runs (ms)"))
+  out = lattice.joinl(out, hrow("<=10", c0, top))
+  out = lattice.joinl(out, hrow("11-50", c1, top))
+  out = lattice.joinl(out, hrow("51-100", c2, top))
+  out = lattice.joinl(out, hrow("101-250", c3, top))
+  out = lattice.joinl(out, hrow("251-500", c4, top))
+  out = lattice.joinl(out, hrow("501-1000", c5, top))
+  out = lattice.joinl(out, hrow("1001-2500", c6, top))
+  out = lattice.joinl(out, hrow("2501-5000", c7, top))
+  out = lattice.joinl(out, hrow("5001-10000", c8, top))
+  out = lattice.joinl(out, hrow(">10000", c9, top))
+  ^lattice.joinl(out, str_concat("avg ", str_concat(str_int(sum / used), str_concat(" ms, max ", str_concat(str_int(mx), " ms")))))
+}
+
+.f/hrow(label: S, c: I, top: I) > S {
+  w := 0
+  ?top>0{ w = (c * 24 / top) }
+  ?c>0{
+    ?w<1{ w = 1 }
+  }
+  ^str_concat(padl(label, 11), str_concat(" |", str_concat(padr(hashes(w), 24), str_concat(" ", str_int(c)))))
+}
+
+/// value of `key` inside a plan line, up to the next space or `)`
+.f/plan_field(line: S, key: S) > S {
+  i := lattice.index_of(line, key)
+  ?i<0{ ^"" }
+  rest := str_slice(line, i + str_len(key), str_len(line))
+  n := str_len(rest)
+  e := 0
+  c := ""
+  go := 1
+  @go==1{
+    ?e>=n{ go = 0 }
+    ?go==1{
+      c = str_slice(rest, e, e + 1)
+      ?c==" "{ go = 0 }
+      ?c==")"{ go = 0 }
+      ?go==1{ e = e + 1 }
+    }
+  }
+  ^str_slice(rest, 0, e)
+}
+
+/// text after the last ".." (the end of a cost / time range)
+.f/range_end(s: S) > S {
+  i := lattice.index_of(s, "..")
+  ?i<0{ ^s }
+  ^str_slice(s, i + 2, str_len(s))
+}
+
+.f/before(s: S, sep: S) > S {
+  i := lattice.index_of(s, sep)
+  ?i<0{ ^s }
+  ^str_slice(s, 0, i)
+}
+
+.f/after(s: S, sep: S) > S {
+  i := lattice.index_of(s, sep)
+  ?i<0{ ^"" }
+  ^str_slice(s, i + str_len(sep), str_len(s))
+}
+
+/// leading spaces of a line
+.f/lead(s: S) > I {
+  n := str_len(s)
+  k := 0
+  @k<n{
+    ?str_slice(s, k, k + 1)!=" "{ ^k }
+    k = k + 1
+  }
+  ^n
+}
+
+/// node name of a plan line: cut at " (cost=" / " (actual" and drop the "->" arrow
+.f/plan_node(line: S) > S {
+  t := str_slice(line, lead(line), str_len(line))
+  i := lattice.index_of(t, " (cost=")
+  ?i>=0{ t = str_slice(t, 0, i) }
+  j := lattice.index_of(t, " (actual")
+  ?j>=0{ t = str_slice(t, 0, j) }
+  ?str_slice(t, 0, 2)=="->"{ t = str_slice(t, 2, str_len(t)) }
+  k := 0
+  @str_slice(t, k, k + 1)==" "{ k = k + 1 }
+  ^str_slice(t, k, str_len(t))
+}
+
+/// tree view of an EXPLAIN result grid: sqlite (id / parent / detail rows) or text plans (postgres style)
+.f/explain_tree(d: S, tsv: S) > S {
+  tsv = lattice.trim_nl(tsv)
+  n := lattice.nlines(tsv)
+  ?n<3{ ^"run Explain first: the grid is empty" }
+  hdr := lattice.nth(tsv, 0)
+  out := "== Plan tree =="
+  r := 2
+  ln := ""
+  dp := 0
+  par := ""
+  k := 0
+  nd := 0
+  pad := ""
+  ?lattice.part(hdr, "\t", 0)=="id"{
+    ?lattice.part(hdr, "\t", 1)=="parent"{
+      ids := "|"
+      dps := "|"
+      @r<n{
+        ln = lattice.nth(tsv, r)
+        par = lattice.part(ln, "\t", 1)
+        dp = 0
+        ?par!="0"{
+          i := lattice.index_of(ids, str_concat("|", str_concat(par, "|")))
+          ?i>=0{ dp = json_parse(lattice.part(dps, "|", lattice.nparts(str_slice(ids, 0, i + 1), "|") - 1)) + 1 }
+        }
+        ids = str_concat(ids, str_concat(lattice.part(ln, "\t", 0), "|"))
+        dps = str_concat(dps, str_concat(str_int(dp), "|"))
+        pad = ""
+        k = 0
+        @k<dp{
+          pad = str_concat(pad, "   ")
+          k = k + 1
+        }
+        out = lattice.joinl(out, str_concat(pad, str_concat("|- ", lattice.part(ln, "\t", 3))))
+        r = r + 1
+      }
+      ^out
+    }
+  }
+  nodes := ""
+  mx := 0
+  v := 0
+  t := ""
+  @r<n{
+    ln = lattice.nth(tsv, r)
+    ?lattice.index_of(ln, "(cost=")>=0{
+      t = range_end(plan_field(ln, "actual time="))
+      ?str_len(t)==0{ t = range_end(plan_field(ln, "cost=")) }
+      v = fixed(t)
+      ?v>mx{ mx = (v) }
+      nodes = lattice.joinl(nodes, str_concat(str_int(lead(ln) / 2), str_concat("|", str_concat(plan_node(ln), str_concat("|", str_concat(t, str_concat("|", str_int(v))))))))
+    }
+    r = r + 1
+  }
+  ?str_len(nodes)==0{ ^lattice.joinl(out, "(no cost lines found: this engine returns a plan the tree view cannot parse)") }
+  nd = lattice.nlines(nodes)
+  k = 0
+  w := 0
+  @k<nd{
+    ln = lattice.nth(nodes, k)
+    dp = json_parse(lattice.part(ln, "|", 0))
+    pad = ""
+    r = 0
+    @r<dp{
+      pad = str_concat(pad, "|  ")
+      r = r + 1
+    }
+    w = 0
+    ?mx>0{ w = (json_parse(lattice.part(ln, "|", 3)) * 24 / mx) }
+    ?w<1{ w = 1 }
+    out = lattice.joinl(out, str_concat(pad, str_concat("|- ", str_concat(padr(lattice.part(ln, "|", 1), 28), str_concat(" ", str_concat(padr(hashes(w), 24), str_concat(" ", lattice.part(ln, "|", 2))))))))
+    k = k + 1
+  }
+  ^lattice.joinl(out, "bars: relative actual time (or estimated cost when there is no ANALYZE)")
+}
+
+.f/all_digits(s: S) > I {
+  n := str_len(s)
+  k := 0
+  ?n==0{ ^0 }
+  @k<n{
+    ?lattice.index_of("0123456789", str_slice(s, k, k + 1))<0{ ^0 }
+    k = k + 1
+  }
+  ^1
+}
+
+.f/tr_col(d: S, c: S) > S {
+  ?d=="mysql"{ ^str_concat("`", str_concat(c, "`")) }
+  ?d=="clickhouse"{ ^str_concat("`", str_concat(c, "`")) }
+  ^str_concat("\"", str_concat(c, "\""))
+}
+
+.f/tr_ago(d: S, col: S, n: S, unit: S) > S {
+  u := "DAY"
+  ?unit=="hour"{ u = "HOUR" }
+  ?d=="mysql"{ ^str_concat(col, str_concat(" >= NOW() - INTERVAL ", str_concat(n, str_concat(" ", u)))) }
+  ?d=="clickhouse"{ ^str_concat(col, str_concat(" >= now() - INTERVAL ", str_concat(n, str_concat(" ", u)))) }
+  ?d=="duckdb"{ ^str_concat(col, str_concat(" >= now() - INTERVAL ", str_concat(n, str_concat(" ", u)))) }
+  ?d=="sqlite"{ ^str_concat(col, str_concat(" >= datetime('now', '-", str_concat(n, str_concat(" ", str_concat(unit, "s')"))))) }
+  ^str_concat(col, str_concat(" >= NOW() - INTERVAL '", str_concat(n, str_concat(" ", str_concat(unit, "s'")))))
+}
+
+/// `7d`, `24h`, `today`, `yesterday`, `2026-11-01..2026-11-27`, optionally `column - range`; "" when the spec is not understood
+.f/time_range(d: S, spec: S, defcol: S) > S {
+  spec = trim(spec)
+  ?str_len(spec)==0{ ^"" }
+  col := defcol
+  rg := spec
+  ?lattice.index_of(spec, " - ")>=0{
+    col = trim(before(spec, " - "))
+    rg = trim(after(spec, " - "))
+  }
+  ?str_len(col)==0{ ^"" }
+  c := tr_col(d, col)
+  rg = lattice.lower(rg)
+  ?lattice.index_of(rg, "..")>=0{
+    a := trim(before(rg, ".."))
+    b := trim(after(rg, ".."))
+    ?str_len(a)==0{ ^"" }
+    ?str_len(b)==0{ ^"" }
+    lo := str_concat(c, str_concat(" >= '", str_concat(a, "'")))
+    hi := str_concat(" AND ", str_concat(c, " < "))
+    ?d=="mysql"{ ^str_concat(lo, str_concat(hi, str_concat("DATE_ADD('", str_concat(b, "', INTERVAL 1 DAY)")))) }
+    ?d=="sqlite"{ ^str_concat(lo, str_concat(hi, str_concat("date('", str_concat(b, "', '+1 day')")))) }
+    ?d=="duckdb"{ ^str_concat(lo, str_concat(hi, str_concat("(DATE '", str_concat(b, "' + 1)")))) }
+    ?d=="clickhouse"{ ^str_concat(lo, str_concat(hi, str_concat("toDate('", str_concat(b, "') + 1")))) }
+    ^str_concat(c, str_concat(" >= '", str_concat(a, str_concat("'::timestamptz", str_concat(hi, str_concat("('", str_concat(b, "'::date + 1)")))))))
+  }
+  ?rg=="today"{
+    ?d=="mysql"{ ^str_concat(c, " >= CURDATE()") }
+    ?d=="sqlite"{ ^str_concat(c, " >= date('now')") }
+    ?d=="duckdb"{ ^str_concat(c, " >= current_date") }
+    ?d=="clickhouse"{ ^str_concat(c, " >= today()") }
+    ^str_concat(c, " >= date_trunc('day', NOW())")
+  }
+  ?rg=="yesterday"{
+    ?d=="mysql"{ ^str_concat(c, str_concat(" >= DATE_SUB(CURDATE(), INTERVAL 1 DAY) AND ", str_concat(c, " < CURDATE()"))) }
+    ?d=="sqlite"{ ^str_concat(c, str_concat(" >= date('now', '-1 day') AND ", str_concat(c, " < date('now')"))) }
+    ?d=="duckdb"{ ^str_concat(c, str_concat(" >= current_date - 1 AND ", str_concat(c, " < current_date"))) }
+    ?d=="clickhouse"{ ^str_concat(c, str_concat(" >= yesterday() AND ", str_concat(c, " < today()"))) }
+    ^str_concat(c, str_concat(" >= date_trunc('day', NOW() - INTERVAL '1 day') AND ", str_concat(c, " < date_trunc('day', NOW())")))
+  }
+  m := str_len(rg)
+  ?m>=2{
+    num := str_slice(rg, 0, m - 1)
+    u := str_slice(rg, m - 1, m)
+    ?all_digits(num)==1{
+      ?u=="d"{ ^tr_ago(d, c, num, "day") }
+      ?u=="h"{ ^tr_ago(d, c, num, "hour") }
+    }
+  }
+  ^""
+}
+
+/// first column of the result header that looks like a timestamp
+.f/pick_time_col(tsv: S) > S {
+  hdr := lattice.nth(tsv, 0)
+  nc := lattice.nparts(hdr, "\t")
+  k := 0
+  h := ""
+  @k<nc{
+    h = lattice.lower(lattice.part(hdr, "\t", k))
+    ?has(h, "created")==1{ ^lattice.part(hdr, "\t", k) }
+    ?has(h, "_at")==1{ ^lattice.part(hdr, "\t", k) }
+    ?has(h, "time")==1{ ^lattice.part(hdr, "\t", k) }
+    ?has(h, "date")==1{ ^lattice.part(hdr, "\t", k) }
+    ?h=="ts"{ ^lattice.part(hdr, "\t", k) }
+    k = k + 1
+  }
+  ^""
+}
+
+.f/trim(s: S) > S {
+  a := 0
+  b := str_len(s)
+  go := 1
+  ch := ""
+  @go==1{
+    go = 0
+    ?a<b{
+      ch = str_slice(s, a, a + 1)
+      ?ch==" "{
+        a = a + 1
+        go = 1
+      }
+    }
+  }
+  go = 1
+  @go==1{
+    go = 0
+    ?b>a{
+      ch = str_slice(s, b - 1, b)
+      ?ch==" "{
+        b = b - 1
+        go = 1
+      }
+    }
+  }
+  ^str_slice(s, a, b)
+}

@@ -94,7 +94,11 @@ palette, results, tree). The remaining glue belongs to the **todo** rows (create
 | `quality_strip`, `explain_cost_hint`, `cdc_lag_sql`, `privilege_audit_sql`, `lineage_from_er`, `naming_hint`, `codegen_struct` (Rust / TypeScript), `golden_diff`, `fanout_rowcount_assert`, `diagnose_pack`, `maintenance_sql`, `kill_sql`, `peek_kill_session_pid` | done | `zcore.*`, selftested; sqlite end-to-end in the smoke (maintenance, kill message, cdc message, lineage, codegen, pins, golden, quality, pack) |
 | Kill / cancel session | done | generates the statement into the editor, never runs it; from a typed id or the selected row |
 | Result pack export | done | folder with csv, json, sql, README |
-| Still todo | todo | roles viewer / admin gate, `schema_cache`, time-range filter, pie chart, formatted explain tree, tab rename / pin, explorer type filter, saved-query folders, `cli_tools` dump / restore, http engines / oauth, health auto-refresh, `timing_histogram_ascii` |
+| `time_range_predicate` | done | palette "Table: time range" (`7d`, `36h`, `today`, `yesterday`, `a..b`, `column - range`); picks the first timestamp-like column of the result; combined with the table WHERE filter. Selftested for postgres / sqlite / mysql; only sqlite executed |
+| `timing_histogram_ascii` | done | per-session durations (not persisted across restarts, unlike the Rust history) |
+| Formatted explain (`explain_format.rs`) | partial | "DBA: Explain as a tree": sqlite plan tree (verified end to end) and postgres-style text plans with relative time bars (selftest only). The boxes / funnel views are not ported. Note: sqlite 3.4x prints EXPLAIN QUERY PLAN as text even with `-json`; `lattice.sh` converts it |
+| `cli_tools` dump / restore | partial | palette "Backup: dump / dump schema / restore": sqlite (`.dump`, verified), postgres (`pg_dump` / `psql`) and mysql (`mysqldump` / `mysql`) **untested**; tool lookup = PATH + `/usr/lib/postgresql/*/bin` etc., no per-tool path override; restore is refused in read-only mode |
+| Still todo | todo | roles viewer / admin gate, `schema_cache`, pie chart, tab rename / pin, explorer type filter, saved-query folders, http engines / oauth, health auto-refresh, TLS options, tunnel in the connection dialog |
 
 ## IDE crates (out of scope since the user decision: database only)
 

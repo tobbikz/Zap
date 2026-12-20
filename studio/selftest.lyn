@@ -18,7 +18,7 @@ f/main()>U/io{
   ?lattice.suggest("us", "users\norders\nuser_id")=="users\nuser_id"{ print("SELFTEST suggest=ok") }
   ?str_contains(lattice.fmt("select id,name from t where id>1;"), "\nFROM t\nWHERE id>1;"){ print("SELFTEST fmt=ok") }
   ?lattice.cmd_filter2("form", lattice.cmd_base())=="Format SQL|click:fmt|Ctrl Alt L"{ print("SELFTEST cmdk=ok") }
-  ?lattice.nlines(lattice.cmd_filter2("", lattice.cmd_base()))==108{ print("SELFTEST cmdall=ok") }
+  ?lattice.nlines(lattice.cmd_filter2("", lattice.cmd_base()))==114{ print("SELFTEST cmdall=ok") }
   tt := "id\tname\tscore\nn\ts\tn\n1\tAna\t10\n2\tO'Neil, J\tNULL\n"
   ?zcore.sql_lit("O'Neil")=="'O''Neil'"{ print("SELFTEST lit=ok") }
   ?zcore.sql_lit("42")=="42"{ print("SELFTEST litnum=ok") }
@@ -84,4 +84,13 @@ f/main()>U/io{
   ?zcore.qname("postgres", "shop.public.users")=="\"public\".\"users\""{ print("SELFTEST qname=ok") }
   ?zcore.parent_of("a.b.c")=="a.b"{ print("SELFTEST parent=ok") }
   ?zcore.explain_cost_hint("Seq Scan (cost=0.00..1.0)\nFilter x")=="== Cost / bytes from EXPLAIN ==\nSeq Scan (cost=0.00..1.0)"{ print("SELFTEST cost=ok") }
+  ?zcore.time_range("postgres", "7d", "created_at")=="\"created_at\" >= NOW() - INTERVAL '7 days'"{ print("SELFTEST tr1=ok") }
+  ?zcore.time_range("sqlite", "ts - 2026-11-01..2026-11-27", "")=="\"ts\" >= '2026-11-01' AND \"ts\" < date('2026-11-27', '+1 day')"{ print("SELFTEST tr2=ok") }
+  ?zcore.time_range("mysql", "36h", "c")=="`c` >= NOW() - INTERVAL 36 HOUR"{ print("SELFTEST tr3=ok") }
+  ?zcore.time_range("sqlite", "bogus", "c")==""{ print("SELFTEST tr4=ok") }
+  ?zcore.pick_time_col("id\tcreated_at\nn\ts")=="created_at"{ print("SELFTEST ptc=ok") }
+  ?zcore.trim("  a b  ")=="a b"{ print("SELFTEST trim=ok") }
+  ?zcore.explain_tree("sqlite", "id\tparent\tnotused\tdetail\nn\tn\tn\ts\n3\t0\t0\tSEARCH items\n7\t3\t0\tSCAN o")=="== Plan tree ==\n|- SEARCH items\n   |- SCAN o"{ print("SELFTEST xt1=ok") }
+  ?zcore.explain_tree("postgres", "QUERY PLAN\ns\nSeq Scan on a  (cost=0.00..5.00 rows=10 width=4) (actual time=0.010..0.500 rows=10 loops=1)")=="== Plan tree ==\n|- Seq Scan on a                ######################## 0.500\nbars: relative actual time (or estimated cost when there is no ANALYZE)"{ print("SELFTEST xt2=ok") }
+  ?zcore.timing_histogram("3\n12\n600")=="query timing - last 3 runs (ms)\n       <=10 |######################## 1\n      11-50 |######################## 1\n     51-100 |                         0\n    101-250 |                         0\n    251-500 |                         0\n   501-1000 |######################## 1\n  1001-2500 |                         0\n  2501-5000 |                         0\n 5001-10000 |                         0\n     >10000 |                         0\navg 205 ms, max 600 ms"{ print("SELFTEST hist=ok") }
 }

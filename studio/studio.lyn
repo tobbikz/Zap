@@ -896,6 +896,7 @@ f/main()>U/io,fs{
   sdir := ""
   tmpv := ""
   tbp := ""
+  tmv := ""
   tgt := ""
   pth := ""
   pins := ""
@@ -1664,6 +1665,53 @@ f/main()>U/io,fs{
       }
       ?n==1352{
         wr = smk("dba_view_rows", str_int(nrows))
+        r = gui.send(gui.edit_set(gui.begin(), "sql", "select * from orders;"))
+        inj = "click:explain"
+      }
+      ?n==1366{ inj = "click:dba.tree" }
+      ?n==1372{
+        r = gui.send(gui.edit_get(gui.begin(), "out"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "== Plan tree =="){
+          ?str_contains(gui.cell(0), "SCAN"){ sv = "1" }
+        }
+        wr = smk("dba_tree", sv)
+        inj = "click:dba.timing"
+      }
+      ?n==1378{
+        r = gui.send(gui.edit_get(gui.begin(), "out"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "query timing - last"){ sv = "1" }
+        wr = smk("dba_timing", sv)
+        r = gui.send(gui.edit_set(gui.begin(), "sql", "select id, datetime('now') as created_at from orders;"))
+        inj = "click:run"
+      }
+      ?n==1388{ inj = "click:bp.trange" }
+      ?n==1392{ r = gui.send(gui.edit_set(gui.begin(), "cellv", "7d")) }
+      ?n==1394{ inj = "click:cellok" }
+      ?n==1400{
+        r = gui.send(gui.edit_get(gui.begin(), "sql"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "\"created_at\" >= datetime('now', '-7 days')"){ sv = "1" }
+        wr = smk("dba_trange", sv)
+        inj = "click:bp.dump"
+      }
+      ?n==1404{ r = gui.send(gui.edit_set(gui.begin(), "cellv", str_concat(smoke, "_dump.sql"))) }
+      ?n==1406{ inj = "click:cellok" }
+      ?n==1412{
+        r = gui.send(gui.edit_get(gui.begin(), "out"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "dumped sqlite database to"){ sv = "1" }
+        wr = smk("dba_dump", sv)
+        inj = "click:bp.restore"
+      }
+      ?n==1416{ r = gui.send(gui.edit_set(gui.begin(), "cellv", str_concat(smoke, "_restore.sql"))) }
+      ?n==1418{ inj = "click:cellok" }
+      ?n==1424{
+        r = gui.send(gui.edit_get(gui.begin(), "out"))
+        sv = "0"
+        ?str_contains(gui.cell(0), "restored"){ sv = "1" }
+        wr = smk("dba_restore", sv)
         go = 0
       }
     }
@@ -2495,6 +2543,8 @@ f/main()>U/io,fs{
           body = lattice.joinl(str_concat("pinned result ", str_int(npins)), pins)
         }
         ?tmpv=="fan"{ body = zcore.fanout_assert(pins) }
+        ?tmpv=="tree"{ body = zcore.explain_tree(drvn, tsv) }
+        ?tmpv=="timing"{ body = zcore.timing_histogram(tmv) }
         ?tmpv=="unpin"{
           pins = ""
           npins = 0
@@ -2944,6 +2994,41 @@ f/main()>U/io,fs{
             tob = (nv)
             inj = "click:tfilter"
           }
+          ?pm==28{
+            tmpv = zcore.time_range(drvn, nv, zcore.pick_time_col(tsv))
+            ?str_len(nv)==0{
+              twh = ""
+              inj = "click:tfilter"
+            }
+            ?str_len(nv)>0{
+              ?str_len(tmpv)==0{
+                r = gui.send(gui.edit_set(gui.begin(), "out", "time range not understood (or the result has no timestamp-like column: write column - range)"))
+                left = "time range"
+              }
+              ?str_len(tmpv)>0{
+                ?str_len(twh)>0{ tmpv = str_concat("(", str_concat(twh, str_concat(") AND ", tmpv))) }
+                twh = (tmpv)
+                inj = "click:tfilter"
+              }
+            }
+          }
+          ?pm==29{
+            body = lattice.dba_tool("dump_db", nv, "")
+            r = gui.send(gui.edit_set(gui.begin(), "out", body))
+            left = "dump"
+          }
+          ?pm==30{
+            body = lattice.dba_tool("dump_db", nv, "schema")
+            r = gui.send(gui.edit_set(gui.begin(), "out", body))
+            left = "dump (schema)"
+          }
+          ?pm==31{
+            body = "read-only mode is on: restore refused"
+            ?ro==0{ body = lattice.dba_tool("restore_db", nv, "") }
+            r = gui.send(gui.edit_set(gui.begin(), "out", body))
+            left = "restore"
+            inj = "click:refresh"
+          }
           ?pm==21{
             body = lattice.bridge_text("tunnel_open tun", nv)
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
@@ -3348,6 +3433,7 @@ f/main()>U/io,fs{
           ?txf==0{ out = lattice.exec(qq) }
           ?txf==1{ out = lattice.exec_txn(qq) }
           ms = lattice.ms_of(out)
+          tmv = lattice.joinl(ms, tmv)
           raw = lattice.raw_of(out)
           wr = lattice.hist_add(qq)
           si = (ract)

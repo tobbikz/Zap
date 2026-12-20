@@ -46,6 +46,17 @@ apply_rec() {
 [ "${1:-}" = conn_test ] || load_active
 sq() { printf '%s' "$1" | sed "s/'/''/g"; }
 wrapj() { jq -c '{ok: true, kind: "zap.sql", result: {ok: "select", result: .}}'; }
+# sqlite3 >= 3.4x prints EXPLAIN QUERY PLAN as a text tree even with -json: turn it into id / parent / notused / detail rows
+qplanj() {
+  awk 'NR == 1 { next } {
+    line = $0; d = 0
+    while (substr(line, 1, 3) == "|  " || substr(line, 1, 3) == "   ") { line = substr(line, 4); d++ }
+    sub(/^(`--|\|--)/, "", line)
+    id = NR; par = (d > 0) ? last[d - 1] : 0; last[d] = id
+    gsub(/\\/, "\\\\", line); gsub(/"/, "\\\"", line)
+    printf "%s{\"id\":%d,\"parent\":%d,\"notused\":0,\"detail\":\"%s\"}", (NR > 2 ? "," : "["), id, par, line
+  } END { print "]" }'
+}
 errj() { jq -nc --arg e "$(printf '%s' "$1" | sed 's/^Parse error in [0-9a-z ]*argument: //; s/^Error: in prepare, //')" '{ok: false, error: $e}'; }
 # CSV / TSV (header line first) -> JSON array of objects (numbers inferred, NULL -> null for TSV)
 tabj() {
@@ -84,7 +95,7 @@ sqlj() {
   case "$DRV" in
     lattice) intent --kind zap.sql --sql "$1" ;;
     sqlite)
-      o=$(sqlite3 ${TXN:+-bail} -json "$CF" "$1" 2>&1) && { [ -n "$o" ] || o='[]'; printf '%s' "$o" | jq -c '.' >/dev/null 2>&1 && printf '%s' "$o" | wrapj || errj "$o"; } || errj "$o" ;;
+      o=$(sqlite3 ${TXN:+-bail} -json "$CF" "$1" 2>&1) && { [ -n "$o" ] || o='[]'; if printf '%s' "$o" | jq -c '.' >/dev/null 2>&1; then printf '%s' "$o" | wrapj; elif printf '%s' "$o" | head -1 | grep -q '^QUERY PLAN'; then printf '%s\n' "$o" | qplanj | wrapj; else errj "$o"; fi; } || errj "$o" ;;
     duckdb)
       o=$(duckdb "$CF" -json -c "$1" 2>&1) && { [ -n "$o" ] || o='[]'; printf '%s' "$o" | wrapj; } || errj "$o" ;;
     postgres)
@@ -206,6 +217,35 @@ case "${1:-}" in
   ping)
     if [ "$DRV" = lattice ]; then intent --kind chat.ping; else sqlj "SELECT 1 AS ok"; fi ;;
   status) if [ "$DRV" = lattice ]; then intent --kind zap.status; else sqlj "SELECT 1 AS ok"; fi ;;
+  dump_db|restore_db)
+    # dump_db FILE [schema]  /  restore_db FILE: FILE holds the dump path on its first line
+    P=$(head -1 "$2")
+    [ -n "$P" ] || { echo "path required"; exit 0; }
+    cli() { # name -> absolute path of a client tool, or empty
+      c=$(command -v "$1" 2>/dev/null) && { echo "$c"; return; }
+      for d in /usr/lib/postgresql/*/bin /usr/pgsql-*/bin /usr/local/bin /opt/homebrew/bin; do [ -x "$d/$1" ] && { echo "$d/$1"; return; }; done; }
+    need() { B=$(cli "$1"); [ -n "$B" ] || { echo "$1 not found - install the $DRV client tools (postgresql-client / mysql-client / sqlite3) and put them on PATH"; exit 0; }; }
+    SO=""; [ "${3:-}" = schema ] && SO=1
+    if [ "$1" = dump_db ]; then
+      case "$DRV" in
+        sqlite) need sqlite3; if [ -n "$SO" ]; then "$B" "$CF" .schema > "$P" 2>&1; else "$B" "$CF" .dump > "$P" 2>&1; fi ;;
+        postgres) need pg_dump; PGPASSWORD="$CW" "$B" -h "${CH:-127.0.0.1}" -p "${CP:-5432}" -U "${CU:-postgres}" -d "${CD:-postgres}" --no-owner --no-acl ${SO:+--schema-only} -f "$P" 2>&1 ;;
+        mysql) need mysqldump; [ -n "$CD" ] || { echo "select a database first (connection database field)"; exit 0; }; MYSQL_PWD="$CW" "$B" -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" ${SO:+--no-data} "$CD" > "$P" 2>&1 ;;
+        *) echo "dump is available for sqlite, postgres and mysql (driver: $DRV)"; exit 0 ;;
+      esac
+      rc=$?
+      [ $rc -eq 0 ] && echo "dumped ${SO:+schema of }$DRV database to $P ($(wc -c < "$P" | tr -d ' ') bytes)" || echo "dump failed (exit $rc): $(head -c 400 "$P")"
+    else
+      [ -f "$P" ] || { echo "no such file: $P"; exit 0; }
+      case "$DRV" in
+        sqlite) need sqlite3; o=$("$B" "$CF" < "$P" 2>&1) ;;
+        postgres) need psql; o=$(PGPASSWORD="$CW" "$B" -h "${CH:-127.0.0.1}" -p "${CP:-5432}" -U "${CU:-postgres}" -d "${CD:-postgres}" -v ON_ERROR_STOP=1 -q -f "$P" 2>&1) ;;
+        mysql) need mysql; [ -n "$CD" ] || { echo "select a database first (connection database field)"; exit 0; }; o=$(MYSQL_PWD="$CW" "$B" -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" "$CD" < "$P" 2>&1) ;;
+        *) echo "restore is available for sqlite, postgres and mysql (driver: $DRV)"; exit 0 ;;
+      esac
+      rc=$?
+      [ $rc -eq 0 ] && echo "restored $P into the active $DRV database" || echo "restore failed (exit $rc): $(printf '%s' "$o" | head -c 400)"
+    fi ;;
   dba_list)
     # DBA views for the active driver (dba.sql sections "## driver view") as palette lines
     awk -v d="$DRV" '/^## / { if ($2 == d) { v = $3; l = v; gsub("-", " ", l); print "DBA: " d " " l "|click:dba." v "|" } }' "$(dirname "$0")/dba.sql" ;;
