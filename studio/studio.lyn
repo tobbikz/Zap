@@ -1,0 +1,264 @@
+m/studio
+i/gui
+i/ui
+i/lattice
+
+/// Zap Studio 3.x — own-drawn UI (every pixel painted from .lyn via Lyn std/gui + std/ui) + Lattice INTENT.
+/// The window is only a shell (GTK window/input); there are no stock widgets.
+///   scripts/zap_studio.sh                      real window (needs a display)
+///   ZAP_STUDIO_SMOKE=/tmp/x scripts/zap_studio.sh --headless    scripted run with sim input + PNG snapshots
+/// Needs the Lyn toolchain with eval `str_slice` / `str_contains` and std fallback imports (Lyn >= 1.10 build
+/// from feat/aot-rec-par-wins) and `lyn_gui_cli` (`bash $LYN_ROOT/scripts/build_gui.sh`).
+
+.f/seed() > S {
+  ^"-- Zap Studio · Lattice (Ctrl+R runs; `--` lines are ignored)\nSHOW METRICS;\n"
+}
+
+/// ---- layout ---------------------------------------------------------------
+
+.f/side_w() > I { ^240 }
+.f/top_h() > I { ^72 }
+.f/query_h(ch: I) > I { ^(((ch - 168) * 2) / 5) }
+.f/res_y(ch: I) > I { ^(72 + 26 + query_h(ch) + 30) }
+.f/res_h(ch: I) > I { ^(ch - 26 - res_y(ch) - 8) }
+
+/// ---- frame ----------------------------------------------------------------
+
+.f/actionbar(f: S, cv: I, cw: I, conn: I) > S {
+  d := ui.c_dim()
+  a := gui.fill(f, cv, ui.c_bg())
+  a = ui.hline(a, cv, 0, 71, cw)
+  a = ui.btn_ghost(a, cv, "connect", 8, 40, 92, 28, "Connect")
+  a = ui.btn_ghost(a, cv, "open", 104, 40, 64, 28, "Open")
+  a = ui.btn_ghost(a, cv, "save", 172, 40, 64, 28, "Save")
+  a = ui.btn_primary(a, cv, "run", cw - 128, 40, 120, 28, "Run  Ctrl+R")
+  ?conn==1{ ^gui.text_box(a, cv, 250, 46, cw - 400, 0, 12, ui.c_accent(), str_concat("connected  ", lattice.endpoint())) }
+  ^gui.text_box(a, cv, 250, 46, cw - 400, 0, 12, d, "not connected  (Connect to latticed)")
+}
+
+.f/explorer(f: S, cv: I, ch: I, dbs: S, nd: I, sel: I) > S {
+  d := ui.c_dim()
+  sh := ch - 98 - 26
+  a := gui.text(f, cv, 14, 82, 11, d, "EXPLORER  databases")
+  a = ui.vline(a, cv, 240, 72, ch - 72 - 26)
+  ?nd==0{ ^gui.text_box(a, cv, 14, 106, 216, 0, 12, d, "Connect to list databases.") }
+  a = gui.scroll_begin(a, cv, "side", 0, 100, 240, sh, nd * 28 + 8)
+  i := 0
+  nm := ""
+  rn := ""
+  on := 0
+  @i<nd{
+    nm = lattice.nth(dbs, i)
+    rn = str_concat("row.", str_int(i))
+    on = 0
+    ?sel==i{ on = 1 }
+    a = ui.row(a, cv, rn, "side", 6, 104 + (i * 28), 228, 26, nm, on)
+    i = (i + 1)
+  }
+  ^gui.scroll_end(a, cv, "side")
+}
+
+.f/panes(f: S, cv: I, cw: I, ch: I) > S {
+  d := ui.c_dim()
+  qh := query_h(ch)
+  ry := res_y(ch)
+  mw := cw - 240 - 20
+  a := gui.text(f, cv, 256, 80, 11, d, "QUERY")
+  a = ui.field(a, cv, "sql", 250, 98, mw, qh, "type SQL here...", 1, 1)
+  a = gui.text(a, cv, 256, ry - 22, 11, d, "RESULTS")
+  a = ui.field(a, cv, "res", 250, ry, mw, res_h(ch), "", 1, 1)
+  ^gui.edit_cfg(a, "res", 1, 1)
+}
+
+.f/frame(cv: I, cw: I, ch: I, conn: I, dbs: S, nd: I, sel: I, status: S, pct: I) > S {
+  f := gui.reset(gui.begin(), cv)
+  f = actionbar(f, cv, cw, conn)
+  f = explorer(f, cv, ch, dbs, nd, sel)
+  f = panes(f, cv, cw, ch)
+  f = ui.progress(f, cv, 0, ch - 28, cw, 2, pct)
+  f = ui.statusbar(f, cv, ch - 26, cw, status)
+  f = ui.titlebar(f, cv, cw, "Zap Studio")
+  ^gui.present(f, cv)
+}
+
+/// ---- app ------------------------------------------------------------------
+
+f/main()>U/io,fs{
+  smoke := env_get("ZAP_STUDIO_SMOKE")
+  st := gui.start()
+  f := gui.window_open(gui.begin(), "Zap Studio", 1280, 800)
+  f = gui.canvas(f, 0)
+  r := gui.send(f)
+  win := gui.cell_i(0)
+  cv := gui.cell_i(1)
+  f = gui.window_decorated(gui.begin(), win, 0)
+  f = gui.window_min_size(f, win, 800, 520)
+  f = gui.edit_set(f, "sql", seed())
+  f = gui.get(f, cv, "w")
+  f = gui.get(f, cv, "h")
+  r = gui.send(f)
+  cw := gui.cell_i(0)
+  ch := gui.cell_i(1)
+
+  conn := 0
+  dbs := ""
+  nd := 0
+  sel := 0 - 1
+  status := "ready"
+  pct := 0
+  dirty := 1
+  running := 1
+  first := 1
+  n := 0
+  /// declarations live outside the loops: `:=` inside a loop grows the eval env every pass
+  p := ""
+  nw := 0
+  nh := 0
+  i := 0
+  ev := ""
+  act := 0
+  q := ""
+  raw := ""
+  js := ""
+  path := ""
+  body := ""
+  wr := ""
+  db := ""
+  ok := 0
+  @running==1{
+    ?dirty==1{
+      f = frame(cv, cw, ch, conn, dbs, nd, sel, status, pct)
+      ?first==1{
+        f = gui.focus(f, cv, "sql")
+        first = 0
+      }
+      r = gui.send(f)
+      dirty = 0
+    }
+
+    ?str_len(smoke)>0{
+      ?n==2{ r = gui.send(gui.sim_click(gui.begin(), 50, 54)) }
+      ?n==5{
+        r = gui.send(gui.edit_set(gui.begin(), "sql", "CREATE DATABASE demo;\n"))
+        r = gui.send(gui.sim_click(gui.begin(), cw - 60, 54))
+      }
+      ?n==9{ r = gui.send(gui.sim_click(gui.begin(), 50, 54)) }
+      ?n==13{ r = gui.send(gui.sim_click(gui.begin(), 100, 118)) }
+      ?n==17{
+        r = gui.send(gui.snapshot(gui.begin(), cv, str_concat(smoke, "_studio.png")))
+        r = gui.send(gui.edit_get(gui.begin(), "res"))
+        body = gui.cell(0)
+        print(str_concat("SMOKE conn=", str_int(conn)))
+        print(str_concat("SMOKE dbs=", str_int(nd)))
+        print(str_concat("SMOKE sel=", str_int(sel)))
+        print(str_concat("SMOKE status=", status))
+        print(str_concat("SMOKE res_bytes=", str_int(str_len(body))))
+        running = 0
+      }
+    }
+
+    p = gui.poll8(gui.begin())
+    p = gui.get(p, cv, "w")
+    p = gui.get(p, cv, "h")
+    r = gui.send(p)
+    nw = gui.cell_i(8)
+    nh = gui.cell_i(9)
+    ?nw!=cw{
+      cw = nw
+      dirty = 1
+    }
+    ?nh!=ch{
+      ch = nh
+      dirty = 1
+    }
+
+    i = 0
+    @i<8{
+      ev = gui.cell(i)
+      act = 0
+      ?ev=="quit"{ running = 0 }
+      ?ev=="click:connect"{ act = 1 }
+      ?ev=="click:run"{ act = 4 }
+      ?ev=="key:ctrl+r"{ act = 4 }
+      ?ev=="click:open"{ act = 2 }
+      ?ev=="key:ctrl+o"{ act = 2 }
+      ?ev=="click:save"{ act = 3 }
+      ?ev=="key:ctrl+s"{ act = 3 }
+      ?ev=="key:ctrl+q"{ act = 9 }
+      ?ev=="resize"{ dirty = 1 }
+      ?str_slice(ev, 0, 10)=="click:row."{
+        sel = json_parse(str_slice(ev, 10, str_len(ev)))
+        db = lattice.nth(dbs, sel)
+        r = gui.send(gui.edit_set(gui.begin(), "sql", str_concat("SHOW TABLES FROM ", str_concat(db, ";\n"))))
+        act = 4
+      }
+
+      ?act==1{
+        pct = 30
+        raw = lattice.ping()
+        ok = lattice.is_ok(raw)
+        ?ok==1{
+          conn = 1
+          dbs = lattice.databases()
+          nd = lattice.nlines(dbs)
+          status = str_concat("connected  ", lattice.endpoint())
+          pct = 100
+        }
+        ?ok==0{
+          conn = 0
+          dbs = ""
+          nd = 0
+          status = str_concat("connect failed  ", lattice.endpoint())
+          pct = 0
+        }
+        dirty = 1
+      }
+      ?act==4{
+        r = gui.send(gui.edit_get(gui.begin(), "sql"))
+        q = gui.cell(0)
+        raw = lattice.sql(q)
+        ok = lattice.is_ok(raw)
+        js = lattice.pretty(raw)
+        r = gui.send(gui.edit_set(gui.begin(), "res", js))
+        ?ok==1{
+          status = "query ok"
+          pct = 100
+        }
+        ?ok==0{
+          status = "query failed"
+          pct = 0
+        }
+        dirty = 1
+      }
+      ?act==2{
+        r = gui.send(gui.file_open(gui.begin(), "Open SQL"))
+        path = gui.cell(0)
+        ?str_len(path)>0{
+          body = read_file_soft(path)
+          r = gui.send(gui.edit_set(gui.begin(), "sql", body))
+          status = str_concat("opened ", path)
+        }
+        dirty = 1
+      }
+      ?act==3{
+        r = gui.send(gui.file_save(gui.begin(), "Save SQL as"))
+        path = gui.cell(0)
+        ?str_len(path)>0{
+          r = gui.send(gui.edit_get(gui.begin(), "sql"))
+          body = gui.cell(0)
+          wr = write_file(path, body)
+          status = str_concat("saved ", path)
+        }
+        dirty = 1
+      }
+      ?act==9{
+        r = gui.send(gui.window_close(gui.begin(), win))
+        running = 0
+      }
+      i = (i + 1)
+    }
+    n = (n + 1)
+    sleep_ms(30)
+  }
+  r = gui.send(gui.shutdown(gui.begin()))
+}
