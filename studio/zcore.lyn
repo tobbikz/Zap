@@ -1094,3 +1094,42 @@ i/lattice
   }
   ^out
 }
+
+/// all lines but the last
+.f/drop_last(t: S) > S {
+  n := lattice.nlines(t)
+  k := 0
+  out := ""
+  @k<(n - 1){
+    ?k==0{ out = lattice.nth(t, 0) }
+    ?k>0{ out = lattice.joinl(out, lattice.nth(t, k)) }
+    k = k + 1
+  }
+  ^out
+}
+
+/// clipboard TSV rows (no header) -> one INSERT per row into `table (hdr columns)`
+.f/paste_inserts(table: S, hdr: S, text: S) > S {
+  text = lattice.trim_nl(text)
+  n := lattice.nlines(text)
+  nc := lattice.nparts(hdr, "\t")
+  cols := str_concat("(", str_concat(joinc(hdr), ")"))
+  out := ""
+  k := 0
+  c := 0
+  ln := ""
+  vals := ""
+  @k<n{
+    ln = lattice.nth(text, k)
+    vals = ""
+    c = 0
+    @c<nc{
+      ?c>0{ vals = str_concat(vals, ", ") }
+      vals = str_concat(vals, sql_lit(lattice.part(ln, "\t", c)))
+      c = c + 1
+    }
+    ?lattice.is_blank(ln)==0{ out = lattice.joinl(out, str_concat("INSERT INTO ", str_concat(table, str_concat(" ", str_concat(cols, str_concat(" VALUES (", str_concat(vals, ");"))))))) }
+    k = k + 1
+  }
+  ^out
+}

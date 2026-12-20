@@ -597,7 +597,30 @@ i/zcore
   ^gui.text_box(a, cv, px + 14, py + 68, pw - 28, 0, 11, zui.faint(), hint)
 }
 
-.f/frame(cv: I, cw: I, ch: I, on: I, conn: I, running: I, chip: S, tree: S, nt: I, tsel: I, toff: I, rtab: I, tsv: S, ncols: I, nrows: I, gw: S, goff: I, gsel: I, info: S, left: S, right: S, okk: I, edh: I, gx: I, ntab: I, tact: I, thm: I, sc: S, sd: I, flt: S, nres: I, ract: I, hist: S, ov: S, mi: S, acl: S, acsel: I, mo: S, ts: S, pgs: S, cl: S, dlg: S, erm: S, erl: S) > S {
+/// DataGrip-style quick actions in the title bar: transaction mode (Auto / Commit + Rollback), Explain, edit staging, Apply
+.f/toolbar(f: S, cv: I, cw: I, tb: S) > S {
+  tx := (cw / 2) + 160
+  a := f
+  ?lattice.part(tb, "|", 0)=="0"{
+    a = zui.tbtn(a, cv, "tx.begin", tx, 6, 62, 26, "Auto")
+    tx = (tx + 68)
+  }
+  ?lattice.part(tb, "|", 0)=="1"{
+    a = zui.tbtn(a, cv, "tx.commit", tx, 6, 64, 26, "Commit")
+    a = zui.tbtn(a, cv, "tx.rollback", tx + 68, 6, 70, 26, "Rollback")
+    tx = (tx + 144)
+  }
+  a = zui.tbtn(a, cv, "explain", tx, 6, 62, 26, "Explain")
+  tx = (tx + 68)
+  sl := "Stage"
+  ?lattice.part(tb, "|", 1)=="1"{ sl = "Staging" }
+  a = zui.tbtn(a, cv, "stg", tx, 6, 64, 26, sl)
+  tx = (tx + 70)
+  ?lattice.part(tb, "|", 2)!="0"{ a = zui.tbtn(a, cv, "pend.apply", tx, 6, 72, 26, str_concat("Apply ", lattice.part(tb, "|", 2))) }
+  ^a
+}
+
+.f/frame(cv: I, cw: I, ch: I, on: I, conn: I, running: I, chip: S, tree: S, nt: I, tsel: I, toff: I, rtab: I, tsv: S, ncols: I, nrows: I, gw: S, goff: I, gsel: I, info: S, left: S, right: S, okk: I, edh: I, gx: I, ntab: I, tact: I, thm: I, sc: S, sd: I, flt: S, nres: I, ract: I, hist: S, ov: S, mi: S, acl: S, acsel: I, mo: S, ts: S, pgs: S, cl: S, dlg: S, erm: S, erl: S, tb: S) > S {
   f := gui.reset(gui.begin(), cv)
   f = gui.fill(f, cv, zui.bg())
   mxp := mx(on * 270)
@@ -648,6 +671,7 @@ i/zcore
   f = zui.statusbar(f, cv, ch - 24, cw, left, right, okk)
   f = zui.titlebar(f, cv, cw, chip, conn, running)
   f = zui.winctl(f, cv, cw)
+  ?cw>1100{ f = toolbar(f, cv, cw, tb) }
   tl2 := "Light"
   ?thm==1{ tl2 = "Dark" }
   f = zui.tbtn(f, cv, "theme", cw - 202, 6, 56, 26, tl2)
@@ -850,6 +874,8 @@ f/main()>U/io,fs{
   erm := ""
   erl := ""
   curf := ""
+  nul := 0
+  tbs := ""
   stg := 0
   pend := ""
   npend := 0
@@ -930,10 +956,11 @@ f/main()>U/io,fs{
       mo = str_concat(mo, str_concat(",", str_int(tph)))
       mo = str_concat(mo, str_concat(",", str_int(swn)))
       mo = str_concat(mo, str_concat(",", str_int(exl)))
+      tbs = str_concat(str_int(txm), str_concat("|", str_concat(str_int(stg), str_concat("|", str_int(npend)))))
       ltx = (left)
       ?txm==1{ ltx = str_concat("MANUAL TX  ", left) }
       ?npend>0{ ltx = str_concat(str_int(npend), str_concat(" PENDING  ", ltx)) }
-      fr := frame(cv, cw, ch, on, conn, running, chip, tree, nt, tsel, toff, rtab, tsv, ncols, nrows, gw, goff, gsel, info, ltx, right, okk, edh, gx, ntab, tact, thm, sc, sd, flt, nres, ract, hist, ov, mi, acl, acsel, mo, ts, pgs, cl, dlg, erm, erl)
+      fr := frame(cv, cw, ch, on, conn, running, chip, tree, nt, tsel, toff, rtab, tsv, ncols, nrows, gw, goff, gsel, info, ltx, right, okk, edh, gx, ntab, tact, thm, sc, sd, flt, nres, ract, hist, ov, mi, acl, acsel, mo, ts, pgs, cl, dlg, erm, erl, tbs)
       f = (fr)
       ?first==1{
         f = gui.focus(f, cv, "sql")
@@ -1477,8 +1504,43 @@ f/main()>U/io,fs{
         wr = smk("pend_apply", str_slice(left, 0, 7))
         wr = smk("npend_after", str_int(npend))
       }
-      ?n==1130{ inj = "click:rtab.6" }
-      ?n==1136{
+      ?n==1122{ inj = "rclick:g.0" }
+      ?n==1126{ inj = "click:cm.setnull" }
+      ?n==1132{
+        sv = "0"
+        ?str_contains(pend, "= NULL WHERE"){ sv = "1" }
+        wr = smk("nullstage", sv)
+        inj = "rclick:g.0"
+      }
+      ?n==1136{ inj = "click:cm.stgdel" }
+      ?n==1140{ inj = "rclick:g.0" }
+      ?n==1144{ inj = "click:cm.stgins" }
+      ?n==1150{
+        wr = smk("pend3", str_int(npend))
+        inj = "click:pend.undo"
+      }
+      ?n==1156{
+        wr = smk("undo", str_int(npend))
+        r = gui.send(gui.clipboard_set(gui.begin(), "9\tPaste"))
+      }
+      ?n==1158{ inj = "click:pend.paste" }
+      ?n==1164{
+        wr = smk("paste", str_int(npend))
+        inj = "click:pend.discard"
+      }
+      ?n==1170{
+        wr = smk("discard", str_int(npend))
+        wr = smk("cw", str_int(cw))
+        r = gui.send(gui.sim_click(gui.begin(), 830, 19))
+      }
+      ?n==1180{
+        wr = smk("tb_begin", str_int(txm))
+        r = gui.send(gui.snapshot(gui.begin(), cv, str_concat(smoke, "_toolbar.png")))
+        r = gui.send(gui.sim_click(gui.begin(), 830, 19))
+      }
+      ?n==1190{ wr = smk("tb_commit", str_int(txm)) }
+      ?n==1200{ inj = "click:rtab.6" }
+      ?n==1206{
         r = gui.send(gui.edit_get(gui.begin(), "rec"))
         sv = "0"
         ?str_contains(gui.cell(0), "Row 1 of"){ sv = "1" }
@@ -2206,6 +2268,30 @@ f/main()>U/io,fs{
             ?npend>0{ body = pend }
             left = str_concat(str_int(npend), " pending")
           }
+          ?tmpv=="undo"{
+            ?npend>0{
+              pend = zcore.drop_last(pend)
+              npend = lattice.nlines(pend)
+              ?str_len(pend)==0{ npend = 0 }
+              body = "Last pending change removed (the grid keeps showing the edited value until you re-run the query)."
+            }
+            ?npend==0{ body = "No pending changes." }
+            left = str_concat(str_int(npend), " pending")
+          }
+          ?tmpv=="paste"{
+            tbl = lattice.table_of(sqlq)
+            r = gui.send(gui.clipboard_get(gui.begin()))
+            body = zcore.paste_inserts(tbl, lattice.nth(tsv, 0), gui.cell(0))
+            ?str_len(tbl)==0{ body = "Run a SELECT on a table first: the clipboard rows are inserted into that table." }
+            ?str_len(tbl)>0{
+              ?str_len(body)>0{
+                pend = lattice.joinl(pend, body)
+                npend = lattice.nlines(pend)
+              }
+              body = lattice.joinl(str_concat("staged from clipboard: ", str_int(lattice.nlines(body))), body)
+            }
+            left = str_concat(str_int(npend), " pending")
+          }
           ?tmpv=="discard"{
             pend = ""
             npend = 0
@@ -2367,7 +2453,7 @@ f/main()>U/io,fs{
             ?colx(gw, c2)<=u{ mc = (c2) }
             c2 = c2 + 1
           }
-          mi = "Copy cell|cm.copycell|\nCopy row|cm.copyrow|\nCopy column|cm.copycol|\n-||\nFilter by this value|cm.fval|\nSort ascending|cm.sasc|\nSort descending|cm.sdesc|\nClear sort and filter|cm.clear|\n-||\nEdit cell...|cm.edit|\nGenerate UPDATE|cm.genupd|\nGenerate DELETE|cm.gendel|\nGenerate INSERT|cm.genins|"
+          mi = "Copy cell|cm.copycell|\nCopy row|cm.copyrow|\nCopy column|cm.copycol|\n-||\nFilter by this value|cm.fval|\nSort ascending|cm.sasc|\nSort descending|cm.sdesc|\nClear sort and filter|cm.clear|\n-||\nEdit cell...|cm.edit|\nGenerate UPDATE|cm.genupd|\nGenerate DELETE|cm.gendel|\nGenerate INSERT|cm.genins|\n-||\nSet cell to NULL|cm.setnull|\nStage DELETE of this row|cm.stgdel|\nStage a blank INSERT|cm.stgins|"
           gsel = (mr)
         }
         ?mk=="n"{
@@ -2434,6 +2520,25 @@ f/main()>U/io,fs{
             ov = str_concat("e|", str_concat(str_int(ex), str_concat("|", str_concat(str_int(ey), str_concat("|Edit  ", str_concat(cname, "|Update|Enter applies · UPDATE ... WHERE <first column> = key"))))))
             r = gui.send(gui.edit_set(gui.begin(), "cellv", cval))
             r = gui.send(gui.focus(gui.begin(), cv, "cellv"))
+          }
+          ?mn=="setnull"{
+            nul = 1
+            r = gui.send(gui.edit_set(gui.begin(), "cellv", "NULL"))
+            act = 26
+          }
+          ?mn=="stgdel"{
+            tbl = lattice.table_of(sqlq)
+            lit = lattice.part(ln, "\t", 0)
+            ?lattice.part(lattice.nth(tsv, 1), "\t", 0)=="s"{ lit = str_concat("'", str_concat(lit, "'")) }
+            pend = lattice.joinl(pend, str_concat("DELETE FROM ", str_concat(tbl, str_concat(" WHERE ", str_concat(lattice.part(lattice.nth(tsv, 0), "\t", 0), str_concat(" = ", str_concat(lit, ";")))))))
+            npend = lattice.nlines(pend)
+            left = str_concat("staged DELETE: ", str_concat(str_int(npend), " pending changes"))
+          }
+          ?mn=="stgins"{
+            tbl = lattice.table_of(sqlq)
+            pend = lattice.joinl(pend, lattice.trim_nl(zcore.blank_insert(tbl, tsv)))
+            npend = lattice.nlines(pend)
+            left = str_concat("staged blank INSERT: ", str_concat(str_int(npend), " pending changes (edit the values in Edits: show pending, or fill via UPDATE)"))
           }
           ?mn=="gendel"{
             tbl = lattice.table_of(sqlq)
@@ -2705,6 +2810,10 @@ f/main()>U/io,fs{
         cname = lattice.part(lattice.nth(tsv, 0), "\t", mc)
         lit = (nv)
         ?lattice.part(lattice.nth(tsv, 1), "\t", mc)=="s"{ lit = str_concat("'", str_concat(nv, "'")) }
+        ?nul==1{
+          lit = "NULL"
+          nul = 0
+        }
         ?str_len(tbl)==0{
           left = "cannot edit: the result is not a single-table SELECT"
           okk = 0
