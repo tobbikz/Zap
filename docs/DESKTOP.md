@@ -5,7 +5,7 @@ own `std/gui`, `std/ui` and `lyn gui`.
 
 ```
 Zap Studio
-    |  TCP, one JSON line per message        other databases: studio/lattice.sh
+    |  TCP, one JSON line per message        other databases: studio/db.lyn
     v
 latticed :17540  (Lyn-DB)
 ```

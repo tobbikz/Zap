@@ -4,48 +4,33 @@ i/toml
 i/sys
 i/proc
 
-/// Small jobs for lattice.sh and tools.sh: tables, settings files, imports.
-///   jobs.lyn json csv|tsv              a table with a header line (standard input) -> JSON rows
-///   jobs.lyn percent TEXT              TEXT for a web address
-///   jobs.lyn audit_csv LOG OUT         the audit log as a spreadsheet
-///   jobs.lyn datagrip CONNS FOLDER     connections of JetBrains, without passwords; how many were new
-///   jobs.lyn import_csv FILE TABLE DRIVER       CREATE TABLE and INSERT, first 500 rows
-///   jobs.lyn toml_list FILE TABLE A B|=other|..  fields of every [[TABLE]], joined by |
-///   jobs.lyn toml_get FILE TABLE ID FIELD       FIELD of the [[TABLE]] whose id is ID
-///   jobs.lyn session FILE ID           the command that opens a remote session
-///   jobs.lyn persona FILE              the persona settings, one NAME=value per line
-///   jobs.lyn theme FILE                colour pairs of a theme
-///   jobs.lyn brain QUESTIONFILE        asks a Brain MCP server (BRAIN_MCP is its command)
+/// Pieces used by db.lyn and tools.lyn: reading JSON values, tables (CSV, TSV) as JSON rows, imports
+/// (CSV, JetBrains), settings files, themes, remote sessions, Brain over MCP.
 
-f/arg(a:L[S],i:I)>S{
+.f/arg(a:L[S],i:I)>S{
   ?i<len(a){^get(a,i)}
   ^""
 }
-f/raw(v:L)>S{
+.f/raw(v:L)>S{
   t:=json_stringify(v)
   ^str_slice(t,1,str_len(t)-1)
 }
 /// a field as text; numbers and booleans too
-f/field(m:Json,k:S,other:S)>S{
+.f/field(m:Json,k:S,other:S)>S{
   t:=raw([map_or(m,k,0-987654321)])
   ?t=="-987654321"{^other}
   ?str_slice(t,0,1)=="\""{^json_parse(t)}
   ^t
 }
-f/items(m:Json,k:S)>L{
+.f/items(m:Json,k:S)>L{
   t:=raw([map_or(m,k,[])])
   ?str_slice(t,0,1)=="["{^json_parse(t)}
   ^[]
 }
-f/settings(file:S)>Json/io,fs{
+.f/settings(file:S)>Json/io,fs{
   ?get(sys.look(file,true),0)!=1{^json_parse("{}")}
   ^toml.read(read_file(file))
 }
-f/input()>S/io{
-  a:=sys.all("-")
-  ^ffi_str(get(a,0))
-}
-
 /// ---- tables ----------------------------------------------------------------------
 
 /// digits with at most one point, a sign and an exponent
@@ -130,10 +115,9 @@ f/unescape(s:S)>S{
   }
   ^out
 }
-f/table(mode:S)>I/io{
-  text:=input()
-  ?str_trim(text)==""{^sys.line("[]")}
-  tab:=mode=="tsv"
+/// a table with a header line as JSON rows
+.f/rows(text:S,tab:B)>S/io{
+  ?str_trim(text)==""{^"[]"}
   rows:=[]
   ?tab==true{
     xs:=str_split(text,"\n")
@@ -171,9 +155,9 @@ f/table(mode:S)>I/io{
     out=push(out,str_join(["{",str_join(one,", "),"}"],""))
     i=i+1
   }
-  ^sys.line(str_join(["[",str_join(out,", "),"]"],""))
+  ^str_join(["[",str_join(out,", "),"]"],"")
 }
-f/audit(log:S,to:S)>I/io,fs{
+.f/audit(log:S,to:S)>I/io,fs{
   xs:=sys.lines([log])
   out:=["time,connection,driver,sql"]
   i:=0
@@ -189,7 +173,7 @@ f/audit(log:S,to:S)>I/io,fs{
   ok:=write_file(to,str_concat(str_join(out,"\r\n"),"\r\n"))
   ^0
 }
-f/csv_sql(file:S,name:S,driver:S)>I/io,fs{
+.f/csv_sql(file:S,name:S,driver:S)>I/io,fs{
   rows:=csv.read(read_file(file))
   ?len(rows)==0{^0}
   int:="INTEGER"
@@ -246,7 +230,7 @@ f/csv_sql(file:S,name:S,driver:S)>I/io,fs{
   }
   ^0
 }
-f/percent(s:S)>S/io{
+.f/percent(s:S)>S/io{
   b:=ffi_call(ffi_sym(0,"strdup"),[s])
   hex:="0123456789ABCDEF"
   out:=""
@@ -319,7 +303,7 @@ f/address(url:S)>L[S]{
   ?len(bits)>1{^[get(bits,0),get(bits,1),db]}
   ^[s,"",db]
 }
-f/datagrip(conns:S,dir:S)>I/io,fs{
+.f/datagrip(conns:S,dir:S)>I/io,fs{
   text:=read_file(conns)
   have:="\n"
   xs:=str_split(text,"\n")
@@ -368,25 +352,7 @@ f/datagrip(conns:S,dir:S)>I/io,fs{
 
 /// ---- settings files --------------------------------------------------------------------
 
-/// each name may be NAME or NAME=what to show when it is missing
-f/toml_list(a:L[S])>I/io,fs{
-  xs:=items(settings(arg(a,1)),arg(a,2))
-  i:=0
-  r:=0
-  @i<len(xs){
-    out:=[]
-    j:=3
-    @j<len(a){
-      p:=str_split(get(a,j),"=")
-      out=push(out,field(get(xs,i),get(p,0),arg(p,1)))
-      j=j+1
-    }
-    r=sys.line(str_join(out,"|"))
-    i=i+1
-  }
-  ^r
-}
-f/with_id(file:S,table:S,id:S)>Json/io,fs{
+.f/with_id(file:S,table:S,id:S)>Json/io,fs{
   xs:=items(settings(file),table)
   i:=0
   @i<len(xs){
@@ -395,7 +361,7 @@ f/with_id(file:S,table:S,id:S)>Json/io,fs{
   }
   ^json_parse("{}")
 }
-f/on_path(name:S)>B/io{
+.f/on_path(name:S)>B/io{
   dirs:=str_split(env_get("PATH"),":")
   i:=0
   @i<len(dirs){
@@ -404,9 +370,10 @@ f/on_path(name:S)>B/io{
   }
   ^false
 }
-f/session(file:S,id:S)>I/io,fs{
+/// the command that opens a remote session, "" when there is none with that id
+.f/session(file:S,id:S)>S/io,fs{
   s:=with_id(file,"session",id)
-  ?field(s,"id","")==""{^0}
+  ?field(s,"id","")==""{^""}
   host:=field(s,"host","")
   user:=field(s,"user","")
   to:=host
@@ -420,7 +387,7 @@ f/session(file:S,id:S)>I/io,fs{
     ?key!=""{a=push(push(a,"-i"),key)}
     jump:=field(s,"jump_host","")
     ?jump!=""{a=push(push(a,"-J"),jump)}
-    ^sys.line(str_join(push(a,to)," "))
+    ^str_join(push(a,to)," ")
   }
   try:=["xfreerdp","wlfreerdp","remmina"]
   mine:=field(s,"rdp_client","")
@@ -429,19 +396,19 @@ f/session(file:S,id:S)>I/io,fs{
   @i<len(try){
     c:=get(try,i)
     ?on_path(c)==true{
-      ?c=="remmina"{^sys.line(str_concat("remmina -c rdp://",to))}
+      ?c=="remmina"{^str_concat("remmina -c rdp://",to)}
       t:=str_join([c," /v:",host],"")
       ?port!="0"{t=str_join([t,port],":")}
       ?user!=""{t=str_join([t," /u:",user],"")}
       gate:=field(s,"gateway","")
       ?gate!=""{t=str_join([t," /g:",gate],"")}
-      ^sys.line(t)
+      ^t
     }
     i=i+1
   }
-  ^sys.line("echo no RDP client found")
+  ^"echo no RDP client found"
 }
-f/persona(file:S)>I/io,fs{
+.f/persona(file:S)>I/io,fs{
   names:=["superset_url","metabase_url","airflow_url","model_registry_url","bi_export_dir","health_webhook_url","mask_pii","confirm_destructive_ddl","onboarding_tips"]
   usual:=["","","","","","","false","true","true"]
   i:=0
@@ -504,7 +471,7 @@ f/chosen(c:Json,slot:S)>S{
   }
   ^""
 }
-f/theme(file:S)>I/io,fs{
+.f/theme(file:S)>I/io,fs{
   d:=settings(file)
   t:=raw([map_or(d,"colors",0)])
   c:=json_parse("{}")
@@ -547,7 +514,7 @@ f/answer(fd:I,id:S)>S/io{
   }
   ^""
 }
-f/brain(file:S)>I/io,fs{
+.f/brain(file:S)>I/io,fs{
   q:=read_file(file)
   p:=proc.start(proc.words(env_get("BRAIN_MCP")),[],0)
   ok:=proc.write(get(p,1),"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"clientInfo\":{\"name\":\"zap-studio\",\"version\":\"1\"}}}\n")
@@ -593,32 +560,4 @@ f/brain(file:S)>I/io,fs{
     i=i+1
   }
   ^sys.line(str_join(out,"\n"))
-}
-
-f/main()>U/io,fs{
-  a:=args()
-  w:=arg(a,0)
-  r:=0
-  code:=0
-  ?w=="json"{r=table(arg(a,1)) exit(0)}
-  ?w=="percent"{r=sys.line(percent(arg(a,1))) exit(0)}
-  ?w=="audit_csv"{exit(audit(arg(a,1),arg(a,2)))}
-  ?w=="datagrip"{r=datagrip(arg(a,1),arg(a,2)) exit(0)}
-  ?w=="import_csv"{exit(csv_sql(arg(a,1),arg(a,2),arg(a,3)))}
-  ?w=="toml_list"{r=toml_list(a) exit(0)}
-  ?w=="toml_get"{
-    s:=field(with_id(arg(a,1),arg(a,2),arg(a,3)),arg(a,4),"")
-    ?s!=""{r=sys.line(s)}
-    exit(0)
-  }
-  ?w=="session"{r=session(arg(a,1),arg(a,2)) exit(0)}
-  ?w=="persona"{r=persona(arg(a,1)) exit(0)}
-  ?w=="theme"{r=theme(arg(a,1)) exit(0)}
-  ?w=="brain"{
-    code=brain(arg(a,1))
-    ?code!=1{code=0}
-    exit(code)
-  }
-  r=sys.say("jobs.lyn: the jobs are listed at the top of the file")
-  exit(2)
 }

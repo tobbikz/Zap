@@ -19,11 +19,22 @@ Zap Studio as a **Lyn application**: product logic in `app/**/*.lyn`, language +
 
 - The bridge (language servers, debuggers, terminals, SQL sessions, tunnels, Neovim) is `studio/bridge.lyn`; `bridge.py` is gone.
 - The launcher is `studio/start.lyn`; `scripts/zap_studio.sh` is gone.
-- No Python inside `lattice.sh` and `tools.sh`: those jobs are in `studio/jobs.lyn`.
+- `lattice.sh`, `structure.sh` and `tools.sh` are `studio/db.lyn`, `drive.lyn`, `table.lyn` and `tools.lyn`: no shell, `jq`, `awk` or `sed` behind the window.
 - CSV and TSV values with zeros in front (`007`) stay as they are; before they were shown as `7`.
+
+### Fixed
+
+- Whole numbers above 2^53 are shown as the database has them (9007199254740993 was shown as 9007199254740992).
+- The file of saved connections, which holds passwords, could become readable by others after deleting a connection.
+- The audit log could keep the end of a password that has a quote in it.
+- Saved connections were not listed until one was pinned.
+- "Run in one transaction" failed when the last statement had no `;`.
+- Blame showed a temporary file instead of the open one.
+- A failed dump no longer replaces an earlier good one.
 
 ### Removed
 
+- The Wayland test of the GTK window (`scripts/zap_window_e2e.sh`, `scripts/window_rig/`): that window is gone.
 - `app/` (terminal version 2.x) and `desktop/` (Tauri). Both stay in the history.
 
 ### Added

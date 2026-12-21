@@ -109,7 +109,7 @@ for k in studio output toolbar record menu ac multi hist pal toast collapsed lig
 test -s "${ZAP_STUDIO_SMOKE}_pack/result.csv" && test -s "${ZAP_STUDIO_SMOKE}_pack/README.txt" && test -s "${ZAP_STUDIO_SMOKE}_pack/result.sql"
 grep -q "CREATE TABLE" "${ZAP_STUDIO_SMOKE}_dump.sql"
 [ "$(sqlite3 "$ZAP_SMOKE_SQLITE" "select a from restored_t")" = 7 ]
-pgx() { ZAP_STUDIO_CONNS="$SC/conns" ZAP_STUDIO_ACTIVE="$SC/active" PATH="$SC/bin:$PATH" sh "$ROOT/studio/lattice.sh" "$@"; }
+pgx() { ZAP_STUDIO_CONNS="$SC/conns" ZAP_STUDIO_ACTIVE="$SC/active" PATH="$SC/bin:$PATH" "${LYN_BIN:-lyn}" --eval "$ROOT/studio/db.lyn" "$@"; }
 echo pgx > "$SC/active"
 [ "$(pgx conn_role)" = viewer ]
 pgx status >/dev/null
@@ -120,7 +120,7 @@ grep -q -- '--ssl-mode=VERIFY_CA -h db2 -P 3306' "$SC/mysql.args"
 [ "$(pgx conn_role)" = admin ]
 pgx conn_list | grep -q 'pgx|postgres|db.internal|5432|app|u||0|tls=require;role=viewer;ssh=-p 2222 me@bastion' || pgx conn_list | grep -q '|tls=require;role=viewer;ssh=-p 2222 me@bastion'
 rm -rf "$SC"
-sh "$ROOT/studio/lattice.sh" tables main >/dev/null; ls "$ZAP_STUDIO_CACHE"/tables.* >/dev/null
+"${LYN_BIN:-lyn}" --eval "$ROOT/studio/db.lyn" tables main >/dev/null; ls "$ZAP_STUDIO_CACHE"/tables.* >/dev/null
 # batch 3 (finish-everything): assertions are appended here
 for a in 'job_running=1' 'job_cancelled=1' 'job_idle=0'; do grep -qF "SMOKE $a" <<<"$OUT" || { echo "smoke $a missing"; exit 1; }; done
 # batch 4 (migrated DBA surface)

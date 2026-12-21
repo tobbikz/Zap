@@ -3511,7 +3511,7 @@ f/main()>U/io,fs{
         }
         ?tmpv=="diag"{
           r = gui.send(gui.edit_get(gui.begin(), "out"))
-          body = zcore.diagnose_pack(tbp, gui.cell(0), lattice.trim_nl(lattice.run(str_concat("columns ", tbp))), lattice.trim_nl(sh_eval("date -u")))
+          body = zcore.diagnose_pack(tbp, gui.cell(0), lattice.trim_nl(lattice.run(str_concat("columns ", tbp))), lattice.utc())
         }
         ?tmpv=="tlist"{ body = lattice.bridge("list") }
         ?tmpv=="tclose"{ body = lattice.bridge("stop tun") }

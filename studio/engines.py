@@ -6,7 +6,7 @@ BigQuery (REST), Snowflake (SQL API), Redis (RESP), MongoDB (OP_MSG), SQL Server
   engines.py DRIVER dbs | schemas DB | tables DB.SCHEMA | columns DB.SCHEMA.TABLE      -> one entry per line (columns: name|type)
   engines.py DRIVER browse DB.SCHEMA.TABLE                                           -> the query Studio shows on double-click
 
-Connection comes from the environment (lattice.sh passes it, the password never appears in argv):
+Connection comes from the environment (drive.lyn passes it, the password never appears in argv):
   ZE_HOST ZE_PORT ZE_DB ZE_USER ZE_PASS ZE_TLS (disable|prefer|require|verify-ca|verify-full) ZE_OAUTH (token store file)
 Dots inside object names (indices like logs-2026.12.20, redis keys) are shown as U+2024 so that db.schema.table stays splittable.
 """

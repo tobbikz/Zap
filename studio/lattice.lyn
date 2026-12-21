@@ -1,9 +1,20 @@
 m/lattice
+i/proc
+i/sys
 
 /// Lattice INTENT door for Zap Studio (-> latticed over TCP).
-/// `sh_eval` rejects shell metacharacters by design, so the OS part (quoting, jq, the
-/// wire client) sits in studio/lattice.sh and Lyn only passes plain file paths.
+/// Databases are asked by studio/db.lyn, this computer by studio/tools.lyn, long sessions by studio/bridge.lyn:
+/// each is a program of its own, so a slow server or a crash does not take the window with it.
 /// Env: ZAP_ROOT (repo root) LAT_HOST LAT_PORT LAT_INTENT_CLIENT TMPDIR
+
+/// now, in universal time
+.f/utc() > S / io {
+  b := ffi_mem(80)
+  t := ffi_mem(8)
+  r := ffi_put(t, 0, 8, sys.now())
+  r = ffi_call(ffi_sym(0, "strftime"), [b, 80, "%Y-%m-%d %H:%M:%S UTC", ffi_call(ffi_sym(0, "gmtime"), [t])])
+  ^ffi_str(b)
+}
 
 .f/tmpdir() > S / io {
   t := env_get("TMPDIR")
@@ -11,13 +22,18 @@ m/lattice
   ^t
 }
 
-.f/script() > S / io {
+/// one of our programs, with the Lyn that runs this and without a shell: what it wrote
+f/program(name: S, arg: S) > S / io {
   r := env_get("ZAP_ROOT")
-  ?str_len(r)==0{
-    h := env_get("HOME")
-    r = str_concat(h, "/Projects/zap")
+  ?str_len(r)==0{ r = str_concat(env_get("HOME"), "/Projects/zap") }
+  a := [sys.full("/proc/self/exe"), "--eval", str_join([r, "/studio/", name], "")]
+  w := proc.words(arg)
+  k := 0
+  @k<len(w){
+    a = push(a, get(w, k))
+    k = k + 1
   }
-  ^str_concat("sh ", str_concat(r, "/studio/lattice.sh"))
+  ^get(proc.run(a, [], "", 0), 1)
 }
 
 .f/host() > S / io {
@@ -38,16 +54,7 @@ m/lattice
   ^str_concat(h, str_concat(":", p))
 }
 
-/// sh_eval tags its output `Tn|<out>` (tainted): drop the tag
-.f/clean(s: S) > S {
-  ?str_slice(s, 0, 3)=="Tn|"{ ^str_slice(s, 3, str_len(s)) }
-  ^s
-}
-
-.f/run(arg: S) > S / io {
-  c := script()
-  ^clean(sh_eval(str_concat(c, str_concat(" ", arg))))
-}
+.f/run(arg: S) > S / io { ^program("db.lyn", arg) }
 
 .f/ping() > S / io { ^run("ping") }
 
@@ -60,7 +67,7 @@ m/lattice
   ^run(str_concat("exec ", p))
 }
 
-/// background run (`lattice.sh job_start`): "done" when the statement finished within the grace period, else "running"
+/// background run (`db.lyn job_start`): "done" when the statement finished within the grace period, else "running"
 .f/job_start(q: S, txf: I) > S / io,fs {
   p := str_concat(tmpdir(), "/zap_studio_q.sql")
   w := write_file(p, q)
@@ -969,7 +976,7 @@ m/lattice
   ^str_slice(q, j, e)
 }
 
-/// ---- saved connections + drivers (the OS part is in lattice.sh) --------------------------------------
+/// ---- saved connections + drivers (the OS part is in db.lyn) --------------------------------------
 
 .f/drivers() > S { ^"lattice\nsqlite\npostgres\nmysql\nclickhouse\nduckdb\nchhttp\nmssql\nredis\nmongo\nelasticsearch\ntrino\nbigquery\nsnowflake" }
 
@@ -1104,7 +1111,7 @@ m/lattice
 
 .f/er(path: S) > S / io { ^trim_nl(run(str_concat("er ", path))) }
 
-/// completion vocabulary of a schema: table and column names (cached by lattice.sh)
+/// completion vocabulary of a schema: table and column names (cached by db.lyn)
 .f/names(path: S) > S / io { ^trim_nl(run(str_concat("names ", path))) }
 .f/snip_get(name: S) > S / io { ^run(str_concat("snip_get ", name)) }
 .f/snip_save(name: S, text: S) > S / io,fs {
@@ -1127,30 +1134,18 @@ m/lattice
   ^str_concat("EXPLAIN ", q)
 }
 
-/// ---- IDE tools (studio/tools.sh) ---------------------------------------------------------------------------------
+/// ---- IDE tools (studio/tools.lyn) ---------------------------------------------------------------------------------
 
-.f/tscript() > S / io {
-  r := env_get("ZAP_ROOT")
-  ?str_len(r)==0{
-    h := env_get("HOME")
-    r = str_concat(h, "/Projects/zap")
-  }
-  ^str_concat("sh ", str_concat(r, "/studio/tools.sh"))
-}
+.f/tool(arg: S) > S / io { ^program("tools.lyn", arg) }
 
-.f/tool(arg: S) > S / io {
-  c := tscript()
-  ^clean(sh_eval(str_concat(c, str_concat(" ", arg))))
-}
-
-/// write free-form text to a temp file and run `tools.sh <cmd> <file>`
+/// write free-form text to a temp file and run `tools.lyn <cmd> <file>`
 .f/tools_text(cmd: S, text: S) > S / io,fs {
   p := str_concat(tmpdir(), "/zap_studio_tool.txt")
   w := write_file(p, text)
   ^tool(str_concat(cmd, str_concat(" ", p)))
 }
 
-/// run `lattice.sh exec` for the whole script inside one transaction
+/// run `db.lyn exec` for the whole script inside one transaction
 .f/exec_txn(q: S) > S / io,fs {
   p := str_concat(tmpdir(), "/zap_studio_q.sql")
   w := write_file(p, q)
@@ -1172,22 +1167,7 @@ m/lattice
 
 /// ---- bridge (studio/bridge.lyn): long-lived LSP / DAP / terminal / Neovim sessions -----------------------------------
 
-.f/bscript() > S / io {
-  r := env_get("ZAP_ROOT")
-  ?str_len(r)==0{
-    h := env_get("HOME")
-    r = str_concat(h, "/Projects/zap")
-  }
-  /// start.lyn says which Lyn runs us
-  b := env_get("LYN_BIN")
-  ?str_len(b)==0{ b = "lyn" }
-  ^str_join(["'", b, "' --eval '", r, "/studio/bridge.lyn' call "], "")
-}
-
-.f/bridge(arg: S) > S / io {
-  c := bscript()
-  ^clean(sh_eval(str_concat(c, arg)))
-}
+.f/bridge(arg: S) > S / io { ^program("bridge.lyn", str_concat("call ", arg)) }
 
 /// free-form text travels as `@file`
 .f/bridge_text(arg: S, text: S) > S / io,fs {
@@ -1356,7 +1336,7 @@ m/lattice
   ^"unknown bridge action"
 }
 
-/// `tools.sh <cmd> <file-with-text1> <file-with-text2>`
+/// `tools.lyn <cmd> <file-with-text1> <file-with-text2>`
 .f/tools_text2(cmd: S, t1: S, t2: S) > S / io,fs {
   p1 := str_concat(tmpdir(), "/zap_studio_tool1.txt")
   p2 := str_concat(tmpdir(), "/zap_studio_tool2.txt")
@@ -1385,7 +1365,7 @@ m/lattice
   ^str_concat("exported result pack to ", dir)
 }
 
-/// dump / restore through lattice.sh; `mode` is "" or "schema"
+/// dump / restore through db.lyn; `mode` is "" or "schema"
 .f/dba_tool(cmd: S, path: S, mode: S) > S / io,fs {
   p := str_concat(tmpdir(), "/zap_studio_dump_path.txt")
   w := write_file(p, path)

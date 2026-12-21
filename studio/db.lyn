@@ -1,0 +1,1263 @@
+m/db
+i/sys
+i/proc
+i/jobs
+i/drive
+i/table
+
+/// What Studio asks about databases, one command per run:  lyn --eval studio/db.lyn COMMAND ...
+///   ping status driver dbs, schemas DB, tables DB.SCHEMA, columns|structure|ddl|props DB.SCHEMA.TABLE
+///   exec FILE [txn|rollback]     runs the SQL in FILE: milliseconds, then one line of JSON
+///   job_start FILE [txn] | job_poll | job_out | job_cancel     the same without waiting
+///   order FILE OUT               the columns in the order the SELECT names them
+///   grid RAW [ORDER [CONTROL]]   the JSON as a table: names, types (n or s), rows, split by tabs;
+///                                CONTROL has 3 lines: column to sort by, asc|desc, text to look for
+///   conn_* snip_* hist_* theme_* tx_* cache_clear sysobj_* er names dba_* dump_db restore_db
+///   data_compare fanout audit_export dg_import import_csv oauth_*
+
+f/say(s:S)>I/io{^sys.line(s)}
+f/list(xs:L[S],most:I)>I/io{
+  i:=0
+  @i<len(xs){
+    ?i<most{r:=sys.line(get(xs,i))}
+    i=i+1
+  }
+  ^0
+}
+f/file_text(p:S)>S/io,fs{^drive.first(drive.text(p))}
+f/data(name:S,file:S)>S/io{
+  ^drive.or(name,sys.join(sys.join(env_get("HOME"),".local/share/zap-studio"),file))
+}
+/// newest first, once each
+f/newest(s:S,path:S,most:I)>I/io,fs{
+  old:=drive.lines(drive.text(path))
+  out:=[s]
+  i:=0
+  @i<len(old){
+    ?get(old,i)!=s{?len(out)<most{out=push(out,get(old,i))}}
+    i=i+1
+  }
+  ^drive.put(path,str_concat(str_join(out,"\n"),"\n"))
+}
+
+/// ---- the grid ---------------------------------------------------------------------------
+
+/// a JSON value as a cell shows it
+f/cell(t:S)>S{
+  ?t=="null"{^"NULL"}
+  ?str_slice(t,0,1)!="\""{^t}
+  ?str_contains(t,"\\")==false{^str_slice(t,1,str_len(t)-1)}
+  ^json_parse(t)
+}
+f/one_line(s:S)>S{^str_replace(str_replace(str_replace(s,"\t"," "),"\r"," "),"\n"," ")}
+f/value(r:Json,k:S)>S{^jobs.raw([map_or(r,k,json_parse("null"))])}
+/// order of JSON values: null, false, true, numbers, texts, the rest
+f/rank(t:S)>I{
+  k:=str_slice(t,0,1)
+  ?k=="n"{^0}
+  ?k=="f"{^1}
+  ?k=="t"{^2}
+  ?k=="\""{^4}
+  ?k=="["{^5}
+  ?k=="{"{^6}
+  ^3
+}
+f/before(a:S,b:S,na:F,nb:F,ra:I,rb:I)>B{
+  ?ra!=rb{^ra<rb}
+  ?ra==3{^na<nb}
+  ^a<b
+}
+/// positions of the rows, sorted by a column; equal ones keep their places
+f/sorted(rs:L,k:S)>L[I]{
+  n:=len(rs)
+  a:=[]
+  text:=[]
+  num:=[]
+  rk:=[]
+  i:=0
+  @i<n{
+    t:=value(get(rs,i),k)
+    r:=rank(t)
+    f:=0.0
+    ?r==3{
+      whole:=str_contains(t,".")==false
+      ?str_contains(t,"e")==true{whole=false}
+      ?whole==true{f=to_float(json_parse(t))}:{f=json_parse(t)}
+    }
+    ?r==4{t=cell(t)}
+    a=push(a,i)
+    text=push(text,t)
+    num=push(num,f)
+    rk=push(rk,r)
+    i=i+1
+  }
+  w:=1
+  @w<n{
+    b:=[]
+    lo:=0
+    @lo<n{
+      p:=lo
+      m:=lo+w
+      ?m>n{m=n}
+      q:=m
+      e:=lo+w*2
+      ?e>n{e=n}
+      @p+q<m+e{
+        left:=p<m
+        ?p<m{?q<e{
+          x:=get(a,p)
+          y:=get(a,q)
+          ?before(get(text,y),get(text,x),get(num,y),get(num,x),get(rk,y),get(rk,x))==true{left=false}
+        }}
+        ?left==true{
+          b=push(b,get(a,p))
+          p=p+1
+        }:{
+          b=push(b,get(a,q))
+          q=q+1
+        }
+      }
+      lo=e
+    }
+    a=b
+    w=w*2
+  }
+  ^a
+}
+f/has(xs:L[S],s:S)>B{
+  i:=0
+  @i<len(xs){
+    ?get(xs,i)==s{^true}
+    i=i+1
+  }
+  ^false
+}
+f/grid(a:L[S])>S/io,fs{
+  text:=str_trim(read_file(get(a,1)))
+  parts:=str_split(text,"\n")
+  /// several answers: the last one
+  s:=get(parts,len(parts)-1)
+  ?str_slice(s,0,1)!="{"{s=text}
+  ?json_ok(s)==false{^str_concat("output\n",text)}
+  d:=drive.object(s)
+  ?jobs.field(d,"ok","")=="false"{^str_join(["error\ns\n",one_line(jobs.field(d,"error","null"))],"")}
+  res:=drive.under(d,"result")
+  rs:=json_parse(jobs.raw([map_or(res,"result",json_parse("null"))]))
+  shape:=str_slice(jobs.raw([map_or(res,"result",json_parse("null"))]),0,1)
+  ?shape!="["{
+    ks:=keys(res)
+    ?len(ks)==0{^str_join(["result\ns\n",one_line(s)],"")}
+    out:=["key\tvalue","s\ts"]
+    i:=0
+    @i<len(ks){
+      out=push(out,str_join([one_line(get(ks,i)),one_line(cell(value(res,get(ks,i))))],"\t"))
+      i=i+1
+    }
+    ^str_join(out,"\n")
+  }
+  ord:=[]
+  o:=drive.text(jobs.arg(a,2))
+  ?json_ok(o)==true{ord=json_parse(o)}
+  ctl:=str_split(str_concat(drive.text(jobs.arg(a,3)),"\n\n\n"),"\n")
+  by:=get(ctl,0)
+  look:=str_lower(get(ctl,2))
+  cols:=[]
+  ?len(rs)>0{
+    k0:=keys(get(rs,0))
+    i:=0
+    @i<len(ord){
+      ?has(k0,get(ord,i))==true{cols=push(cols,get(ord,i))}
+      i=i+1
+    }
+    i=0
+    @i<len(k0){
+      ?has(ord,get(k0,i))==false{cols=push(cols,get(k0,i))}
+      i=i+1
+    }
+  }
+  types:=[]
+  i:=0
+  @i<len(cols){
+    t:="s"
+    ?rank(value(get(rs,0),get(cols,i)))==3{t="n"}
+    types=push(types,t)
+    i=i+1
+  }
+  kept:=rs
+  ?look!=""{
+    kept=[]
+    i=0
+    @i<len(rs){
+      r:=get(rs,i)
+      ks:=keys(r)
+      hit:=false
+      j:=0
+      @j<len(ks){
+        t:=value(r,get(ks,j))
+        ?str_slice(t,0,1)=="\""{t=cell(t)}
+        ?str_contains(str_lower(t),look)==true{hit=true}
+        j=j+1
+      }
+      ?hit==true{kept=push(kept,r)}
+      i=i+1
+    }
+  }
+  n:=len(kept)
+  order:=[]
+  ?by!=""{?has(cols,by)==true{order=sorted(kept,by)}}
+  back:=get(ctl,1)=="desc"
+  out:=[str_join(cols,"\t"),str_join(types,"\t")]
+  i=0
+  @i<n{
+    at:=i
+    ?len(order)>0{
+      at=get(order,i)
+      ?back==true{at=get(order,n-1-i)}
+    }
+    r:=get(kept,at)
+    line:=[]
+    j:=0
+    @j<len(cols){
+      line=push(line,one_line(cell(value(r,get(cols,j)))))
+      j=j+1
+    }
+    out=push(out,str_join(line,"\t"))
+    i=i+1
+  }
+  ^str_join(out,"\n")
+}
+
+/// ---- the columns a SELECT names -------------------------------------------------------------
+
+/// where a word starts, with a blank on both sides; the text is in small letters
+f/word_at(s:S,w:S,from:I)>I{
+  k:=str_find(str_slice(s,from,str_len(s)),str_join([" ",w," "],""))
+  ?k<0{^0-1}
+  ^from+k
+}
+f/is_name(s:S)>B{
+  ?s==""{^false}
+  i:=0
+  @i<str_len(s){
+    ?str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789",str_slice(s,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^str_contains("0123456789",str_slice(s,0,1))==false
+}
+/// split by the commas that are outside ( )
+f/commas(s:S)>L[S]{
+  out:=[]
+  deep:=0
+  from:=0
+  i:=0
+  k:=""
+  @i<str_len(s){
+    k=str_slice(s,i,i+1)
+    ?k=="("{deep=deep+1}
+    ?k==")"{deep=deep-1}
+    ?k==","{?deep==0{
+      out=push(out,str_trim(str_slice(s,from,i)))
+      from=i+1
+    }}
+    i=i+1
+  }
+  ^push(out,str_trim(str_slice(s,from,str_len(s))))
+}
+f/order(c:L[S],file:S)>S/io,fs{
+  s:=str_join([" ",drive.flat(read_file(file))," "],"")
+  low:=str_lower(s)
+  a:=word_at(low,"select",0)
+  ?a<0{^"[]"}
+  b:=word_at(low,"from",a+7)
+  ?b<0{^"[]"}
+  xs:=commas(str_slice(s,a+8,b))
+  t:=get(str_split(get(str_split(str_trim(str_slice(s,b+6,str_len(s)))," "),0),";"),0)
+  out:=[]
+  i:=0
+  @i<len(xs){
+    x:=get(xs,i)
+    l:=str_lower(x)
+    k:=0-1
+    n:=word_at(l,"as",0)
+    @n>=0{
+      k=n
+      n=word_at(l,"as",n+3)
+    }
+    dot:=str_find(x,".")
+    ?k>=0{x=str_trim(str_slice(x,k+4,str_len(x)))}:{
+      ?dot>0{?is_name(str_slice(x,0,dot))==true{x=str_slice(x,dot+1,str_len(x))}}
+    }
+    ?x=="*"{
+      cs:=drive.columns(c,t)
+      j:=0
+      @j<len(cs){
+        out=push(out,get(str_split(get(cs,j),"|"),0))
+        j=j+1
+      }
+    }:{out=push(out,x)}
+    i=i+1
+  }
+  ^json_stringify(out)
+}
+
+/// ---- history without secrets ------------------------------------------------------------------
+
+f/blank(k:S)>B{^str_contains(" \t\r\n",k)}
+f/letter(k:S)>B{
+  ?k==""{^false}
+  ^str_contains("abcdefghijklmnopqrstuvwxyz_0123456789",k)
+}
+f/skip(s:S,from:I)>I{
+  i:=from
+  @i<str_len(s){
+    ?blank(str_slice(s,i,i+1))==false{^i}
+    i=i+1
+  }
+  ^i
+}
+/// the end of a quoted text that starts at i, after its last quote; -1 when it is not one
+f/quoted(s:S,i:I)>I{
+  q:=str_slice(s,i,i+1)
+  ?q!="'"{?q!="\""{^0-1}}
+  j:=i+1
+  @j<str_len(s){
+    ?str_slice(s,j,j+1)==q{
+      /// two in a row are one inside
+      ?str_slice(s,j+1,j+2)==q{j=j+1}:{^j+1}
+    }
+    j=j+1
+  }
+  ^j
+}
+/// address:PASSWORD@, password = '..', IDENTIFIED BY '..', PASSWORD '..'
+.f/redact(s:S)>S{
+  low:=str_lower(s)
+  words:=["password","passwd","pwd","secret","token","api_key","api-key","apikey"]
+  out:=[]
+  from:=0
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    a:=0-1
+    b:=0-1
+    k:=str_slice(low,i,i+1)
+    ?k==":"{?str_slice(low,i,i+3)=="://"{
+      j:=i+3
+      @j<n{
+        x:=str_slice(low,j,j+1)
+        ?x=="/"{j=n}
+        ?x=="@"{j=n}
+        ?blank(x)==true{j=n}
+        ?x==":"{
+          a=j+1
+          j=n
+        }
+        j=j+1
+      }
+      ?a>0{
+        /// the last @ before a blank: a password may hold one
+        j=a
+        @j<n{
+          x:=str_slice(low,j,j+1)
+          ?x=="@"{b=j}
+          ?blank(x)==true{j=n}
+          j=j+1
+        }
+      }
+    }}
+    start:=letter(k)
+    ?i>0{?letter(str_slice(low,i-1,i))==true{start=false}}
+    ?start==true{
+      w:=0
+      @w<len(words){
+        t:=get(words,w)
+        e:=i+str_len(t)
+        ?str_slice(low,i,e)==t{?letter(str_slice(low,e,e+1))==false{
+          j:=skip(low,e)
+          ?str_slice(low,j,j+1)=="="{j=skip(low,j+1)}:{?t!="password"{j=n}}
+          ?quoted(low,j)>0{
+            a=j+1
+            b=quoted(low,j)-1
+            ?b<a{b=n}
+          }
+        }}
+        w=w+1
+      }
+      ?str_slice(low,i,i+10)=="identified"{
+        j:=skip(low,i+10)
+        ?str_slice(low,j,j+2)=="by"{
+          j=skip(low,j+2)
+          ?quoted(low,j)>0{
+            a=j+1
+            b=quoted(low,j)-1
+            ?b<a{b=n}
+          }
+        }
+      }
+    }
+    ?b>=a{?a>0{
+      out=push(out,str_slice(s,from,a))
+      out=push(out,"[redacted]")
+      from=b
+      i=b
+    }}
+    i=i+1
+  }
+  ^str_concat(str_join(out,""),str_slice(s,from,n))
+}
+f/audit_file()>S/io{^data("ZAP_STUDIO_AUDIT","audit.log")}
+f/note(c:L[S],q:S)>I/io,fs{
+  p:=audit_file()
+  r:=sys.mkdirs(sys.folder(p))
+  ?get(sys.look(p,true),1)>5242880{moved:=sys.rename(p,str_concat(p,".1"))}
+  s:=str_join([str_join([sys.time_text(sys.now(),"%Y-%m-%dT%H:%M:%S"),drive.active(),get(c,1),redact(drive.flat(q))],"\t"),"\n"],"")
+  /// added at the end in one piece: several runs may write at once
+  fd:=ffi_int(ffi_sym(0,"open"),[p,1089,384])
+  ?fd<0{^0}
+  r=ffi_call(ffi_sym(0,"write"),[fd,s,str_len(s)])
+  ^sys.close(fd)
+}
+
+/// ---- running SQL --------------------------------------------------------------------------------
+
+f/cache()>S/io{^drive.or("ZAP_STUDIO_CACHE",sys.join(drive.or("XDG_CACHE_HOME",sys.join(env_get("HOME"),".cache")),"zap-studio/schema"))}
+/// only the files this program writes there
+f/forget()>I/io,fs{
+  d:=cache()
+  ?sys.is_dir(d)==false{^0}
+  xs:=sys.names_in(d)
+  i:=0
+  @i<len(xs){
+    k:=get(str_split(get(xs,i),"."),0)
+    ?str_contains(" schemas tables columns ",str_join([" ",k," "],""))==true{gone:=sys.unlink(sys.join(d,get(xs,i)))}
+    i=i+1
+  }
+  ^0
+}
+f/changes_schema(q:S)>B{
+  xs:=str_split(str_lower(q),"\n")
+  i:=0
+  @i<len(xs){
+    w:=get(str_split(str_replace(str_trim(get(xs,i)),"\t"," ")," "),0)
+    ?str_contains(" create alter drop rename ",str_join([" ",w," "],""))==true{^true}
+    i=i+1
+  }
+  ^false
+}
+f/exec(c0:L[S],file:S,how:S)>S/io,fs{
+  text:=read_file(file)
+  t0:=now_ms()
+  r:=note(c0,text)
+  q:=drive.code(text)
+  d:=get(c0,1)
+  ?changes_schema(q)==true{r=forget()}
+  out:=""
+  /// commands of Studio itself; comments may come before them
+  ?str_find(q,"@data_compare ")==0{
+    p:=str_split(drive.flat(str_replace(q,";",""))," ")
+    out=compare(drive.tunnel(c0),jobs.arg(p,1),jobs.arg(p,2))
+  }:{
+    ?str_find(q,"@fanout")==0{
+      rest:=str_split(q,"\n")
+      out=fanout(str_join(list_slice(rest,1,len(rest)),"\n"))
+    }:{
+      ?how!=""{
+        end:="COMMIT;"
+        ?how=="rollback"{end="ROLLBACK;"}
+        ?d=="lattice"{q=str_concat("BEGIN; ",q)}:{q=str_join(["BEGIN; ",closed(q)," ",end],"")}
+      }
+      /// the mark lets job_cancel find the query in the server
+      tag:=env_get("ZAP_JOB_TAG")
+      ?tag!=""{?str_contains(" postgres mysql clickhouse ",str_join([" ",d," "],""))==true{q=str_join(["/* zap-job:",tag," */ ",q],"")}}
+      out=drive.query(drive.tunnel(c0),q)
+    }
+  }
+  ^str_join([str_int(now_ms()-t0),out],"\n")
+}
+f/closed(q:S)>S{
+  ?str_slice(q,str_len(q)-1,str_len(q))==";"{^q}
+  ^str_concat(q,";")
+}
+
+/// ---- in the background ----------------------------------------------------------------------------
+
+f/job()>S/io{^drive.or("ZAP_STUDIO_JOB",sys.join(drive.tmp(),"zap_studio_job"))}
+f/job_start(file:S,how:S)>S/io,fs{
+  j:=job()
+  r:=sys.mkdirs(j)
+  old:=["q.sql","id","pid","out","out.part","log"]
+  i:=0
+  @i<len(old){
+    gone:=sys.unlink(sys.join(j,get(old,i)))
+    i=i+1
+  }
+  t:=write_file(sys.join(j,"q.sql"),read_file(file))
+  id:=str_int(sys.pid())
+  t=write_file(sys.join(j,"id"),id)
+  pid:=proc.leave([drive.lyn(),"--eval",sys.join(drive.here(),"db.lyn"),"job_run",how],[str_concat("ZAP_JOB_TAG=",id)],sys.join(j,"log"))
+  t=write_file(sys.join(j,"pid"),str_int(pid))
+  wait:=json_parse(drive.or("ZAP_JOB_WAIT","150"))
+  t0:=now_ms()
+  @now_ms()-t0<wait{
+    ?file_exists(sys.join(j,"out"))==true{^"done"}
+    r=sys.sleep_ms(5)
+  }
+  ^"running"
+}
+f/job_run(c:L[S],how:S)>I/io,fs{
+  j:=job()
+  t:=write_file(sys.join(j,"out.part"),str_concat(exec(c,sys.join(j,"q.sql"),how),"\n"))
+  ok:=sys.rename(sys.join(j,"out.part"),sys.join(j,"out"))
+  ^0
+}
+f/job_poll()>S/io,fs{
+  j:=job()
+  ?file_exists(sys.join(j,"out"))==true{^"done"}
+  ?file_exists(sys.join(j,"q.sql"))==false{^"none"}
+  /// it ended without an answer: say what it said, do not wait for ever
+  pid:=file_text(sys.join(j,"pid"))
+  ?pid!=""{?ffi_int(ffi_sym(0,"kill"),[json_parse(pid),0])!=0{
+    ?file_exists(sys.join(j,"out"))==false{
+      t:=write_file(sys.join(j,"out"),str_join(["0\n",drive.wrong(str_concat("the query stopped: ",drive.text(sys.join(j,"log")))),"\n"],""))
+    }
+    ^"done"
+  }}
+  ^"running"
+}
+f/job_cancel(c0:L[S])>S/io,fs{
+  j:=job()
+  ?file_exists(sys.join(j,"q.sql"))==false{^"nothing is running"}
+  ?file_exists(sys.join(j,"out"))==true{^"query already finished"}
+  tag:=file_text(sys.join(j,"id"))
+  pid:=file_text(sys.join(j,"pid"))
+  c:=drive.tunnel(c0)
+  d:=get(c,1)
+  a:=["",""]
+  q:=""
+  ?d=="postgres"{
+    q=str_join(["SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE query LIKE '%zap-job:",tag,"%' AND pid <> pg_backend_pid()"],"")
+    a=proc.run(drive.psql(c,["-X","-q","-At","-c",q]),drive.pg_env(c),"",10000)
+  }
+  ?d=="mysql"{
+    q=str_join(["SELECT id FROM information_schema.processlist WHERE info LIKE '%zap-job:",tag,"%' AND id <> connection_id()"],"")
+    a=proc.run_quiet(drive.mysql(["mysql"],c,["-N","-B","-e",q]),drive.my_env(c),"",10000)
+    ids:=drive.lines(get(a,1))
+    i:=0
+    @i<len(ids){
+      a=proc.run_quiet(drive.mysql(["mysql"],c,["-e",str_concat("KILL QUERY ",get(ids,i))]),drive.my_env(c),"",10000)
+      i=i+1
+    }
+  }
+  ?d=="clickhouse"{a=proc.run_quiet(drive.clickhouse(c,["-q",str_join(["KILL QUERY WHERE query LIKE '%zap-job:",tag,"%' AND query NOT LIKE 'KILL%' ASYNC"],"")]),[],"",10000)}
+  ?d=="mssql"{q=str_join(["SET NOCOUNT ON; DECLARE @s nvarchar(max) = N''; SELECT @s = @s + N'KILL ' + CAST(r.session_id AS nvarchar(10)) + N'; ' FROM sys.dm_exec_requests r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t WHERE t.text LIKE N'%zapjob-",tag,"%' AND r.session_id <> @@SPID; EXEC(@s)"],"")}
+  ?d=="chhttp"{q=str_join(["KILL QUERY WHERE query_id = 'zapjob-",tag,"' ASYNC"],"")}
+  ?str_contains(" mssql chhttp ",str_join([" ",d," "],""))==true{
+    k:=sys.join(j,"kill.sql")
+    t:=write_file(k,q)
+    a=drive.engine(c,["sql",k],false)
+  }
+  r:=0
+  ?pid!=""{r=ffi_int(ffi_sym(0,"kill"),[0-json_parse(pid),15])}
+  r=sys.sleep_ms(100)
+  ?file_exists(sys.join(j,"out"))==false{
+    gone:=sys.unlink(sys.join(j,"out.part"))
+    t:=write_file(sys.join(j,"out"),"0\n{\"ok\":false,\"error\":\"query cancelled\"}\n")
+  }
+  ^"cancelled"
+}
+
+/// ---- manual transaction ------------------------------------------------------------------------------
+
+f/tx_begin(c0:L[S])>S/io,fs{
+  ?file_exists(drive.tx_file())==true{^"a manual transaction is already open"}
+  c:=drive.tunnel(c0)
+  d:=get(c,1)
+  a:=["sql_open","tx"]
+  ?d=="sqlite"{a=drive.also(a,["sqlite3","-json",get(c,7)])}
+  ?d=="postgres"{
+    a=drive.also(a,drive.pg_env(c))
+    ks:=["tls PGSSLMODE","ca PGSSLROOTCERT","cert PGSSLCERT","key PGSSLKEY"]
+    i:=0
+    @i<len(ks){
+      k:=str_split(get(ks,i)," ")
+      v:=drive.opt(c,get(k,0))
+      ?v!=""{a=push(a,str_join([get(k,1),v],"="))}
+      i=i+1
+    }
+    a=drive.also(a,drive.psql(c,["-X","-q","--csv"]))
+  }
+  ?d=="mysql"{a=drive.also(drive.also(a,drive.my_env(c)),drive.mysql(["mysql","-n","--comments"],c,push(drive.my_db(c),"-B")))}
+  ?len(a)==2{^str_join(["manual transactions are not supported by the ",d," driver (sqlite, postgres, mysql only)"],"")}
+  s:=drive.bridge(a)
+  s=drive.bridge(["sql_run","tx","BEGIN;"])
+  r:=drive.put(drive.tx_file(),"")
+  ^"manual transaction open: Run executes inside it until you commit or roll back"
+}
+f/tx_end(w:S)>S/io,fs{
+  ?file_exists(drive.tx_file())==false{^"no manual transaction is open"}
+  o:=drive.bridge(["sql_run","tx",str_concat(w,";")])
+  s:=drive.bridge(["sql_close","tx"])
+  gone:=sys.unlink(drive.tx_file())
+  ?o==""{^str_concat(w," done")}
+  ^str_join([w," done\n",o],"")
+}
+
+/// ---- compare two tables, or many connections ------------------------------------------------------------
+
+f/table_name(c:L[S],at:S)>S{
+  d:=str_join([" ",get(c,1)," "],"")
+  p:=drive.path(at)
+  s:=get(p,1)
+  t:=get(p,2)
+  ?str_contains(" mysql clickhouse chhttp ",d)==true{
+    ?s==""{^str_join(["`",t,"`"],"")}
+    ^str_join(["`",s,"`.`",t,"`"],"")
+  }
+  ?d==" mssql "{^str_join(["[",s,"].[",t,"]"],"")}
+  one:=str_join(["\"",t,"\""],"")
+  ?d==" sqlite "{^one}
+  ?s==""{^one}
+  ?s=="main"{^one}
+  ^str_join(["\"",s,"\".",one],"")
+}
+f/primary(c:L[S],at:S)>L[S]/io,fs{
+  d:=str_join([" ",get(c,1)," "],"")
+  p:=drive.path(at)
+  s:=get(p,1)
+  q:=""
+  ?d==" sqlite "{q="SELECT name FROM pragma_table_info('@t') WHERE pk > 0 ORDER BY pk"}
+  ?str_contains(" postgres mysql ",d)==true{
+    ?s==""{s="public"}
+    q="SELECT kcu.column_name AS name FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON kcu.constraint_name = tc.constraint_name AND kcu.table_schema = tc.table_schema AND kcu.table_name = tc.table_name WHERE tc.constraint_type = 'PRIMARY KEY' AND tc.table_schema = '@s' AND tc.table_name = '@t' ORDER BY kcu.ordinal_position"
+  }
+  ?d==" duckdb "{
+    ?s==""{s="main"}
+    q="SELECT unnest(constraint_column_names) AS name FROM duckdb_constraints() WHERE constraint_type = 'PRIMARY KEY' AND schema_name = '@s' AND table_name = '@t'"
+  }
+  ?str_contains(" clickhouse chhttp ",d)==true{q="SELECT name FROM system.columns WHERE database = '@s' AND table = '@t' AND is_in_primary_key ORDER BY position"}
+  ?d==" mssql "{
+    ?s==""{s="dbo"}
+    q="SELECT c.name AS name FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE i.is_primary_key = 1 AND i.object_id = OBJECT_ID(N'[@s].[@t]') ORDER BY ic.key_ordinal"
+  }
+  ?q==""{^[]}
+  ^drive.column(c,str_replace(str_replace(q,"@s",drive.sq(s)),"@t",drive.sq(get(p,2))))
+}
+/// [key, whole row, first values] of each row
+f/side(xs:L,pk:L[S])>L[L[S]]{
+  out:=[]
+  i:=0
+  @i<len(xs){
+    r:=get(xs,i)
+    k:=[]
+    j:=0
+    @j<len(pk){
+      k=push(k,cell(value(r,get(pk,j))))
+      j=j+1
+    }
+    ?len(pk)==0{k=[str_concat("#",str_int(i+1))]}
+    ks:=keys(r)
+    few:=[]
+    j=0
+    @j<len(ks){
+      v:=value(r,get(ks,j))
+      ?str_slice(v,0,1)=="\""{v=cell(v)}
+      ?j<6{few=push(few,str_join([get(ks,j),v],"="))}
+      j=j+1
+    }
+    out=push(out,[str_join(k,"|"),jobs.raw([r]),str_join(few,", ")])
+    i=i+1
+  }
+  ^out
+}
+f/find_key(xs:L[L[S]],k:S)>I{
+  i:=0
+  @i<len(xs){
+    ?get(get(xs,i),0)==k{^i}
+    i=i+1
+  }
+  ^0-1
+}
+f/change(kind:S,k:S,l:S,r:S)>S{
+  ^str_join(["{\"change\":\"",kind,"\",\"key\":",jobs.raw([k]),",\"left\":",jobs.raw([l]),",\"right\":",jobs.raw([r]),"}"],"")
+}
+f/compare(c:L[S],a:S,b:S)>S/io,fs{
+  d:=get(c,1)
+  ?str_contains(" redis mongo elasticsearch bigquery snowflake trino ",str_join([" ",d," "],""))==true{^drive.wrong("data compare is not available for this driver")}
+  both:=[]
+  names:=[a,b]
+  pk:=primary(c,a)
+  i:=0
+  @i<2{
+    by:=str_join(primary(c,get(names,i)),",")
+    ?by==""{by="1"}
+    t:=table_name(c,get(names,i))
+    q:=str_join(["SELECT * FROM ",t," ORDER BY ",by," LIMIT 500"],"")
+    ?d=="mssql"{q=str_join(["SELECT TOP 500 * FROM ",t," ORDER BY ",by],"")}
+    s:=drive.query(c,q)
+    /// an error is not an empty table
+    ?str_find(s,"{\"ok\":false")==0{^s}
+    both=push(both,side(drive.rows(s),pk))
+    i=i+1
+  }
+  l:=get(both,0)
+  r:=get(both,1)
+  gone:=[]
+  new:=[]
+  other:=[]
+  i=0
+  @i<len(l){
+    x:=get(l,i)
+    k:=find_key(r,get(x,0))
+    ?k<0{gone=push(gone,change("-",get(x,0),get(x,2),""))}:{
+      y:=get(r,k)
+      ?get(x,1)!=get(y,1){other=push(other,change("~",get(x,0),get(x,2),get(y,2)))}
+    }
+    i=i+1
+  }
+  i=0
+  @i<len(r){
+    y:=get(r,i)
+    ?find_key(l,get(y,0))<0{new=push(new,change("+",get(y,0),"",get(y,2)))}
+    i=i+1
+  }
+  all:=drive.also(drive.also(gone,new),other)
+  ?len(all)==0{all=[change("=","identical in the compared sample",str_concat(str_int(len(l))," rows"),str_concat(str_int(len(r))," rows"))]}
+  ^drive.wrap(str_join(["[",str_join(all,","),"]"],""))
+}
+f/pins()>S/io{^drive.or("ZAP_STUDIO_PINS",sys.join(sys.folder(drive.conns()),"pins"))}
+f/fanout(q:S)>S/io,fs{
+  names:=drive.lines(drive.text(pins()))
+  ?len(names)==0{^drive.wrong("pin at least one connection (Pin in the connection dialog) for fan-out")}
+  out:=[]
+  i:=0
+  @i<len(names){
+    n:=get(names,i)
+    c:=drive.dress(drive.parse(drive.named(n)))
+    t0:=now_ms()
+    s:=drive.query(drive.tunnel(c),q)
+    ms:=now_ms()-t0
+    r:=note(c,q)
+    st:="ok"
+    d:=drive.object(drive.first(s))
+    ?jobs.field(d,"ok","")=="false"{st=str_concat("error: ",str_slice(jobs.field(d,"error","failed"),0,90))}
+    ?len(keys(d))==0{st=str_concat("error: ",str_slice(s,0,80))}
+    out=push(out,str_join(["{\"connection\":",jobs.raw([n]),",\"driver\":",jobs.raw([get(c,1)]),",\"status\":",jobs.raw([st]),",\"rows\":\"",str_int(len(drive.rows(s))),"\",\"ms\":\"",str_int(ms),"\"}"],""))
+    i=i+1
+  }
+  ^drive.wrap(str_join(["[",str_join(out,","),"]"],""))
+}
+
+/// ---- copies of a whole database ----------------------------------------------------------------------------
+
+f/client(name:S)>S/io,fs{
+  dirs:=str_split(env_get("PATH"),":")
+  pg:="/usr/lib/postgresql"
+  ?sys.is_dir(pg)==true{
+    vs:=sys.names_in(pg)
+    i:=0
+    @i<len(vs){
+      dirs=push(dirs,str_join([pg,get(vs,i),"bin"],"/"))
+      i=i+1
+    }
+  }
+  dirs=drive.also(dirs,["/usr/local/bin","/opt/homebrew/bin"])
+  i:=0
+  @i<len(dirs){
+    p:=sys.join(get(dirs,i),name)
+    ?sys.can_run(p)==true{^p}
+    i=i+1
+  }
+  ^""
+}
+f/missing(name:S,d:S)>S{^str_join([name," not found - install the ",d," client tools (postgresql-client / mysql-client / sqlite3) and put them on PATH"],"")}
+f/dump(c:L[S],to:S,only:B)>S/io,fs{
+  d:=get(c,1)
+  ?to==""{^"path required"}
+  tool:=""
+  ?d=="sqlite"{tool="sqlite3"}
+  ?d=="postgres"{tool="pg_dump"}
+  ?d=="mysql"{tool="mysqldump"}
+  ?d=="mssql"{tool="mssql"}
+  ?tool==""{^str_join(["dump is available for sqlite, postgres, mysql and mssql (driver: ",d,")"],"")}
+  ?d!="postgres"{?d!="sqlite"{?get(c,4)==""{^"select a database first (connection database field)"}}}
+  a:=["1",""]
+  ?tool=="mssql"{
+    more:=["dump",to]
+    ?only==true{more=push(more,"schema")}
+    a=drive.engine(c,more,true)
+    ?get(a,0)=="0"{^str_trim(get(a,1))}
+    ^str_join(["dump failed (exit ",get(a,0),"): ",str_slice(get(a,1),0,400)],"")
+  }
+  b:=client(tool)
+  ?b==""{^missing(tool,d)}
+  what:=""
+  ?only==true{what="schema of "}
+  /// written beside it first: a failed dump does not replace a good one
+  part:=str_concat(to,".part")
+  argv:=[""]
+  env:=[""]
+  ?d=="sqlite"{
+    w:=".dump"
+    ?only==true{w=".schema"}
+    argv=[b,get(c,7),w]
+    env=[]
+  }
+  ?d=="postgres"{
+    argv=list_set(drive.psql(c,["--no-owner","--no-acl"]),0,b)
+    ?only==true{argv=push(argv,"--schema-only")}
+    env=drive.pg_env(c)
+  }
+  ?d=="mysql"{
+    argv=drive.mysql([b],c,[])
+    ?only==true{argv=push(argv,"--no-data")}
+    ?str_contains(get(proc.run([b,"--help"],[],"",10000),1),"set-gtid-purged")==true{argv=push(argv,"--set-gtid-purged=OFF")}
+    argv=push(argv,get(c,4))
+    env=drive.my_env(c)
+  }
+  a=proc.run_to(argv,env,part)
+  ?get(a,0)!="0"{
+    gone:=sys.unlink(part)
+    ^str_join(["dump failed (exit ",get(a,0),"): ",str_slice(get(a,1),0,400)],"")
+  }
+  ok:=sys.rename(part,to)
+  ^str_join(["dumped ",what,d," database to ",to," (",str_int(get(sys.look(to,true),1))," bytes)"],"")
+}
+f/restore(c:L[S],from:S)>S/io,fs{
+  d:=get(c,1)
+  ?from==""{^"path required"}
+  ?file_exists(from)==false{^str_concat("no such file: ",from)}
+  a:=["1",""]
+  tool:=""
+  ?d=="sqlite"{tool="sqlite3"}
+  ?d=="postgres"{tool="psql"}
+  ?d=="mysql"{tool="mysql"}
+  ?d=="mssql"{a=drive.engine(c,["restore",from],true)}:{
+    ?tool==""{^str_join(["restore is available for sqlite, postgres, mysql and mssql (driver: ",d,")"],"")}
+    ?client(tool)==""{^missing(tool,d)}
+    ?d=="sqlite"{a=proc.run(["sqlite3",get(c,7)],[],read_file(from),0)}
+    ?d=="postgres"{a=proc.run(drive.psql(c,["-v","ON_ERROR_STOP=1","-q","-f",from]),drive.pg_env(c),"",0)}
+    ?d=="mysql"{
+      ?get(c,4)==""{^"select a database first (connection database field)"}
+      a=proc.run(drive.mysql(["mysql"],c,[get(c,4)]),drive.my_env(c),read_file(from),0)
+    }
+  }
+  ?get(a,0)=="0"{^str_join(["restored ",from," into the active ",d," database"],"")}
+  ^str_join(["restore failed (exit ",get(a,0),"): ",str_slice(get(a,1),0,400)],"")
+}
+
+/// ---- the explorer, remembered for a while ---------------------------------------------------------------------
+
+f/type_filter()>S/io{^drive.conf("ZAP_STUDIO_TYPEF","typefilter")}
+f/tables_shown(c:L[S],at:S)>L[S]/io,fs{
+  w:=file_text(type_filter())
+  ?w=="views"{^drive.views(c,at)}
+  xs:=drive.tables(c,at)
+  ?w!="tables"{^xs}
+  vs:=drive.views(c,at)
+  out:=[]
+  i:=0
+  @i<len(xs){
+    ?has(vs,get(xs,i))==false{out=push(out,get(xs,i))}
+    i=i+1
+  }
+  ^out
+}
+f/ask(c0:L[S],kind:S,at:S)>L[S]/io,fs{
+  c:=drive.tunnel(c0)
+  ?kind=="schemas"{^drive.schemas(c,at)}
+  ?kind=="tables"{^tables_shown(c,at)}
+  ^drive.columns(c,at)
+}
+f/cached(c:L[S],kind:S,at:S)>L[S]/io,fs{
+  ttl:=json_parse(drive.or("ZAP_STUDIO_CACHE_TTL","300"))
+  k:=str_join([drive.active(),get(c,1),get(c,7),get(c,4),at,file_text(type_filter()),file_text(drive.sys_file())],"|")
+  p:=sys.join(cache(),str_join([kind,str_int(drive.hash(k))],"."))
+  s:=sys.look(p,true)
+  ?ttl>0{?get(s,1)>0{?sys.now()-get(s,2)<ttl{
+    /// the first line says what it is the answer to: two questions can share a name
+    xs:=drive.lines(drive.text(p))
+    ?jobs.arg(xs,0)==k{^list_slice(xs,1,len(xs))}
+  }}}
+  out:=ask(c,kind,at)
+  ?ttl>0{?len(out)>0{r:=drive.put(p,str_join([k,str_join(out,"\n"),""],"\n"))}}
+  ^out
+}
+f/er(c:L[S],at:S)>I/io,fs{
+  ts:=drive.tables(c,at)
+  i:=0
+  r:=0
+  @i<len(ts){
+    ?i<16{
+      cs:=drive.columns(c,str_join([at,get(ts,i)],"."))
+      ?len(cs)>14{cs=list_slice(cs,0,14)}
+      r=say(str_join(["T|",get(ts,i),"|",str_replace(str_join(cs,","),"|",":")],""))
+    }
+    i=i+1
+  }
+  es:=drive.edges(c,get(drive.path(at),2))
+  i=0
+  @i<len(es){
+    r=say(str_concat("E|",get(es,i)))
+    i=i+1
+  }
+  ^0
+}
+f/names(c:L[S],at:S)>I/io,fs{
+  ts:=cached(c,"tables",at)
+  out:=[]
+  seen:="\n"
+  i:=0
+  @i<len(ts){
+    ?i<60{
+      cs:=cached(c,"columns",str_join([at,get(ts,i)],"."))
+      all:=[get(ts,i)]
+      j:=0
+      @j<len(cs){
+        ?j<40{all=push(all,get(str_split(get(cs,j),"|"),0))}
+        j=j+1
+      }
+      j=0
+      @j<len(all){
+        ?str_contains(seen,str_join(["\n",get(all,j),"\n"],""))==false{
+          out=push(out,get(all,j))
+          seen=str_join([seen,get(all,j),"\n"],"")
+        }
+        j=j+1
+      }
+    }
+    i=i+1
+  }
+  ^list(out,250)
+}
+
+/// ---- snippets, DBA views, connections ------------------------------------------------------------------------------
+
+f/snips()>S/io,fs{
+  d:=drive.conf("ZAP_STUDIO_SNIPPETS","snippets")
+  ?sys.is_dir(d)==true{^d}
+  xs:=["top_customers","-- recipe: top customers by orders\nSELECT customer_id, COUNT(*) AS orders\nFROM orders\nGROUP BY 1 ORDER BY 2 DESC LIMIT 20;\n",
+    "revenue_by_day","-- recipe: revenue by day\nSELECT DATE(created_at) AS day, SUM(amount) AS revenue\nFROM payments\nGROUP BY 1 ORDER BY 1 DESC LIMIT 30;\n",
+    "null_audit","-- recipe: null audit (edit table and column)\nSELECT COUNT(*) AS nulls FROM my_table WHERE my_col IS NULL;\n",
+    "duplicate_keys","-- recipe: duplicate keys\nSELECT id, COUNT(*) AS n FROM my_table\nGROUP BY id HAVING COUNT(*) > 1;\n",
+    "feature_table","-- recipe: feature table template\nCREATE TABLE features_user_daily (\n  user_id INTEGER NOT NULL,\n  day TEXT NOT NULL,\n  features TEXT NOT NULL\n);\n",
+    "params","-- recipe: parameters (Run asks for the values)\nSELECT * FROM my_table WHERE id = :id;\n"]
+  i:=0
+  @i<len(xs){
+    r:=drive.put(sys.join(d,str_concat(get(xs,i),".sql")),get(xs,i+1))
+    i=i+2
+  }
+  ^d
+}
+/// "## driver view" sections of dba.sql: their names, or the text of one
+f/dba(c:L[S],view:S)>I/io,fs{
+  d:=get(c,1)
+  ?d=="chhttp"{d="clickhouse"}
+  xs:=str_split(read_file(sys.join(drive.here(),"dba.sql")),"\n")
+  on:=false
+  i:=0
+  r:=0
+  @i<len(xs){
+    s:=get(xs,i)
+    ?str_find(s,"## ")==0{
+      p:=str_split(s," ")
+      on=false
+      ?get(p,1)==d{
+        ?view==""{r=say(str_join(["DBA: ",d," ",str_replace(get(p,2),"-"," "),"|click:dba.",get(p,2),"|"],""))}
+        on=get(p,2)==view
+      }
+    }:{?on==true{r=say(s)}}
+    i=i+1
+  }
+  ^0
+}
+/// every saved record but the one with this name
+f/others(name:S)>L[S]/io,fs{
+  xs:=drive.lines(drive.text(drive.conns()))
+  out:=[]
+  i:=0
+  @i<len(xs){
+    ?get(str_split(get(xs,i),"|"),0)!=name{out=push(out,get(xs,i))}
+    i=i+1
+  }
+  ^out
+}
+f/keep(xs:L[S])>I/io,fs{
+  s:=str_join(xs,"\n")
+  ?s!=""{s=str_concat(s,"\n")}
+  ok:=drive.put_private(drive.conns(),s)
+  ^0
+}
+f/conn_list()>I/io,fs{
+  xs:=drive.lines(drive.text(drive.conns()))
+  on:=drive.active()
+  ps:=drive.lines(drive.text(pins()))
+  i:=0
+  r:=0
+  @i<len(xs){
+    c:=str_split(get(xs,i),"|")
+    n:=get(c,0)
+    a:="0"
+    ?n==on{a="1"}
+    p:="0"
+    ?has(ps,n)==true{p="1"}
+    r=say(str_join([n,jobs.arg(c,1),jobs.arg(c,2),jobs.arg(c,3),jobs.arg(c,4),jobs.arg(c,5),jobs.arg(c,7),a,jobs.arg(c,8),p],"|"))
+    i=i+1
+  }
+  ^0
+}
+f/conn_save(file:S)>I/io,fs{
+  c:=str_split(file_text(file),"|")
+  n:=get(c,0)
+  ?n==""{
+    r:=sys.say("name required")
+    ^1
+  }
+  @len(c)<9{c=push(c,"")}
+  /// an empty password keeps the one there was
+  ?get(c,6)==""{c=list_set(c,6,jobs.arg(str_split(drive.named(n),"|"),6))}
+  r:=keep(push(others(n),str_join(c,"|")))
+  gone:=sys.unlink(file)
+  ^0
+}
+f/conn_dup(n:S)>S/io,fs{
+  s:=drive.named(n)
+  ?s==""{^str_concat("no such connection: ",n)}
+  new:=str_concat(n,"_copy")
+  i:=2
+  @drive.named(new)!=""{
+    new=str_join([n,"_copy",str_int(i)],"")
+    i=i+1
+  }
+  r:=keep(push(drive.lines(drive.text(drive.conns())),str_join(list_set(str_split(s,"|"),0,new),"|")))
+  ^new
+}
+f/conn_pin(n:S)>S/io,fs{
+  xs:=drive.lines(drive.text(pins()))
+  out:=[]
+  i:=0
+  @i<len(xs){
+    ?get(xs,i)!=n{out=push(out,get(xs,i))}
+    i=i+1
+  }
+  was:=len(out)<len(xs)
+  ?was==false{out=push(out,n)}
+  s:=str_join(out,"\n")
+  ?s!=""{s=str_concat(s,"\n")}
+  r:=drive.put(pins(),s)
+  ?was==true{^str_concat("unpinned ",n)}
+  ^str_concat("pinned ",n)
+}
+
+/// ---- signing in with the browser -------------------------------------------------------------------------------------
+
+f/oauth(c:L[S],w:S,file:S)>S/io,fs{
+  d:=get(c,1)
+  key:=""
+  url:=""
+  ?d=="bigquery"{
+    key="BIGQUERY_ACCESS_TOKEN"
+    id:=drive.or("ZAP_GOOGLE_CLIENT_ID",env_get("GOOGLE_CLIENT_ID"))
+    ?id!=""{url=str_join(["https://accounts.google.com/o/oauth2/v2/auth?response_type=token&client_id=",jobs.percent(id),"&redirect_uri=",jobs.percent(drive.or("ZAP_OAUTH_REDIRECT_URI","http://localhost")),"&scope=",jobs.percent("https://www.googleapis.com/auth/bigquery"),"&prompt=consent"],"")}
+  }
+  ?d=="snowflake"{
+    key="SNOWFLAKE_TOKEN"
+    url="https://app.snowflake.com/"
+  }
+  ?key==""{^"OAuth is for BigQuery and Snowflake connections: activate one first"}
+  ?w=="oauth_set"{
+    t:=str_replace(str_replace(file_text(file)," ",""),"\r","")
+    ?t==""{^"empty token"}
+    p:=drive.or("ZAP_STUDIO_OAUTH",sys.join(drive.or("XDG_CONFIG_HOME",sys.join(env_get("HOME"),".config")),"zap-studio/oauth"))
+    xs:=drive.lines(drive.text(p))
+    out:=[]
+    i:=0
+    @i<len(xs){
+      ?str_find(get(xs,i),str_concat(key,"="))!=0{out=push(out,get(xs,i))}
+      i=i+1
+    }
+    ok:=drive.put_private(p,str_concat(str_join(push(out,str_join([key,t],"=")),"\n"),"\n"))
+    ^str_join([key," stored in ",p],"")
+  }
+  ?url==""{^"BigQuery OAuth needs ZAP_GOOGLE_CLIENT_ID (installed-app client) and optionally ZAP_OAUTH_REDIRECT_URI"}
+  ?w=="oauth_url"{^url}
+  b:=drive.open(url)
+  ^str_join(["opened OAuth (",d,"): ",url," - then palette: OAuth: paste token"],"")
+}
+
+f/some(s:S)>I/io{
+  ?s!=""{^say(s)}
+  ^0
+}
+f/run(w:S,a:L[S])>I/io,fs{
+  x:=jobs.arg(a,1)
+  y:=jobs.arg(a,2)
+  r:=0
+  /// nothing to ask a database
+  ?w=="grid"{^say(grid(a))}
+  ?w=="job_poll"{^say(job_poll())}
+  ?w=="job_out"{^sys.put(drive.text(sys.join(job(),"out")))}
+  ?w=="hist_add"{
+    s:=drive.flat(read_file(x))
+    ?s!=""{^newest(s,data("ZAP_STUDIO_HIST","history"),100)}
+    ^0
+  }
+  ?w=="hist_list"{^list(drive.lines(drive.text(data("ZAP_STUDIO_HIST","history"))),40)}
+  ?w=="theme_get"{
+    s:=file_text(drive.conf("ZAP_STUDIO_CFG","theme"))
+    ?s==""{s="0"}
+    ^say(s)
+  }
+  ?w=="theme_set"{^drive.put(drive.conf("ZAP_STUDIO_CFG","theme"),str_concat(x,"\n"))}
+  ?w=="pretty"{^say(pretty(read_file(x)))}
+  ?w=="cache_clear"{
+    r=forget()
+    ^say("cleared")
+  }
+  ?w=="sysobj_get"{
+    ?drive.show_sys()==true{^say("on")}
+    ^say("off")
+  }
+  ?w=="sysobj_toggle"{
+    r=forget()
+    ?drive.show_sys()==true{
+      r=drive.put(drive.sys_file(),"0\n")
+      ^say("off")
+    }
+    r=drive.put(drive.sys_file(),"1\n")
+    ^say("on")
+  }
+  ?w=="snip_list"{^list(drive.sql_names(snips()),100000)}
+  ?w=="snip_get"{^sys.put(drive.text(sys.join(snips(),str_concat(drive.safe(x,""),".sql"))))}
+  ?w=="snip_save"{
+    n:=drive.safe(x,"")
+    ?n==""{^0}
+    r=drive.put(sys.join(snips(),str_concat(n,".sql")),read_file(y))
+    ^say(n)
+  }
+  ?w=="audit_export"{
+    p:=audit_file()
+    ?file_exists(p)==false{r=drive.put(p,"")}
+    r=jobs.audit(p,x)
+    ^say(str_int(len(drive.lines(drive.text(p)))))
+  }
+  ?w=="conn_active"{^some(drive.active())}
+  ?w=="conn_list"{^conn_list()}
+  ?w=="conn_get"{
+    s:=drive.named(x)
+    ?s==""{^0}
+    c:=drive.parse(s)
+    /// the password stays here
+    ^say(str_join([get(c,0),get(c,1),get(c,2),get(c,3),get(c,4),get(c,5),get(c,7),get(c,8)],"|"))
+  }
+  ?w=="conn_save"{^conn_save(x)}
+  ?w=="conn_dup"{^say(conn_dup(x))}
+  ?w=="conn_pin"{^say(conn_pin(x))}
+  ?w=="conn_del"{
+    ?file_exists(drive.conns())==true{r=keep(others(x))}
+    ?drive.active()==x{gone:=sys.unlink(drive.active_file())}
+    ^0
+  }
+  ?w=="conn_use"{
+    ?x=="-"{
+      gone:=sys.unlink(drive.active_file())
+      ^0
+    }
+    ^drive.put(drive.active_file(),str_concat(x,"\n"))
+  }
+  ?w=="conn_test"{^say(drive.hello(drive.tunnel(drive.dress(drive.parse(file_text(x))))))}
+  ?w=="dg_import"{
+    p:=drive.conns()
+    ?file_exists(p)==false{ok:=drive.put_private(p,"")}
+    r=jobs.datagrip(p,drive.or("ZAP_DG_ROOT",sys.join(env_get("HOME"),".config/JetBrains")))
+    ^ffi_int(ffi_sym(0,"chmod"),[p,384])
+  }
+  ?w=="tx_state"{
+    ?file_exists(drive.tx_file())==true{^say("manual")}
+    ^say("auto")
+  }
+  ?w=="tx_commit"{^say(tx_end("COMMIT"))}
+  ?w=="tx_rollback"{^say(tx_end("ROLLBACK"))}
+  /// what needs the active connection
+  c:=drive.load()
+  ?w=="driver"{^say(get(c,1))}
+  ?w=="conn_role"{
+    s:=drive.opt(c,"role")
+    ?s==""{s="admin"}
+    ^say(s)
+  }
+  ?w=="exec"{^say(exec(c,x,y))}
+  ?w=="job_start"{^say(job_start(x,y))}
+  ?w=="job_run"{^job_run(c,x)}
+  ?w=="job_cancel"{^say(job_cancel(c))}
+  ?w=="dba_list"{^dba(c,"")}
+  ?w=="dba_sql"{^dba(c,x)}
+  ?w=="import_csv"{^jobs.csv_sql(x,y,get(c,1))}
+  ?str_find(w,"oauth_")==0{^say(oauth(c,w,x))}
+  ?w=="schemas"{^list(cached(c,w,x),100000)}
+  ?w=="tables"{^list(cached(c,w,x),100000)}
+  ?w=="columns"{^list(cached(c,w,x),100000)}
+  ?w=="names"{^names(c,x)}
+  ?w=="tx_begin"{^say(tx_begin(c))}
+  /// what talks to the server right now
+  c=drive.tunnel(c)
+  ?w=="ping"{^say(drive.hello(c))}
+  ?w=="status"{
+    ?get(c,1)=="lattice"{^say(drive.lattice(c,["--kind","zap.status"]))}
+    ^say(drive.hello(c))
+  }
+  ?w=="dbs"{^list(drive.dbs(c),100000)}
+  ?w=="er"{^er(c,x)}
+  ?w=="structure"{^say(table.panel(c,x,""))}
+  ?w=="ddl"{^say(table.panel(c,x,"ddl"))}
+  ?w=="props"{^say(table.panel(c,x,"props"))}
+  ?w=="order"{
+    t:=write_file(y,str_concat(order(c,x),"\n"))
+    ^0
+  }
+  ?w=="browse"{
+    ?drive.is_eng(c)==true{^say(str_trim(get(drive.engine(c,["browse",x],false),1)))}
+    ^0
+  }
+  ?w=="data_compare"{^say(compare(c,x,y))}
+  ?w=="fanout"{^say(fanout(read_file(x)))}
+  ?w=="dump_db"{^say(dump(c,file_text(x),y=="schema"))}
+  ?w=="restore_db"{^say(restore(c,file_text(x)))}
+  r=sys.say("db.lyn: the commands are listed at the top of the file")
+  ^2
+}
+/// JSON with one value per line
+f/pretty(s:S)>S{
+  t:=str_trim(s)
+  ?json_ok(t)==false{^t}
+  ^spread(jobs.raw([json_parse(t)]),"")
+}
+f/spread(t:S,at:S)>S{
+  k:=str_slice(t,0,1)
+  more:=str_concat(at,"  ")
+  out:=[]
+  i:=0
+  ?k=="["{
+    xs:=json_parse(t)
+    ?len(xs)==0{^t}
+    @i<len(xs){
+      out=push(out,str_concat(more,spread(jobs.raw([get(xs,i)]),more)))
+      i=i+1
+    }
+    ^str_join(["[\n",str_join(out,",\n"),"\n",at,"]"],"")
+  }
+  ?k=="{"{
+    d:=drive.object(t)
+    ks:=keys(d)
+    ?len(ks)==0{^t}
+    @i<len(ks){
+      out=push(out,str_join([more,jobs.raw([get(ks,i)]),": ",spread(value(d,get(ks,i)),more)],""))
+      i=i+1
+    }
+    ^str_join(["{\n",str_join(out,",\n"),"\n",at,"}"],"")
+  }
+  ^t
+}
+f/main()>U/io,fs{
+  a:=args()
+  exit(run(jobs.arg(a,0),a))
+}

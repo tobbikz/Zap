@@ -12,20 +12,14 @@ f/left()>L[S]{^[
   "scripts/mssql_stub/ldap.c 13",
   "scripts/mssql_stub/sss.c 3",
   "scripts/test_lattice_intent.sh 19",
-  "scripts/window_rig/vptr.py 30",
-  "scripts/window_rig/wlr_virtual_pointer_unstable_v1.py 272",
   "scripts/zap_engines.sh 208",
   "scripts/zap_engines_e2e.sh 380",
   "scripts/zap_engines_http_e2e.sh 252",
   "scripts/zap_studio_smoke.sh 153",
   "scripts/zap_tls_e2e.sh 185",
-  "scripts/zap_window_e2e.sh 84",
-  "studio/engines.py 1162",
-  "studio/lattice.sh 601",
-  "studio/structure.sh 124",
-  "studio/tools.sh 259"
+  "studio/engines.py 1162"
 ]}
-f/programs()>L[S]{^["python3 5","python 2","jq 44","awk 38","sed 24","sqlite3 3","psql 7","clickhouse-client 2","sqlcmd 3","curl 1"]}
+f/programs()>L[S]{^["python3 4","python 1","sqlite3 7","psql 6","clickhouse-client 2","sqlcmd 3","curl 1"]}
 
 f/foreign(name:S)>B{
   parts:=str_split(name,".")

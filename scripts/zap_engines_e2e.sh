@@ -1,5 +1,5 @@
 #!/bin/bash
-# End-to-end checks of studio/lattice.sh + the SQL Studio generates against REAL engines
+# End-to-end checks of studio/db.lyn + the SQL Studio generates against REAL engines
 # (postgres, mysql, clickhouse, duckdb, sqlite; redis when engines.py is present). Start them with:
 #   scripts/zap_engines.sh up
 # Usage: scripts/zap_engines_e2e.sh [engine ...]      prints `E2E engine check=ok|FAIL`
@@ -10,13 +10,13 @@ export PATH="${ZAP_SQLCMD_DIR:+$ZAP_SQLCMD_DIR:}$E/env/bin:$E/duck:$E/ch:$E/mssq
 T="$(mktemp -d /tmp/zap_e2e.XXXXXX)"; trap 'rm -rf "$T"' EXIT
 export ZAP_STUDIO_CONNS="$T/conns" ZAP_STUDIO_ACTIVE="$T/active" ZAP_STUDIO_CACHE="$T/cache" ZAP_STUDIO_CACHE_TTL=0 \
   ZAP_STUDIO_TYPEF="$T/typef" ZAP_STUDIO_BRIDGE="$T/br.sock" ZAP_STUDIO_AUDIT="$T/audit" ZAP_STUDIO_TX="$T/tx" ZAP_STUDIO_HIST="$T/hist" ZAP_STUDIO_JOB="$T/job" ZAP_STUDIO_SYSF="$T/sysf" ZAP_STUDIO_PINS="$T/pins"
-LS="$HERE/studio/lattice.sh"
+LS="$HERE/studio/db.lyn"
 PGP=${ZAP_PG_PORT:-55432}; MYP=${ZAP_MY_PORT:-53306}; CHP=${ZAP_CH_PORT:-59000}; CHS=${ZAP_CH_SECURE_PORT:-59440}; CERTS=${ZAP_CERTS:-$E/certs}; MSP=${ZAP_MSSQL_PORT:-51433}; MSPW=${ZAP_MSSQL_PASS:-Zap_Str0ng!pw}
 FAILS=0; PASS=0
 ck() { # ck engine name condition-status
   if [ "$3" = 0 ]; then echo "E2E $1 $2=ok"; PASS=$((PASS+1)); else echo "E2E $1 $2=FAIL"; FAILS=$((FAILS+1)); fi
 }
-ls_() { sh "$LS" "$@"; }
+ls_() { "${LYN_BIN:-lyn}" --eval "$LS" "$@"; }
 sqlf() { printf '%s\n' "$1" > "$T/q.sql"; ls_ exec "$T/q.sql" | tail -n +2; }   # -> JSON
 okj() { printf '%s' "$1" | jq -e '.ok == true' >/dev/null 2>&1; }
 nrows() { printf '%s' "$1" | jq -r '.result.result | length' 2>/dev/null; }
@@ -338,9 +338,9 @@ CREATE FUNCTION brain.consult(q text, n int) RETURNS TABLE(chunk_text text, path
   SELECT c.chunk_text, c.path, (CASE WHEN c.chunk_text ILIKE '%'||split_part(q,' ',1)||'%' THEN 0.9 ELSE 0.1 END)::real FROM brain.chunks c LIMIT n $$;
 SQL
   printf 'Zap\n' > "$T/bq.txt"
-  o=$(PATH="$E/env/bin:/usr/bin:/bin" BRAIN_CLI= BRAIN_DSN="postgresql://zap@127.0.0.1:$PGP/brainfx" sh "$HERE/studio/tools.sh" brain_ask "$T/bq.txt")
+  o=$(PATH="$E/env/bin:/usr/bin:/bin" BRAIN_CLI= BRAIN_DSN="postgresql://zap@127.0.0.1:$PGP/brainfx" "${LYN_BIN:-lyn}" --eval "$HERE/studio/tools.lyn" brain_ask "$T/bq.txt")
   printf '%s' "$o" | grep -q '^\[vault/a.md · 0.900\]' && printf '%s' "$o" | grep -q 'Zap Studio is the Lyn database IDE'; ck pg brain_ask_consult_sql $?
-  o=$(PATH="$E/env/bin:/usr/bin:/bin" BRAIN_DSN="postgresql://zap@127.0.0.1:$PGP/nope" sh "$HERE/studio/tools.sh" brain_ask "$T/bq.txt"); printf '%s' "$o" | grep -q 'does not exist'; ck pg brain_ask_reports_sql_error $?
+  o=$(PATH="$E/env/bin:/usr/bin:/bin" BRAIN_DSN="postgresql://zap@127.0.0.1:$PGP/nope" "${LYN_BIN:-lyn}" --eval "$HERE/studio/tools.lyn" brain_ask "$T/bq.txt"); printf '%s' "$o" | grep -q 'does not exist'; ck pg brain_ask_reports_sql_error $?
   psql -h 127.0.0.1 -p $PGP -U zap -d postgres -Atc "DROP DATABASE IF EXISTS brainfx" >/dev/null 2>&1
   cat > "$T/fake_mcp.py" <<'PY'
 import json, sys
@@ -352,7 +352,7 @@ for ln in sys.stdin:
         h = {"q": m["params"]["arguments"]["query"], "hits": [{"path": "vault/x.md", "score": 0.5, "text": "answer for " + m["params"]["arguments"]["query"]}]}
         print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": {"content": [{"type": "text", "text": json.dumps(h)}], "isError": False}}), flush=True)
 PY
-  o=$(BRAIN_CLI= PATH="/usr/bin:/bin" BRAIN_MCP="python3 $T/fake_mcp.py" sh "$HERE/studio/tools.sh" brain_ask "$T/bq.txt"); printf '%s' "$o" | grep -q 'answer for Zap'; ck pg brain_ask_mcp_stdio $?
+  o=$(BRAIN_CLI= PATH="/usr/bin:/bin" BRAIN_MCP="python3 $T/fake_mcp.py" "${LYN_BIN:-lyn}" --eval "$HERE/studio/tools.lyn" brain_ask "$T/bq.txt"); printf '%s' "$o" | grep -q 'answer for Zap'; ck pg brain_ask_mcp_stdio $?
 }
 case " $want " in *" pg "*) brain_pg ;; esac
 

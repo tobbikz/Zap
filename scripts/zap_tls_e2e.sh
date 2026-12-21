@@ -20,8 +20,8 @@ ck() { if [ "$3" = 0 ]; then echo "TLS $1 $2=ok"; PASS=$((PASS+1)); else echo "T
 
 export ZAP_STUDIO_CONNS="$T/conns" ZAP_STUDIO_ACTIVE="$T/active" ZAP_STUDIO_CACHE="$T/cache" ZAP_STUDIO_CACHE_TTL=0 ZAP_STUDIO_TYPEF="$T/typef" \
   ZAP_STUDIO_BRIDGE="$T/br.sock" ZAP_STUDIO_AUDIT="$T/audit" ZAP_STUDIO_TX="$T/tx" ZAP_STUDIO_HIST="$T/hist" ZAP_STUDIO_JOB="$T/job" ZAP_STUDIO_SYSF="$T/sysf" ZAP_STUDIO_PINS="$T/pins"
-LS="$HERE/studio/lattice.sh"
-sqlf() { printf '%s\n' "$1" > "$T/q.sql"; sh "$LS" exec "$T/q.sql" | tail -n +2; }
+LS="$HERE/studio/db.lyn"
+sqlf() { printf '%s\n' "$1" > "$T/q.sql"; "${LYN_BIN:-lyn}" --eval "$LS" exec "$T/q.sql" | tail -n +2; }
 use() { echo "$1" > "$ZAP_STUDIO_ACTIVE"; }
 val() { printf '%s' "$1" | jq -r "$2" 2>/dev/null; }
 okj() { printf '%s' "$1" | jq -e '.ok == true' >/dev/null 2>&1; }

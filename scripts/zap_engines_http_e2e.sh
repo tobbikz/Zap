@@ -17,13 +17,13 @@ T="$(mktemp -d /tmp/zap_http_e2e.XXXXXX)"
 export ZAP_STUDIO_CONNS="$T/conns" ZAP_STUDIO_ACTIVE="$T/active" ZAP_STUDIO_CACHE="$T/cache" ZAP_STUDIO_CACHE_TTL=0 ZAP_STUDIO_TYPEF="$T/typef" \
   ZAP_STUDIO_BRIDGE="$T/br.sock" ZAP_STUDIO_AUDIT="$T/audit" ZAP_STUDIO_TX="$T/tx" ZAP_STUDIO_HIST="$T/hist" ZAP_STUDIO_JOB="$T/job" ZAP_STUDIO_SYSF="$T/sysf" \
   ZAP_STUDIO_OAUTH="$T/oauth" ZE_SQLCMD="$T/bin/sqlcmd"
-LS="$HERE/studio/lattice.sh"
+LS="$HERE/studio/db.lyn"
 CHH=${ZAP_CH_HTTP_PORT:-58123}; RDP=${ZAP_REDIS_PORT:-56379}; MGP=${ZAP_MONGO_PORT:-57018}; MGS=${ZAP_MONGO_SECURE_PORT:-57020}; CHSH=${ZAP_CH_HTTPS_PORT:-58443}; CERTS=${ZAP_CERTS:-$E/certs}; ESR=${ZAP_ES_PORT:-59210}
 PES=$((19200 + $$ % 500)); PBQ=$((PES + 1)); PSF=$((PES + 2))
 FAILS=0; PASS=0
 mp=""; trap 'kill $mp 2>/dev/null; rm -rf "$T"' EXIT
 ck() { if [ "$3" = 0 ]; then echo "E2E $1 $2=ok"; PASS=$((PASS+1)); else echo "E2E $1 $2=FAIL"; FAILS=$((FAILS+1)); fi; }
-ls_() { sh "$LS" "$@"; }
+ls_() { "${LYN_BIN:-lyn}" --eval "$LS" "$@"; }
 sqlf() { printf '%s\n' "$1" > "$T/q.sql"; ls_ exec "$T/q.sql" | tail -n +2; }
 okj() { printf '%s' "$1" | jq -e '.ok == true' >/dev/null 2>&1; }
 use() { echo "$1" > "$ZAP_STUDIO_ACTIVE"; rm -rf "$ZAP_STUDIO_CACHE"; }

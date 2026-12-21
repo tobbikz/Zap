@@ -1,0 +1,728 @@
+m/tools
+i/sys
+i/proc
+i/jobs
+i/drive
+
+/// What Studio asks this computer, one command per run:  lyn --eval studio/tools.lyn COMMAND ...
+/// Free text (a message, a pattern, a path) arrives in a file.
+///   git_status git_diff git_log git_branches git_checkout NAME git_stage_all git_unstage_all
+///   git_commit FILE git_blame FILE git_pull git_push sync_push sync_pull
+///   search FILE                    lines that contain the text; capitals count only when it has some
+///   files_list recent_add FILE recent_list rt_add FILE rt_list palette_extra keymap root mkdirp FILE
+///   plugin_list plugin_run ID PATH LINE agent_list agent_launch ID sess_list sess_launch ID
+///   term_here cmd_run FILE bm_add|bm_list|bm_get|bm_del|bm_set query_* mig_* pack_* theme_* typef_set
+///   persona_get persona_url WHERE SCHEMA TABLE open_url FILE webhook_post brain_ask FILE session_dir
+/// Settings: ZAP_STUDIO_ROOT ZAP_STUDIO_TERM and one per file, below.
+
+f/say(s:S)>I/io{^sys.line(s)}
+f/conf(name:S,file:S)>S/io{
+  ^drive.or(name,sys.join(sys.join(drive.or("XDG_CONFIG_HOME",sys.join(env_get("HOME"),".config")),"zap-studio"),file))
+}
+f/root()>S/io{^drive.or("ZAP_STUDIO_ROOT",sys.cwd())}
+f/head(s:S,most:I)>I/io{
+  xs:=str_split(s,"\n")
+  n:=len(xs)
+  ?get(xs,n-1)==""{n=n-1}
+  i:=0
+  @i<n{
+    ?i<most{r:=sys.line(get(xs,i))}
+    i=i+1
+  }
+  ^0
+}
+f/first(path:S)>S/io,fs{^drive.first(drive.text(path))}
+
+/// ---- git ----------------------------------------------------------------------------
+
+f/git_at(dir:S,a:L[S])>L[S]/io{^proc.run(drive.also(["git","-C",dir],a),["GIT_TERMINAL_PROMPT=0"],"",0)}
+f/git(a:L[S])>S/io{^get(git_at(root(),a),1)}
+f/git_ok(a:L[S],said:S)>I/io{
+  r:=git_at(root(),a)
+  s:=str_trim(get(r,1))
+  ?s!=""{^say(s)}
+  ?get(r,0)=="0"{^say(said)}
+  ^0
+}
+/// [is it a repository, its top or why not]
+f/queries()>S/io{^conf("ZAP_STUDIO_QUERIES","queries")}
+f/sync(push:B)>S/io,fs{
+  q:=queries()
+  r:=sys.mkdirs(q)
+  t:=git_at(q,["rev-parse","--show-toplevel"])
+  ?get(t,0)!="0"{^str_join(["queries dir is not inside a git repository: cd ",q," && git init && git remote add origin URL"],"")}
+  top:=str_trim(get(t,1))
+  ?push==false{
+    s:=str_trim(get(git_at(top,["pull","--ff-only"]),1))
+    ?s==""{s="pulled (ff-only)"}
+    ^s
+  }
+  a:=git_at(top,["add","-A","--",q])
+  before:=""
+  ?str_trim(get(git_at(top,["status","--porcelain","--",q]),1))!=""{
+    /// only the queries: something else may be staged
+    a=git_at(top,["commit","-q","-m",str_concat("queries: sync ",sys.time_text(sys.now(),"%Y-%m-%d %H:%M")),"--",q])
+    before=str_trim(get(a,1))
+    ?get(a,0)!="0"{^before}
+  }
+  s:=str_trim(get(git_at(top,["push"]),1))
+  ?s==""{s="pushed queries"}
+  ^s
+}
+
+/// ---- files of the project ----------------------------------------------------------------
+
+f/walk(dir:S,at:S,deep:I)>L[S]/io,fs{
+  out:=[]
+  ?deep>20{^out}
+  xs:=sys.names_in(sys.join(dir,at))
+  i:=0
+  @i<len(xs){
+    p:=get(xs,i)
+    ?at!=""{p=str_join([at,get(xs,i)],"/")}
+    k:=get(sys.look(sys.join(dir,p),false),0)
+    ?k==1{out=push(out,p)}
+    ?k==2{?get(xs,i)!=".git"{out=drive.also(out,walk(dir,p,deep+1))}}
+    i=i+1
+  }
+  ^out
+}
+/// in a repository, what git does not ignore
+f/project()>L[S]/io,fs{
+  d:=root()
+  r:=git_at(d,["-c","core.quotepath=off","ls-files","-co","--exclude-standard"])
+  ?get(r,0)=="0"{^drive.lines(get(r,1))}
+  ^walk(d,"",0)
+}
+f/search(file:S)>I/io,fs{
+  pat:=first(file)
+  ?pat==""{^say("empty pattern")}
+  any:=str_lower(pat)==pat
+  d:=root()
+  xs:=project()
+  i:=0
+  shown:=0
+  r:=0
+  @i<len(xs){
+    p:=sys.join(d,get(xs,i))
+    k:=sys.look(p,true)
+    fit:=shown<300
+    ?get(k,0)!=1{fit=false}
+    /// very big ones are data, not code
+    ?get(k,1)>4000000{fit=false}
+    ?fit==true{
+      s:=read_file(p)
+      t:=s
+      ?any==true{t=str_lower(s)}
+      hit:=str_contains(t,pat)
+      /// a zero byte ends the text early: not a text file
+      ?str_len(s)<get(k,1){hit=false}
+      ?hit==true{
+        ls:=str_split(s,"\n")
+        lt:=str_split(t,"\n")
+        j:=0
+        here:=0
+        @j<len(lt){
+          ?here<20{?shown<300{?str_contains(get(lt,j),pat)==true{
+            r=say(str_join([get(xs,i),str_int(j+1),get(ls,j)],":"))
+            here=here+1
+            shown=shown+1
+          }}}
+          j=j+1
+        }
+      }
+    }
+    i=i+1
+  }
+  ^0
+}
+f/sql_files(most:I)>L[S]/io,fs{
+  xs:=project()
+  out:=[]
+  i:=0
+  @i<len(xs){
+    p:=get(xs,i)
+    n:=str_len(p)
+    fit:=len(out)<most
+    ?n<5{fit=false}
+    ?fit==true{?str_slice(p,n-4,n)!=".sql"{fit=false}}
+    ?str_contains(p," ")==true{fit=false}
+    ?fit==true{out=push(out,p)}
+    i=i+1
+  }
+  ^sys.sort(out,false)
+}
+f/remember(s:S,path:S,most:I)>I/io,fs{
+  ?s==""{^0}
+  old:=drive.lines(drive.text(path))
+  out:=[s]
+  i:=0
+  @i<len(old){
+    ?get(old,i)!=s{?len(out)<most{out=push(out,get(old,i))}}
+    i=i+1
+  }
+  ^drive.put(path,str_concat(str_join(out,"\n"),"\n"))
+}
+f/recent(most:I)>L[S]/io,fs{
+  xs:=drive.lines(drive.text(conf("ZAP_STUDIO_RECENT","recent")))
+  out:=[]
+  i:=0
+  @i<len(xs){
+    ?str_contains(get(xs,i)," ")==false{?len(out)<most{out=push(out,get(xs,i))}}
+    i=i+1
+  }
+  ^out
+}
+f/recent_tables()>L[S]/io,fs{
+  on:=str_concat(first(conf("ZAP_STUDIO_ACTIVE","active")),"|")
+  xs:=drive.lines(drive.text(conf("ZAP_STUDIO_RECENTT","recent_tables")))
+  out:=[]
+  i:=0
+  @i<len(xs){
+    s:=get(xs,i)
+    ?str_find(s,on)==0{?len(out)<8{out=push(out,str_slice(s,str_len(on),str_len(s)))}}
+    i=i+1
+  }
+  ^out
+}
+
+/// ---- windows with a terminal ------------------------------------------------------------------
+
+/// what a person types there is for their shell: the file is theirs, not ours
+f/terminal(text:S)>S/io,fs{
+  f0:=sys.join(drive.tmp(),str_join(["zap_studio_term.",str_int(sys.pid())],""))
+  ok:=drive.put_private(f0,str_concat(text,"\n"))
+  mine:=env_get("ZAP_STUDIO_TERM")
+  ?mine!=""{
+    pid:=proc.leave(push(proc.words(mine),f0),[],"/dev/null")
+    ^"launched"
+  }
+  xs:=["kitty","alacritty","foot","wezterm","gnome-terminal","konsole","xterm"]
+  i:=0
+  @i<len(xs){
+    t:=get(xs,i)
+    ?jobs.on_path(t)==true{
+      a:=[t,"-e","sh",f0]
+      ?t=="gnome-terminal"{a=[t,"--","sh",f0]}
+      ?t=="wezterm"{a=[t,"start","--","sh",f0]}
+      pid:=proc.leave(a,[],"/dev/null")
+      ^str_concat("launched in ",t)
+    }
+    i=i+1
+  }
+  ^"no terminal emulator found (set ZAP_STUDIO_TERM)"
+}
+f/in_quotes(s:S)>S{^str_join(["'",str_replace(s,"'","'\\''"),"'"],"")}
+f/wait_enter(s:S)>S{^str_concat(s,"; printf 'Press Enter to close'; read x")}
+
+/// ---- plugins and agents ---------------------------------------------------------------------------
+
+f/toml_files(d:S)>L[S]/io,fs{
+  out:=[]
+  ?sys.is_dir(d)==false{^out}
+  xs:=sys.names_in(d)
+  i:=0
+  @i<len(xs){
+    n:=str_len(get(xs,i))
+    ?n>5{?str_slice(get(xs,i),n-5,n)==".toml"{out=push(out,sys.join(d,get(xs,i)))}}
+    i=i+1
+  }
+  ^out
+}
+/// two fields of every [[table]], joined by |
+f/listed(file:S,table:S,a:S,b:S)>L[S]/io,fs{
+  xs:=jobs.items(jobs.settings(file),table)
+  out:=[]
+  i:=0
+  @i<len(xs){
+    out=push(out,str_join([jobs.field(get(xs,i),a,""),jobs.field(get(xs,i),b,"")],"|"))
+    i=i+1
+  }
+  ^out
+}
+f/plugins()>L[S]/io,fs{
+  d:=conf("ZAP_STUDIO_PLUGINS","plugins")
+  e:=sys.join(d,"example-echo.toml")
+  ?file_exists(e)==false{r:=drive.put(e,"name = \"example\"\ndescription = \"Sample local plugin\"\n\n[[commands]]\nid = \"example.echo\"\ntitle = \"Echo current file path\"\nrun = \"echo file={file} root={root} line={line}\"\n")}
+  fs0:=toml_files(d)
+  out:=[]
+  i:=0
+  @i<len(fs0){
+    out=drive.also(out,listed(get(fs0,i),"commands","id","title"))
+    i=i+1
+  }
+  ^out
+}
+f/plugin_run(id:S,path:S,line:S)>S/io,fs{
+  fs0:=toml_files(conf("ZAP_STUDIO_PLUGINS","plugins"))
+  cmd:=""
+  i:=0
+  @i<len(fs0){
+    s:=jobs.field(jobs.with_id(get(fs0,i),"commands",id),"run","")
+    ?s!=""{cmd=s}
+    i=i+1
+  }
+  ?cmd==""{^str_concat("unknown plugin command ",id)}
+  ?line==""{line="1"}
+  /// a path is text, whatever characters it has
+  cmd=str_replace(str_replace(str_replace(cmd,"{file}",word(path)),"{root}",word(root())),"{line}",word(line))
+  ^get(proc.run(["sh","-c",cmd],[],"",30000),1)
+}
+f/word(s:S)>S{
+  i:=0
+  @i<str_len(s){
+    ?str_contains("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-./:=@%+,",str_slice(s,i,i+1))==false{^in_quotes(s)}
+    i=i+1
+  }
+  ^s
+}
+f/agents_file()>S/io,fs{
+  p:=conf("ZAP_STUDIO_AGENTS","agents.toml")
+  ?file_exists(p)==false{r:=drive.put(p,"[[agent]]\nid = \"cursor\"\nname = \"Cursor agent\"\ncommand = \"agent\"\n\n[[agent]]\nid = \"claude\"\nname = \"Claude Code\"\ncommand = \"claude\"\n\n[[agent]]\nid = \"opencode\"\nname = \"OpenCode\"\ncommand = \"opencode\"\n\n[[agent]]\nid = \"python\"\nname = \"Python REPL\"\ncommand = \"python3\"\n\n[[agent]]\nid = \"dbt\"\nname = \"dbt shell\"\ncommand = \"bash -lc \\\"dbt --help; exec bash\\\"\"\n")}
+  ^p
+}
+f/sessions_file()>S/io{^conf("ZAP_STUDIO_SESSIONS","sessions.toml")}
+f/sessions()>L[S]/io,fs{
+  xs:=jobs.items(jobs.settings(sessions_file()),"session")
+  out:=[]
+  i:=0
+  @i<len(xs){
+    out=push(out,str_join([jobs.field(get(xs,i),"id",""),jobs.field(get(xs,i),"kind","ssh"),jobs.field(get(xs,i),"name","")],"|"))
+    i=i+1
+  }
+  ^out
+}
+
+/// ---- bookmarks ------------------------------------------------------------------------------------------
+
+f/marks_file()>S/io{^conf("ZAP_STUDIO_BOOKMARKS","bookmarks")}
+f/marks()>L[S]/io,fs{^drive.lines(drive.text(marks_file()))}
+f/save_marks(xs:L[S])>I/io,fs{
+  s:=str_join(xs,"\n")
+  ?s!=""{s=str_concat(s,"\n")}
+  ^drive.put(marks_file(),s)
+}
+f/without(xs:L[S],n:I,s:S)>L[S]{
+  out:=[]
+  i:=0
+  @i<len(xs){
+    ok:=i!=n
+    ?s!=""{?get(xs,i)==s{ok=false}}
+    ?ok==true{out=push(out,get(xs,i))}
+    i=i+1
+  }
+  ^out
+}
+f/place(s:S)>I{
+  ?s==""{^0-1}
+  i:=0
+  @i<str_len(s){
+    ?str_contains("0123456789",str_slice(s,i,i+1))==false{^0-1}
+    i=i+1
+  }
+  ^json_parse(s)
+}
+f/mark_lines()>L[S]/io,fs{
+  xs:=marks()
+  out:=[]
+  i:=0
+  @i<len(xs){
+    out=push(out,str_join([str_int(i),str_slice(get(xs,i),0,60)],"|"))
+    i=i+1
+  }
+  ^out
+}
+f/mark_set(n:I,file:S)>S/io,fs{
+  xs:=marks()
+  s:=drive.flat(drive.text(file))
+  ?s==""{^"bookmark text empty"}
+  ?n<0{^"bookmark not found"}
+  ?n>=len(xs){^"bookmark not found"}
+  ?len(without(xs,n,s))<len(xs)-1{^"already bookmarked"}
+  r:=save_marks(list_set(xs,n,s))
+  ^"bookmark renamed"
+}
+
+/// ---- saved queries, migrations, connections to share ------------------------------------------------------
+
+f/under(dir:S,at:S)>L[S]/io,fs{
+  out:=[]
+  ?sys.is_dir(dir)==false{^out}
+  xs:=walk(dir,at,0)
+  i:=0
+  @i<len(xs){
+    p:=get(xs,i)
+    n:=str_len(p)
+    ?n>4{?str_slice(p,n-4,n)==".sql"{out=push(out,str_slice(p,0,n-4))}}
+    i=i+1
+  }
+  ^sys.sort(out,false)
+}
+f/query_save(name:S,body:S)>S/io,fs{
+  p:=str_split(drive.safe(first(name),"/"),"/")
+  xs:=drive.lines(str_join(p,"\n"))
+  ?len(xs)==0{^"name required"}
+  n:=get(xs,len(xs)-1)
+  /// folder/name: one level
+  ?len(xs)>1{n=str_join([get(xs,0),n],"/")}
+  n=str_slice(n,0,60)
+  to:=sys.join(queries(),str_concat(n,".sql"))
+  r:=drive.put(to,read_file(body))
+  ^str_concat("saved ",to)
+}
+f/migs()>S/io{^drive.or("ZAP_STUDIO_MIGRATIONS",sys.join(root(),"migrations"))}
+f/journal(s:S)>I/io,fs{
+  p:=sys.join(migs(),".journal")
+  ^drive.put(p,str_join([drive.text(p),s,"\n"],""))
+}
+f/stamp()>S/io{^sys.time_text(sys.now(),"%Y-%m-%dT%H:%M:%S")}
+f/mig_save(name:S,body:S)>S/io,fs{
+  n:=str_slice(drive.safe(first(name),""),0,60)
+  ?n==""{^"name required"}
+  to:=sys.join(migs(),str_join([sys.time_text(sys.now(),"%Y%m%d%H%M%S"),"_",n,".sql"],""))
+  r:=drive.put(to,read_file(body))
+  r=journal(str_join([to,"saved",stamp()],"|"))
+  ^to
+}
+f/mig_status()>I/io,fs{
+  d:=migs()
+  xs:=drive.sql_names(d)
+  ?len(xs)==0{^say(str_concat("no migrations in ",d))}
+  log:=str_concat("\n",drive.text(sys.join(d,".journal")))
+  i:=0
+  r:=0
+  @i<len(xs){
+    n:=str_concat(get(xs,i),".sql")
+    st:="pending"
+    ?str_contains(log,str_join(["\n",sys.join(d,n),"|applied|"],""))==true{st="applied"}
+    r=say(str_join([st,n],"  "))
+    i=i+1
+  }
+  ^0
+}
+f/pack_export(to:S)>S/io,fs{
+  ?file_exists(drive.conns())==false{^"no saved connections"}
+  xs:=drive.lines(drive.text(drive.conns()))
+  out:=[]
+  i:=0
+  @i<len(xs){
+    out=push(out,str_join(list_set(drive.parse(get(xs,i)),6,""),"|"))
+    i=i+1
+  }
+  r:=drive.put(to,str_concat(str_join(out,"\n"),"\n"))
+  ^str_join(["exported ",str_int(len(xs))," connections (no passwords) to ",to],"")
+}
+f/pack_import(from:S)>S/io,fs{
+  ?file_exists(from)==false{^str_concat("no such file: ",from)}
+  xs:=drive.lines(drive.text(from))
+  all:=drive.lines(drive.text(drive.conns()))
+  new:=0
+  i:=0
+  @i<len(xs){
+    n:=get(str_split(get(xs,i),"|"),0)
+    there:=n==""
+    j:=0
+    @j<len(all){
+      ?get(str_split(get(all,j),"|"),0)==n{there=true}
+      j=j+1
+    }
+    ?there==false{
+      all=push(all,get(xs,i))
+      new=new+1
+    }
+    i=i+1
+  }
+  ?new>0{ok:=drive.put_private(drive.conns(),str_concat(str_join(all,"\n"),"\n"))}
+  ^str_join(["imported ",str_int(new)," new connections"],"")
+}
+
+/// ---- persona, addresses, Brain --------------------------------------------------------------------------------
+
+f/persona_file()>S/io{^conf("ZAP_STUDIO_PERSONA","persona.toml")}
+f/setting(k:S)>S/io,fs{
+  p:=persona_file()
+  ?file_exists(p)==false{^""}
+  s:=jobs.field(jobs.settings(p),k,"")
+  ?s!=""{?str_slice(s,str_len(s)-1,str_len(s))=="/"{^str_slice(s,0,str_len(s)-1)}}
+  ^s
+}
+f/address(w:S,schema:S,table:S)>S/io,fs{
+  at:=persona_file()
+  ?w=="bi"{
+    u:=setting("superset_url")
+    ?u!=""{^str_join([u,"/explore/?datasource_type=table&schema=",schema,"&table=",table],"")}
+    u=setting("metabase_url")
+    ?u!=""{^str_join([u,"/question#?schema=",schema,"&table=",table],"")}
+    ^str_concat("ERR:set superset_url or metabase_url in ",at)
+  }
+  ?w=="airflow"{
+    u:=setting("airflow_url")
+    ?u!=""{^str_concat(u,"/dags")}
+    ^str_concat("ERR:set airflow_url in ",at)
+  }
+  ?w=="registry"{
+    u:=setting("model_registry_url")
+    ?u!=""{^u}
+    ^str_concat("ERR:set model_registry_url in ",at)
+  }
+  ^""
+}
+f/webhook()>S/io,fs{
+  u:=setting("health_webhook_url")
+  ?u==""{^str_concat("health_webhook_url empty in ",persona_file())}
+  r:=proc.run(["curl","-sS","-m","15","-X","POST","-H","Content-Type: text/plain","--data-binary","zap health check fail test",u],[],"",20000)
+  ?get(r,0)=="0"{^"webhook POST ok"}
+  ^str_concat("webhook POST failed: ",u)
+}
+f/brain(file:S)>I/io,fs{
+  q:=str_slice(str_trim(drive.text(file)),0,2000)
+  ?q==""{^say("empty question")}
+  xs:=[env_get("BRAIN_CLI"),"brain","rag"]
+  i:=0
+  @i<len(xs){
+    b:=get(xs,i)
+    there:=jobs.on_path(b)
+    ?str_contains(b,"/")==true{there=sys.can_run(b)}
+    ?b==""{there=false}
+    ?there==true{
+      r:=proc.run([b,"ask",q],[],"",0)
+      ?get(r,0)=="0"{?str_trim(get(r,1))!=""{^say(str_trim(get(r,1)))}}
+    }
+    i=i+1
+  }
+  ?env_get("BRAIN_MCP")!=""{?jobs.brain(file)!=1{^0}}
+  ?jobs.on_path("psql")==false{^say("brain/rag CLI not on PATH (set BRAIN_CLI or use BRAIN_DSN SQL); psql not found either")}
+  sql:="SELECT '[' || path || ' · ' || round(score::numeric, 3) || E']\\n' || chunk_text || E'\\n\\n---\\n' FROM brain.consult(:'q'::text, 12) ORDER BY score DESC NULLS LAST;\n"
+  r:=proc.run(["psql",drive.or("BRAIN_DSN","postgresql://127.0.0.1:5432/brain"),"-v","ON_ERROR_STOP=1","-At","-F"," · ","-v",str_concat("q=",q)],["PGOPTIONS=-c client_min_messages=warning"],sql,0)
+  ^head(get(r,1),200)
+}
+
+/// ---- the command palette ------------------------------------------------------------------------------------------
+
+/// label|event| for each: `pre` name, `ev` id. Each line is id|name, or one text for both
+f/entries(xs:L[S],pre:S,ev:S)>I/io{
+  i:=0
+  r:=0
+  @i<len(xs){
+    s:=get(xs,i)
+    k:=str_find(s,"|")
+    id:=s
+    name:=s
+    ?k>=0{
+      id=str_slice(s,0,k)
+      name=str_slice(s,k+1,str_len(s))
+    }
+    r=say(str_join([pre,name,"|click:",ev,".",id,"|"],""))
+    i=i+1
+  }
+  ^r
+}
+f/some(xs:L[S],n:I)>L[S]{
+  ?len(xs)>n{^list_slice(xs,0,n)}
+  ^xs
+}
+f/themes()>L[S]/io,fs{
+  xs:=toml_files(conf("ZAP_STUDIO_THEMES","themes"))
+  out:=[]
+  i:=0
+  @i<len(xs){
+    n:=sys.base(get(xs,i))
+    out=push(out,str_slice(n,0,str_len(n)-5))
+    i=i+1
+  }
+  ^out
+}
+f/connections()>I/io,fs{
+  xs:=drive.lines(drive.text(drive.conns()))
+  ps:=str_join(["\n",drive.text(drive.or("ZAP_STUDIO_PINS",sys.join(sys.folder(drive.conns()),"pins"))),"\n"],"")
+  turn:=0
+  r:=0
+  @turn<2{
+    i:=0
+    @i<len(xs){
+      c:=str_split(get(xs,i),"|")
+      n:=get(c,0)
+      star:=str_contains(ps,str_join(["\n",n,"\n"],""))
+      ?star==true{?turn==0{r=say(str_join(["Connect: * ",n," (",jobs.arg(c,1),")|click:cnuse.",n,"|pinned"],""))}}
+      ?star==false{?turn==1{r=say(str_join(["Connect: ",n," (",jobs.arg(c,1),")|click:cnuse.",n,"|"],""))}}
+      i=i+1
+    }
+    turn=turn+1
+  }
+  ^r
+}
+f/palette()>I/io,fs{
+  b:=git_at(root(),["branch","--format=%(refname:short)"])
+  r:=0
+  ?get(b,0)=="0"{r=entries(some(drive.lines(get(b,1)),12),"Git checkout: ","gitco")}
+  r=entries(recent(6),"Recent: ","file")
+  r=entries(sql_files(30),"File: ","file")
+  r=entries(plugins(),"Plugin: ","plug")
+  r=entries(listed(agents_file(),"agent","id","name"),"Agent: ","agent")
+  ss:=sessions()
+  i:=0
+  @i<len(ss){
+    p:=str_split(get(ss,i),"|")
+    r=say(str_join(["Session (",get(p,1),"): ",get(p,2),"|click:sess.",get(p,0),"|"],""))
+    i=i+1
+  }
+  r=entries(some(under(queries(),""),60),"Query: ","q")
+  ms:=mark_lines()
+  r=entries(ms,"Bookmark: ","bm")
+  r=entries(ms,"Bookmark edit: ","bmren")
+  r=entries(ms,"Bookmark delete: ","bmdel")
+  r=entries(recent_tables(),"Recent table: ","rt")
+  r=entries(themes(),"Theme: ","theme")
+  ^connections()
+}
+
+f/all(xs:L[S])>I/io{
+  i:=0
+  @i<len(xs){
+    r:=say(get(xs,i))
+    i=i+1
+  }
+  ^0
+}
+f/run(w:S,a:L[S])>I/io,fs{
+  x:=jobs.arg(a,1)
+  y:=jobs.arg(a,2)
+  r:=0
+  ?w=="git_status"{^sys.put(git(["status","-sb"]))}
+  ?w=="git_diff"{
+    r=sys.put(str_concat(git(["diff","--stat"]),"\n"))
+    ^head(git(["diff"]),400)
+  }
+  ?w=="git_log"{^sys.put(git(["log","--oneline","--decorate","-40"]))}
+  ?w=="git_branches"{^sys.put(git(["branch","--format=%(refname:short)"]))}
+  ?w=="git_checkout"{^sys.put(git(["checkout",x]))}
+  ?w=="git_stage_all"{^git_ok(["add","-A"],"staged all changes")}
+  ?w=="git_unstage_all"{^git_ok(["reset","-q"],"unstaged all changes")}
+  ?w=="git_commit"{
+    c:=git_at(root(),["commit","-q","-F",x])
+    r=sys.put(get(c,1))
+    ?get(c,0)=="0"{r=sys.put(git(["log","--oneline","-1"]))}
+    ^0
+  }
+  ?w=="git_blame"{^head(git(["blame","--date=short","--",first(x)]),300)}
+  ?w=="git_pull"{^sys.put(git(["pull","--ff-only"]))}
+  ?w=="git_push"{^sys.put(git(["push"]))}
+  ?w=="sync_push"{^say(sync(true))}
+  ?w=="sync_pull"{^say(sync(false))}
+  ?w=="search"{^search(x)}
+  ?w=="files_list"{^all(sql_files(60))}
+  ?w=="recent_add"{^remember(first(x),conf("ZAP_STUDIO_RECENT","recent"),20)}
+  ?w=="recent_list"{^all(recent(8))}
+  ?w=="rt_add"{
+    p:=first(x)
+    ?p==""{^0}
+    ^remember(str_join([first(conf("ZAP_STUDIO_ACTIVE","active")),p],"|"),conf("ZAP_STUDIO_RECENTT","recent_tables"),20)
+  }
+  ?w=="rt_list"{^all(recent_tables())}
+  ?w=="plugin_list"{^all(plugins())}
+  ?w=="plugin_run"{^sys.put(plugin_run(x,y,jobs.arg(a,3)))}
+  ?w=="agent_list"{^all(listed(agents_file(),"agent","id","name"))}
+  ?w=="agent_launch"{
+    s:=jobs.field(jobs.with_id(agents_file(),"agent",x),"command","")
+    ?s==""{^say(str_concat("unknown agent ",x))}
+    ^say(terminal(wait_enter(str_join(["cd ",in_quotes(root())," && ",s],""))))
+  }
+  ?w=="sess_list"{^all(sessions())}
+  ?w=="sess_launch"{
+    s:=jobs.session(sessions_file(),x)
+    ?s==""{^say(str_concat("unknown session ",x))}
+    ^say(terminal(wait_enter(s)))
+  }
+  ?w=="term_here"{^say(terminal(str_join(["cd ",in_quotes(root())," && exec ${SHELL:-sh}"],"")))}
+  ?w=="cmd_run"{
+    /// the person's own command, for their shell
+    r=ffi_int(ffi_sym(0,"chdir"),[root()])
+    ^sys.put(get(proc.run(["sh",x],[],"",30000),1))
+  }
+  ?w=="bm_add"{
+    s:=drive.flat(drive.text(x))
+    ?s==""{^0}
+    ^save_marks(push(without(marks(),0-1,s),s))
+  }
+  ?w=="bm_list"{^all(mark_lines())}
+  ?w=="bm_get"{
+    n:=place(x)
+    ms:=marks()
+    ?n<0{^0}
+    ?n>=len(ms){^0}
+    ^say(get(ms,n))
+  }
+  ?w=="bm_del"{
+    n:=place(x)
+    ?n<0{^0}
+    ^save_marks(without(marks(),n,""))
+  }
+  ?w=="bm_set"{^say(mark_set(place(x),y))}
+  ?w=="persona_get"{^jobs.persona(persona_file())}
+  ?w=="persona_url"{^say(address(x,y,jobs.arg(a,3)))}
+  ?w=="open_url"{
+    u:=first(x)
+    ?u==""{^0}
+    ?drive.open(u)==""{^say(str_concat("no browser opener (tried firefox, xdg-open, gio, sensible-browser): ",u))}
+    ^say(str_concat("opened ",u))
+  }
+  ?w=="webhook_post"{^say(webhook())}
+  ?w=="brain_ask"{^brain(x)}
+  ?w=="theme_list"{^all(themes())}
+  ?w=="theme_pairs"{
+    p:=sys.join(conf("ZAP_STUDIO_THEMES","themes"),str_concat(x,".toml"))
+    ?file_exists(p)==false{^say(str_concat("no such theme: ",x))}
+    ^jobs.theme(p)
+  }
+  ?w=="query_save"{^say(query_save(x,y))}
+  ?w=="query_list"{^all(some(under(queries(),""),60))}
+  ?w=="query_get"{
+    ?str_contains(x,"..")==true{^0}
+    ^sys.put(drive.text(sys.join(queries(),str_concat(x,".sql"))))
+  }
+  ?w=="typef_set"{
+    s:=first(x)
+    r=drive.put(drive.conf("ZAP_STUDIO_TYPEF","typefilter"),str_concat(s,"\n"))
+    ^say(str_concat("explorer filter: ",s))
+  }
+  ?w=="mig_save"{^say(mig_save(x,y))}
+  ?w=="mig_latest"{
+    xs:=drive.sql_names(migs())
+    ?len(xs)==0{^0}
+    ^say(sys.join(migs(),str_concat(get(xs,len(xs)-1),".sql")))
+  }
+  ?w=="mig_mark"{
+    r=journal(str_join([x,"applied",stamp()],"|"))
+    ^say(str_concat("marked applied: ",x))
+  }
+  ?w=="mig_status"{^mig_status()}
+  ?w=="pack_export"{^say(pack_export(first(x)))}
+  ?w=="pack_import"{^say(pack_import(first(x)))}
+  ?w=="mkdirp"{
+    d:=first(x)
+    r=sys.mkdirs(d)
+    ^say(d)
+  }
+  ?w=="root"{^say(root())}
+  ?w=="session_dir"{
+    d:=drive.or("ZAP_STUDIO_SESS",sys.join(drive.or("XDG_DATA_HOME",sys.join(env_get("HOME"),".local/share")),"zap-studio/session"))
+    r=sys.mkdirs(d)
+    ^say(d)
+  }
+  ?w=="palette_extra"{^palette()}
+  ?w=="keymap"{
+    xs:=drive.lines(drive.text(conf("ZAP_STUDIO_KEYMAP","keymap")))
+    i:=0
+    @i<len(xs){
+      ?str_find(str_trim(get(xs,i)),"#")!=0{?str_contains(get(xs,i),"=")==true{r=say(get(xs,i))}}
+      i=i+1
+    }
+    ^0
+  }
+  r=sys.say("tools.lyn: the commands are listed at the top of the file")
+  ^2
+}
+f/main()>U/io,fs{
+  a:=args()
+  exit(run(jobs.arg(a,0),a))
+}
