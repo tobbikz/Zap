@@ -9,7 +9,7 @@ E="${ZAP_ENGINES:-$HOME/.local/zap-engines}"
 export PATH="$E/env/bin:$E/duck:$E/ch:$PATH" CURSOR_AGENT=
 T="$(mktemp -d /tmp/zap_e2e.XXXXXX)"; trap 'rm -rf "$T"' EXIT
 export ZAP_STUDIO_CONNS="$T/conns" ZAP_STUDIO_ACTIVE="$T/active" ZAP_STUDIO_CACHE="$T/cache" ZAP_STUDIO_CACHE_TTL=0 \
-  ZAP_STUDIO_TYPEF="$T/typef" ZAP_STUDIO_BRIDGE="$T/br.sock" ZAP_STUDIO_AUDIT="$T/audit" ZAP_STUDIO_TX="$T/tx" ZAP_STUDIO_HIST="$T/hist"
+  ZAP_STUDIO_TYPEF="$T/typef" ZAP_STUDIO_BRIDGE="$T/br.sock" ZAP_STUDIO_AUDIT="$T/audit" ZAP_STUDIO_TX="$T/tx" ZAP_STUDIO_HIST="$T/hist" ZAP_STUDIO_JOB="$T/job" ZAP_STUDIO_SYSF="$T/sysf" ZAP_STUDIO_PINS="$T/pins"
 LS="$HERE/studio/lattice.sh"
 PGP=${ZAP_PG_PORT:-55432}; MYP=${ZAP_MY_PORT:-53306}; CHP=${ZAP_CH_PORT:-59000}
 FAILS=0; PASS=0
@@ -128,6 +128,98 @@ CREATE VIEW e2e_recent AS SELECT * FROM e2e_orders WHERE amount > 6;" ;;
     ck "$c" "dba_$v" $r
   done
 
+
+  # --- structure / properties / DDL panels, data compare, system objects (real catalog queries)
+  st=$(ls_ structure "$path.e2e_orders"); printf '%s' "$st" | grep -q 'e2e_orders' && printf '%s' "$st" | grep -q 'amount'; ck "$c" structure $?
+  [ "$drv" = sqlite ] || [ "$drv" = duckdb ] || { printf '%s' "$st" | grep -q '^INDEXES\|^COLUMNS'; ck "$c" structure_sections $?; }
+  dd=$(ls_ ddl "$path.e2e_orders"); printf '%s' "$dd" | grep -qi 'create table' && printf '%s' "$dd" | grep -qi 'amount'; ck "$c" ddl_text $?
+  pr=$(ls_ props "$path.e2e_orders"); printf '%s' "$pr" | grep -q 'e2e_orders' && ! printf '%s' "$pr" | grep -qi 'create table'; ck "$c" props_text $?
+  # data compare: copy + one changed row + one missing row + one extra row -> - / + / ~ lines
+  case "$drv" in
+    clickhouse) sqlf "CREATE TABLE e2e_copy (id UInt32, customer String, amount Decimal(10,2), created_at DateTime) ENGINE = MergeTree ORDER BY id" >/dev/null
+                sqlf "INSERT INTO e2e_copy SELECT * FROM e2e_orders WHERE id <> 3" >/dev/null; sqlf "INSERT INTO e2e_copy VALUES (9,'zed',1,now())" >/dev/null
+                sqlf "INSERT INTO e2e_copy VALUES (2,'bobby',20,now())" >/dev/null ;;
+    *) sqlf "CREATE TABLE e2e_copy AS SELECT * FROM e2e_orders WHERE id <> 3" >/dev/null; sqlf "INSERT INTO e2e_copy (id, customer, amount) VALUES (9,'zed',1)" >/dev/null ;;
+  esac
+  [ "$drv" = clickhouse ] || sqlf "UPDATE e2e_copy SET customer = 'bobby' WHERE id = 2" >/dev/null
+  dc=$(ls_ data_compare "$path.e2e_orders" "$path.e2e_copy")
+  printf '%s' "$dc" | jq -e '.ok == true' >/dev/null 2>&1; ck "$c" data_compare_ok $?
+  ch_=$(printf '%s' "$dc" | jq -r '[.result.result[].change] | sort | join("")' 2>/dev/null)
+  case "$drv" in clickhouse) [ "$ch_" = "+-" ] || [ "$ch_" = "+-~" ] || [ "$ch_" = "-+" ] ;; *) [ "$ch_" = "+-~" ] ;; esac; ck "$c" data_compare_diff $?
+  dc=$(ls_ data_compare "$path.e2e_orders" "$path.e2e_orders"); [ "$(printf '%s' "$dc" | jq -r '[.result.result[].change] | join("")' 2>/dev/null)" = "=" ]; ck "$c" data_compare_same $?
+  sqlf "DROP TABLE e2e_copy" >/dev/null
+  case "$drv" in postgres|mysql)
+    lv=schemas; [ "$drv" = mysql ] && lv=dbs
+    s0=$(ls_ $lv "$db" | wc -l); ls_ sysobj_toggle >/dev/null; s1=$(ls_ $lv "$db" | wc -l); ls_ sysobj_toggle >/dev/null
+    [ "$s1" -gt "$s0" ]; ck "$c" sysobj_toggle $? ;;
+  esac
+
+  # --- generated ALTER / TRUNCATE / DROP / create-object form SQL on the real engine
+  case "$drv" in postgres) sc=public ;; mysql|clickhouse) sc=$db ;; duckdb) sc=main ;; *) sc=main ;; esac
+  # one lyn process per block: keeps the call chain shallow (see studio/MIGRATION.md, "Lyn limits found")
+  for b_ in alt_add alt_ren alt_drop trunc droptbl cf_parent cf_child cf_view; do
+    E2E_BLOCK=$b_ E2E_DRV=$drv E2E_TABLE=e2e_orders E2E_TCOL=$tcol E2E_USER=${5:-zap} E2E_SCHEMA=$sc E2E_PATH="$path.e2e_orders" lyn --eval "$HERE/studio/e2e_gen.lyn" > "$T/gen_$b_" 2>&1
+  done
+  run_gen() { # run_gen block label: executes the block (one statement per call on clickhouse)
+    g=$(cat "$T/gen_$1" 2>/dev/null); case "$g" in ERR:*) printf '   %s: %s\n' "$1" "$g" >&2; return 1 ;; esac
+    if [ "$drv" = clickhouse ]; then
+      printf '%s' "$g" | tr '\n' ' ' | awk -F';' '{ for (i = 1; i <= NF; i++) if ($i ~ /[^ ]/) print $i }' | while IFS= read -r one; do o=$(sqlf "$one"); okj "$o" || { printf '   %s -> %s\n' "$one" "$(printf '%s' "$o" | jq -r .error | head -1)" >&2; exit 1; }; done
+      return $?
+    fi
+    o=$(sqlf "$g"); okj "$o" || { printf '   %s -> %s\n' "$g" "$(printf '%s' "$o" | jq -r .error | head -2)" >&2; return 1; }
+  }
+  run_gen alt_add; ck "$c" alter_add $?
+  ls_ columns "$path.e2e_orders" | grep -q '^extra_c|'; ck "$c" alter_add_visible $?
+  run_gen alt_ren; ck "$c" alter_rename $?
+  ls_ columns "$path.e2e_orders" | grep -q '^extra_d|'; ck "$c" alter_rename_visible $?
+  run_gen alt_drop; ck "$c" alter_drop $?
+  ! ls_ columns "$path.e2e_orders" | grep -q '^extra_d|'; ck "$c" alter_drop_visible $?
+  run_gen cf_parent; ck "$c" form_parent $?
+  case "$drv" in clickhouse) grep -q '^ERR:' "$T/gen_cf_child"; ck "$c" form_child_fk_refused $? ;; *)
+    run_gen cf_child; ck "$c" form_child $?
+    sqlf "INSERT INTO e2e_parent (name) VALUES ('p1')" >/dev/null; [ "$drv" = sqlite ] || [ "$drv" = duckdb ] && sqlf "INSERT INTO e2e_parent (id, name) VALUES (1, 'p1')" >/dev/null 2>&1
+    case "$drv" in sqlite) ;; *) o=$(sqlf "INSERT INTO e2e_child (pid, note) VALUES (4242, 'x')"); printf '%s' "$o" | jq -e '.ok == false' >/dev/null; ck "$c" form_fk_enforced $? ;; esac ;;
+  esac
+  run_gen cf_view; ck "$c" form_view $?
+  ls_ tables "$path" | grep -qx e2e_parent; ck "$c" form_tables_listed $?
+  [ "$drv" = clickhouse ] || { sqlf "DELETE FROM e2e_orders WHERE id > 100" >/dev/null; }
+  run_gen trunc; ck "$c" truncate $?
+  n=$(sqlf "SELECT count(*) AS n FROM e2e_orders" | jq -r '.result.result[0].n'); [ "$n" = 0 ]; ck "$c" truncate_emptied $?
+  sqlf "INSERT INTO e2e_orders VALUES (1,'ana',10.5,now()),(2,'bob',20,now() - interval '3 days'),(3,'cy',5,now() - interval '40 days'),(4,'ana',7.25,now() - interval '30 hours')" >/dev/null 2>&1 || true
+  run_gen droptbl; ck "$c" drop_table $?
+  ! ls_ tables "$path" | grep -qx e2e_orders; ck "$c" drop_table_gone $?
+  for t_ in e2e_v2 e2e_child e2e_parent; do sqlf "DROP VIEW IF EXISTS $t_" >/dev/null 2>&1; sqlf "DROP TABLE IF EXISTS $t_" >/dev/null 2>&1; done
+  # recreate the fixtures the dump / restore round trip below expects
+  sqlf "DROP VIEW IF EXISTS e2e_recent" >/dev/null 2>&1
+  if [ "$drv" = clickhouse ]; then for st_ in "$(printf '%s' "$setup" | sed -n 1p)" "$(printf '%s' "$setup" | sed -n 2p)" "$(printf '%s' "$setup" | sed -n 3p)"; do sqlf "$st_" >/dev/null; done; else sqlf "$setup" >/dev/null; fi
+  n=$(sqlf "SELECT count(*) AS n FROM e2e_orders" | jq -r '.result.result[0].n'); [ "$n" = 4 ]; ck "$c" fixtures_back $?
+
+  # --- cancel a running query: client process group and (where the engine keeps running it) the server side statement
+  mk="zapcancel$$"
+  case "$drv" in
+    postgres) lq="SELECT pg_sleep(40) /* $mk */" ;;
+    mysql) lq="SELECT SLEEP(40) /* $mk */" ;;
+    clickhouse) lq="SELECT count() FROM numbers(100000000000) WHERE number % 7 = 999999999 /* $mk */" ;;
+    duckdb) lq="SELECT count(*) FROM range(100000000000) /* $mk */" ;;
+    sqlite) lq="WITH RECURSIVE r(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM r LIMIT 100000000000) SELECT count(*) FROM r /* $mk */" ;;
+  esac
+  printf '%s\n' "$lq" > "$T/long.sql"
+  js=$(ZAP_JOB_WAIT=100 ls_ job_start "$T/long.sql"); [ "$js" = running ]; ck "$c" cancel_running $?
+  sleep 1
+  server_count() {
+    case "$drv" in
+      postgres) psql -h 127.0.0.1 -p $PGP -U zap -d postgres -Atc "SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%$mk%' AND query NOT LIKE '%pg_stat_activity%' AND state = 'active'" ;;
+      mysql) mysql -h 127.0.0.1 -P $MYP -u root -N -e "SELECT count(*) FROM information_schema.processlist WHERE info LIKE '%$mk%' AND info NOT LIKE '%processlist%'" ;;
+      clickhouse) clickhouse-client --port $CHP -q "SELECT count() FROM system.processes WHERE query LIKE '%$mk%' AND query NOT LIKE '%system.processes%'" ;;
+      *) pgrep -fc "$mk" || true ;;
+    esac
+  }
+  case "$drv" in sqlite|duckdb) ;; *) [ "$(server_count)" -ge 1 ]; ck "$c" cancel_server_saw_query $? ;; esac
+  co=$(ls_ job_cancel); printf '%s' "$co" | grep -qi 'cancel\|stopped\|killed'; ck "$c" cancel_reported $?
+  sleep 2
+  [ "$(server_count | tr -d ' \n')" = 0 ]; ck "$c" cancel_server_stopped $?
+  [ "$(pgrep -fc "$mk" || true)" = 0 ] || [ "$(pgrep -f "$mk" | wc -l)" = 0 ]; ck "$c" cancel_client_gone $?
+
   # --- dump / restore round trip
   case "$drv" in postgres|mysql|sqlite)
     printf '%s\n' "$T/dump.sql" > "$T/dp"; o=$(ls_ dump_db "$T/dp"); [ -s "$T/dump.sql" ] && grep -q e2e_orders "$T/dump.sql"; ck "$c" dump $?
@@ -149,6 +241,15 @@ for w in $want; do
     sl) run_engine sl sqlite main e2e_orders zap ;;
   esac
 done
+
+# --- audit log keeps no credentials
+audit_redact() {
+  echo sl > "$ZAP_STUDIO_ACTIVE"; : > "$ZAP_STUDIO_AUDIT"
+  printf "CREATE USER bob IDENTIFIED BY 'hunter2';\nALTER ROLE x PASSWORD 'abc123';\nSET password = \"s3cret\";\nselect 'postgres://u:pw0rd@host/db' as u;\n" > "$T/aud.sql"
+  ls_ exec "$T/aud.sql" >/dev/null 2>&1
+  [ -s "$ZAP_STUDIO_AUDIT" ] && ! grep -qE 'hunter2|abc123|s3cret|pw0rd' "$ZAP_STUDIO_AUDIT" && grep -q 'redacted' "$ZAP_STUDIO_AUDIT"; ck all audit_redacted $?
+}
+audit_redact
 
 # --- TLS (real handshake)
 tls_pg() {
