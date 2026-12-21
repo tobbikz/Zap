@@ -1,9 +1,9 @@
-m packs
+m/packs
 /// SQL pack loaders in Lyn (read_file_soft).
-i sql_on
-i conn
+i/sql_on
+i/conn
 
-.f contains(hay:S,needle:S)>B{
+.f/contains(hay:S,needle:S)>B{
   ?(str_len(needle)==0){^true}
   n:=str_len(hay)
   m:=str_len(needle)
@@ -15,12 +15,12 @@ i conn
   }
   false
 }
-.f starts_with(hay:S,prefix:S)>B{
+.f/starts_with(hay:S,prefix:S)>B{
   p:=str_len(prefix)
   ?(p>str_len(hay)){^false}
   ^(str_slice(hay,0,p)==prefix)
 }
-.f index_of(hay:S,needle:S)>I{
+.f/index_of(hay:S,needle:S)>I{
   ?(str_len(needle)==0){^0}
   n:=str_len(hay)
   m:=str_len(needle)
@@ -32,13 +32,13 @@ i conn
   }
   (0-1)
 }
-.f replace_first(hay:S,needle:S,rep:S)>S{
+.f/replace_first(hay:S,needle:S,rep:S)>S{
   ix:=index_of(hay,needle)
   ?(ix<0){^hay}
   m:=str_len(needle)
   str_concat(str_concat(str_slice(hay,0,ix),rep),str_slice(hay,(ix+m),str_len(hay)))
 }
-.f replace_all(hay:S,needle:S,rep:S)>S{
+.f/replace_all(hay:S,needle:S,rep:S)>S{
   ?(str_len(needle)==0){^hay}
   out:=hay
   guard:=0
@@ -50,20 +50,20 @@ i conn
   }
   out
 }
-.f trim_end_spaces(s:S)>S{
+.f/trim_end_spaces(s:S)>S{
   n:=str_len(s)
   @(n>0){
     ?(str_slice(s,(n-1),n)==" "){n=(n-1)}:{^str_slice(s,0,n)}
   }
   str_slice(s,0,n)
 }
-.f esc_sql(s:S)>S{replace_all(s,"'","''")}
+.f/esc_sql(s:S)>S{replace_all(s,"'","''")}
 
-.f fill1(tpl:S,pkey:S,pval:S)>S{
+.f/fill1(tpl:S,pkey:S,pval:S)>S{
   replace_all(tpl,str_concat(str_concat("{",pkey),"}"),esc_sql(pval))
 }
 
-.f fill(tpl:S,schema:S,table:S,database:S,rel_type:S,table_type:S,pknd:S,mssql_kind:S)>S{
+.f/fill(tpl:S,schema:S,table:S,database:S,rel_type:S,table_type:S,pknd:S,mssql_kind:S)>S{
   out:=tpl
   out=fill1(out,"schema",schema)
   out=fill1(out,"table",table)
@@ -75,7 +75,7 @@ i conn
   out
 }
 
-.f ascii_lower(s:S)>S{
+.f/ascii_lower(s:S)>S{
   up:="ABCDEFGHIJKLMNOPQRSTUVWXYZ"
   lo:="abcdefghijklmnopqrstuvwxyz"
   out:=""
@@ -91,13 +91,13 @@ i conn
   }
   out
 }
-.f try_pack(path:S)>S/io{
+.f/try_pack(path:S)>S/io,fs{
   ?(str_len(path)==0){^""}
   t:=read_file_soft(path)
   ?(str_len(t)>0){^t}
   ""
 }
-.f raw(pknd:S,name:S)>S/io{
+.f/raw(pknd:S,name:S)>S/io,fs{
   key:=ascii_lower(name)
   ?(str_len(key)==0){^""}
   rel:=str_concat(pknd,str_concat("/",str_concat(key,".sql")))
@@ -125,17 +125,17 @@ i conn
   ""
 }
 
-.f explorer_raw(name:S)>S/io{raw("explorer_sql",name)}
-.f admin_raw(name:S)>S/io{raw("admin_sql",name)}
-.f compare_raw(pknd:S,driver:S)>S/io{
+.f/explorer_raw(name:S)>S/io,fs{raw("explorer_sql",name)}
+.f/admin_raw(name:S)>S/io,fs{raw("admin_sql",name)}
+.f/compare_raw(pknd:S,driver:S)>S/io,fs{
   d:=driver
   ?(d=="duckdb"){d="sqlite"}
   raw("compare_sql",str_concat(pknd,str_concat("_",d)))
 }
 
-.f pg_schemas()>S/io{explorer_raw("pg_schemas")}
+.f/pg_schemas()>S/io,fs{explorer_raw("pg_schemas")}
 
-.f databases(driver:S)>S/io{
+.f/databases(driver:S)>S/io,fs{
   ?(driver=="postgres"){^explorer_raw("pg_databases")}
   ?(driver=="mysql"){^explorer_raw("mysql_databases")}
   ?(driver=="mssql"){^explorer_raw("mssql_databases")}
@@ -148,12 +148,14 @@ i conn
   ?(driver=="redis"){^""}
   ?(driver=="elasticsearch"){^""}
   ?(driver=="bigquery"){^""}
+  ?(driver=="lattice"){^"SHOW DATABASES"}
+  ?(driver=="lyn-db"){^"SHOW DATABASES"}
   ""
 }
 
 /// Schema Explorer folders for this driver: `Title\\tslug` lines.
 /// Only folders the engine can list — empty is OK (still shown).
-.f schema_folders(driver:S)>S{
+.f/schema_folders(driver:S)>S{
   ?(driver=="postgres"){
     ^"Tables\ttables\nPartitions\tpartitions\nViews\tviews\nMaterialized views\tmatviews\nForeign tables\tforeign_tables\nSequences\tsequences\nFunctions\tfunctions\nProcedures\tprocedures\nTypes\ttypes\nDomains\tdomains\nTriggers\ttriggers\nIndexes\tindexes"
   }
@@ -165,6 +167,12 @@ i conn
   }
   ?(driver=="duckdb"){
     ^"Tables\ttables\nViews\tviews"
+  }
+  ?(driver=="lattice"){
+    ^"Tables\ttables\nViews\tviews\nStreams\tstreams\nIndexes\tindexes"
+  }
+  ?(driver=="lyn-db"){
+    ^"Tables\ttables\nViews\tviews\nStreams\tstreams\nIndexes\tindexes"
   }
   ?(driver=="mssql"){
     ^"Tables\ttables\nViews\tviews\nProcedures\tprocedures\nFunctions\tfunctions\nSequences\tsequences"
@@ -193,7 +201,7 @@ i conn
   "Tables\ttables\nViews\tviews"
 }
 
-.f relation(driver:S,folder:S,schema:S,database:S)>S/io{
+.f/relation(driver:S,folder:S,schema:S,database:S)>S/io,fs{
   rel:="table"
   table_ty:="BASE TABLE"
   ?(driver=="sqlite"){
@@ -312,7 +320,7 @@ i conn
   fill(explorer_raw(pack),schema,"",database,"","","","")
 }
 
-.f columns(driver:S,schema:S,table:S,database:S)>S/io{
+.f/columns(driver:S,schema:S,table:S,database:S)>S/io,fs{
   pack:="pg_columns"
   ?(driver=="sqlite"){pack="sqlite_columns"}
   ?(driver=="duckdb"){pack="sqlite_columns"}
@@ -328,13 +336,13 @@ i conn
   fill(explorer_raw(pack),schema,table,database,"","","","")
 }
 
-.f columns_blob(driver:S,schema:S)>S/io{
+.f/columns_blob(driver:S,schema:S)>S/io,fs{
   ?(driver=="postgres"){^fill(explorer_raw("pg_columns_blob"),schema,"","","","","","")}
   ?(driver=="mysql"){^fill(explorer_raw("mysql_columns_blob"),schema,"","","","","","")}
   ""
 }
 
-.f table_list(driver:S,schema:S)>S/io{
+.f/table_list(driver:S,schema:S)>S/io,fs{
   ?(driver=="postgres"){^fill(explorer_raw("pg_tables"),schema,"","","","","","")}
   ?(driver=="mysql"){^fill(explorer_raw("mysql_tables"),schema,"","","","BASE TABLE","","")}
   ?(driver=="sqlite"){^fill(explorer_raw("sqlite_relations"),schema,"","","table","","","")}
@@ -344,7 +352,7 @@ i conn
   ""
 }
 
-.f probe(driver:S)>S/io{
+.f/probe(driver:S)>S/io,fs{
   ?(driver=="postgres"){^explorer_raw("probe_postgres")}
   ?(driver=="mysql"){^explorer_raw("probe_mysql")}
   ?(driver=="sqlite"){^explorer_raw("probe_sqlite")}
@@ -353,7 +361,7 @@ i conn
   t
 }
 
-.f compare(pknd:S,driver:S,schema:S,table:S,extra:S)>S/io{
+.f/compare(pknd:S,driver:S,schema:S,table:S,extra:S)>S/io,fs{
   mssql_kind:="UQ"
   ?(extra=="PRIMARY KEY"){mssql_kind="PK"}
   tpl:=compare_raw(pknd,driver)
@@ -363,7 +371,7 @@ i conn
   fill(tpl,schema,"","","","","","")
 }
 
-.f explorer_kind(pknd:S,schema:S)>S/io{
+.f/explorer_kind(pknd:S,schema:S)>S/io,fs{
   d:=conn.conn_prop("driver_id")
   sch:=schema
   ?(str_len(sch)==0){sch="public"}
@@ -374,7 +382,7 @@ i conn
 }
 
 /// Run pack SQL (or STATIC: lines) → newline blob for tree.
-.f exec_lines(dbn:S,sql:S)>S/io{
+.f/exec_lines(dbn:S,sql:S)>S/io{
   out:=""
   i:=0
   n:=0
@@ -438,7 +446,7 @@ i conn
   out
 }
 
-.f schemas_tsv(dbn:S)>S/io{
+.f/schemas_tsv(dbn:S)>S/io,fs{
   d:=conn.conn_prop("driver_id")
   ?(d=="sqlite"){^"main"}
   ?(d=="duckdb"){^"main"}
@@ -456,18 +464,18 @@ i conn
   blob
 }
 
-.f relations_tsv(dbn:S,schema:S,folder:S)>S/io{
+.f/relations_tsv(dbn:S,schema:S,folder:S)>S/io,fs{
   d:=conn.conn_prop("driver_id")
   exec_lines(dbn,relation(d,folder,schema,dbn))
 }
 
-.f columns_tsv(dbn:S,schema:S,table:S)>S/io{
+.f/columns_tsv(dbn:S,schema:S,table:S)>S/io,fs{
   d:=conn.conn_prop("driver_id")
   exec_lines(dbn,columns(d,schema,table,dbn))
 }
 
 /// Primary-key column names as tab-separated blob (empty on err / none).
-.f pk_sql(driver:S,schema:S,table:S)>S{
+.f/pk_sql(driver:S,schema:S,table:S)>S{
   ?(driver=="mysql"){
     ^str_concat("SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = '",str_concat(esc_sql(schema),str_concat("' AND TABLE_NAME = '",str_concat(esc_sql(table)," AND CONSTRAINT_NAME = 'PRIMARY' ORDER BY ORDINAL_POSITION"))))
   }
@@ -481,7 +489,7 @@ i conn
   str_concat("SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey) WHERE i.indrelid = to_regclass('",str_concat(reg,"') AND i.indisprimary ORDER BY array_position(i.indkey, a.attnum)"))
 }
 
-.f fk_sql(driver:S,schema:S,table:S)>S{
+.f/fk_sql(driver:S,schema:S,table:S)>S{
   ?(driver=="mysql"){
     ^str_concat("SELECT CONCAT(COLUMN_NAME, CHAR(9), REFERENCED_TABLE_SCHEMA, '.', REFERENCED_TABLE_NAME, '(', REFERENCED_COLUMN_NAME, ')') FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = '",str_concat(esc_sql(schema),str_concat("' AND TABLE_NAME = '",str_concat(esc_sql(table),"' AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY ORDINAL_POSITION"))))
   }
@@ -494,7 +502,7 @@ i conn
   str_concat("SELECT kcu.column_name || chr(9) || ccu.table_schema || '.' || ccu.table_name || '(' || ccu.column_name || ')' FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = '",str_concat(esc_sql(schema),str_concat("' AND tc.table_name = '",str_concat(esc_sql(table),"' ORDER BY kcu.ordinal_position"))))
 }
 
-.f lines_to_tsv(blob:S)>S{
+.f/lines_to_tsv(blob:S)>S{
   out:=""
   first:=1
   i:=0
@@ -522,7 +530,7 @@ i conn
   out
 }
 
-.f pk_tsv(dbn:S,schema:S,table:S)>S/io{
+.f/pk_tsv(dbn:S,schema:S,table:S)>S/io{
   ?(str_len(table)==0){^""}
   d:=conn.conn_prop("driver_id")
   blob:=exec_lines(dbn,pk_sql(d,schema,table))
@@ -530,7 +538,7 @@ i conn
 }
 
 /// Newline blob: `col<TAB>schema.table(col)` per FK.
-.f fk_tsv(dbn:S,schema:S,table:S)>S/io{
+.f/fk_tsv(dbn:S,schema:S,table:S)>S/io{
   ?(str_len(table)==0){^""}
   d:=conn.conn_prop("driver_id")
   exec_lines(dbn,fk_sql(d,schema,table))

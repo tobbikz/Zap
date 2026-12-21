@@ -1,0 +1,53 @@
+# Zap Studio 3.x (own-drawn UI, Lyn)
+
+**SSOT for desktop Studio** — product code is `.lyn` ([Lyn #530](https://github.com/tobbikz/Lyn/issues/530), [#531](https://github.com/tobbikz/Lyn/issues/531)).
+Every pixel is painted from Lyn (`std/gui` + `std/ui` kits over the `lyn_gui_cli` host); the window is only a GTK shell for
+input/clipboard/dialogs — no stock widgets, no CSS theme.
+
+| Piece | Role |
+|-------|------|
+| `studio.lyn` | The app: title bar, tabs, Explorer tree, SQL editor (highlight, autocomplete), result grid / raw / history tabs, menus, dialogs, status bar |
+| `zui.lyn` | Widget kit + dark/light palette (`tbtn`, `tab`, `menu`, `ac_popup`, `input`, …) |
+| `tools.sh` | IDE helpers: git, search, files, recent files, plugins, agents, sessions, terminal launch, shell commands, bookmarks, keymap (palette commands, Output tab) |
+| `bridge.py` | Long-lived sessions behind a unix socket: LSP (tested with clangd), DAP (tested with gdb), pty terminal, headless Neovim, SSH tunnels. Transport only; product logic stays in `.lyn` |
+| `dba.sql` | Engine health / admin SQL per driver (`## driver view` sections), served by `lattice.sh dba_list` / `dba_sql` |
+| `zcore.lyn` | Logic ported from the Rust Zap: query params, paging, destructive guard, PII mask, export, CREATE TABLE, column stats, ER layout, chart scale (see `MIGRATION.md`) |
+| `lattice.lyn` | Lattice INTENT door + pure helpers: statement splitter, SQL formatter, autocomplete, column order, history |
+| `lattice.sh` | OS helper only: quoting, `jq`, the python wire client (`sh_eval` rejects shell metacharacters on purpose) and the **driver layer** (lattice, sqlite, postgres, mysql, clickhouse, duckdb through their CLIs), saved connections, snippets, audit log, imports |
+| `selftest.lyn` | Pure checks (splitter, `fmt`, `suggest`, `table_of`, …) |
+| `../scripts/zap_studio.sh` | Launcher: builds the gui host, starts `latticed` if needed, runs `studio.lyn` |
+| `../scripts/zap_studio_smoke.sh` | Headless smoke against a real `latticed` (sim input, asserts, PNG snapshots) |
+| `../desktop/` | Legacy Tauri/React bridge (browser/dev only) |
+
+## Run
+
+```bash
+scripts/zap_studio.sh              # real window (needs a display)
+scripts/zap_studio_smoke.sh        # headless smoke
+```
+
+Keys: `Ctrl+Enter`/`Ctrl+R` run statement at caret · `Ctrl+Space` autocomplete (↑↓ Enter/Tab Esc) · `Ctrl+O` open · `Ctrl+S` save · `Ctrl+Q` quit.
+**Ctrl+K** opens the command palette (type to filter, ↑↓ Enter, Esc) · the explorer slides in/out from the rail icon · toasts report copy / update / errors.
+Mouse: header click cycles sort asc/desc/none · right-click grid or tree for context menu · double-click a table to browse it ·
+**Run all** executes up to 4 statements into result tabs · **Format** reformats SQL · **Light/Dark** switches theme · History tab lists past queries (double-click to reload).
+**Run** asks for `:name` / `$n` parameters first and confirms DROP / TRUNCATE / DELETE or UPDATE without WHERE · the pager (‹ p. N › · size) pages SELECT results · palette: Export CSV / JSON, Copy as CSV / JSON / INSERT, Mask PII · table menu: Generate CREATE TABLE · click a column header for column stats in the status bar.
+**Connections** (chip or palette): saved servers / files with Test, Save, Delete, Connect · `ZAP_STUDIO_CONNS` (default `~/.config/zap-studio/connections`, mode 0600; passwords are stored there in plain text) · tabs: Result / Raw JSON / History / **Chart** / **Diagram** (right-click a schema, *Show ER diagram*) · palette: Explain query, Snippets, Save query as snippet, Import CSV as SQL, Import DataGrip connections, Export audit log.
+Columns appear in the order the SELECT names them (`*` expands through `DESCRIBE`), not the engine's alphabetical JSON.
+
+Needs the Lyn toolchain from `feat/aot-rec-par-wins` ([Lyn PR #523](https://github.com/tobbikz/Lyn/pull/523)): eval `str_slice` / `str_contains`, imports via `$LYN_ROOT/std`, and `bash $LYN_ROOT/scripts/build_gui.sh` for the host.
+Env: `LYN_ROOT` `LYN_BIN` `LAT_HOST` `LAT_PORT` `LAT_HOME` `LAT_DAEMON` `LAT_INTENT_CLIENT`.
+
+Colours: cobalt (`#0a1426` ground, `#2f6bff` accent in dark; `#0047ab` accent in light), defined in `zui.lyn` (palette fns + `light_pairs`).
+Rust parity: see `MIGRATION.md`.
+
+## Known limits (honest status — bar: `studio-own-ui`, NOT Zap Studio 1:1, not full DataGrip)
+
+- The Lattice engine only supports a SQL subset: UPDATE with an integer `SET` and integer `WHERE`, DELETE by integer; **Edit cell** assumes the first column is the key, text/float updates report "update failed".
+- Motion: hover / press / focus fades and all slides (explorer, tab underlines, overlay fade-slide, toasts, results sweep) run in the host through animation registers, so they stay at display rate even though building a frame in Lyn takes ~30 ms; Lyn only sends a frame when a target changes. Headless snapshots snap to the end state; the timing itself is covered by `scripts/gui_anim_smoke.sh` in Lyn. Clicks during the ~200 ms of a slide use the final layout (hit regions are not offset).
+- Theme (dark/light) is persisted in `ZAP_STUDIO_CFG` (default `~/.config/zap-studio/theme`).
+- Fonts: the UI asks for Inter first, then Noto Sans; Inter is not installed on this machine, so Noto Sans renders (install `inter-font` for the intended look).
+- Paging is client-side (Lattice has no OFFSET: [Lyn-DB #3](https://github.com/tobbikz/Lyn-DB/issues/3)). The sqlite driver is tested; postgres / mysql / clickhouse / duckdb go through their CLIs and were **not** run here (binaries missing): treat them as untested.
+- Autocomplete suggests only names from the expanded tree; Run all caps at 4 result tabs.
+- Sort/filter are client-side on the fetched rows.
+- Verified headless (smoke asserts + screenshots of menu / autocomplete / history / light theme). Not yet verified in a live window on this machine.
+- History lives in `ZAP_STUDIO_HIST` (default `~/.local/share/zap-studio/history`).

@@ -1,0 +1,13 @@
+m/selftest_cf
+i/lattice
+i/zcore
+i/createform
+
+/// Create-form checks with a foreign key. They run in their own process on purpose: inside the big selftest.lyn the same
+/// createform.emit call returns an empty FK target (Lyn evaluator quirk, no minimal repro yet; see MIGRATION.md "Lyn limits").
+f/main()>U/io{
+  cf := createform.emit("postgres", 0, "orders\npublic\n\n", "", "0000000", 0, "id|bigint|1|1|1|0||\nuser_id|bigint|1|0|0|0||public.users(id)")
+  ?str_contains(cf, "CREATE TABLE public.orders")==1{ print("SELFTEST cf1=ok") }
+  ?str_contains(cf, "REFERENCES public.users (id)")==1{ print("SELFTEST cf2=ok") }
+  ?str_contains(cf, "PRIMARY KEY")==1{ print("SELFTEST cf3=ok") }
+}
