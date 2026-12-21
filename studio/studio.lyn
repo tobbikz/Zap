@@ -121,7 +121,7 @@ i/createform
   ^x
 }
 
-.f/rgrid(f: S, cv: I, x: I, y: I, w: I, h: I, tsv: S, ncols: I, nrows: I, gw: S, off: I, gsel: I, gx: I, sc: S, sd: I) > S {
+.f/rgrid(f: S, cv: I, x: I, y: I, w: I, h: I, tsv: S, ncols: I, nrows: I, gw: S, off: I, gsel: I, gx: I, sc: S, sd: I, ds: S) > S {
   a := gui.rect(f, cv, x, y, w, h, zui.bg())
   ?ncols==0{
     ey := (y + 24)
@@ -183,6 +183,8 @@ i/createform
   bg := ""
   tc := ""
   al := 0
+  dr := 0
+  dc := 0
   j := ""
   @r<r1{
     ry = (gy + (r * 26))
@@ -198,6 +200,8 @@ i/createform
     a = gui.fin(a, j)
     a = gui.text_box(a, cv, x, ry + 6, 44, 2, 11, zui.faint(), str_int(r + 1))
     c = 0
+    dr = 0
+    ?str_len(ds)>1{ ?str_contains(ds, str_concat("|i", str_concat(str_int(r), "|"))){ dr = 1 } }
     @c<ncols{
       cx = (x + colx(gw, c))
       cw = json_parse(lattice.part(gw, ",", c))
@@ -205,6 +209,13 @@ i/createform
       tc = zui.fg()
       al = 0
       ?v=="NULL"{ tc = zui.faint() }
+      dc = dr
+      ?str_len(ds)>1{ ?str_contains(ds, str_concat("|", str_concat(str_int(r), str_concat(".", str_concat(str_int(c), "|"))))){ dc = 1 } }
+      ?dc==1{
+        a = gui.rect(a, cv, cx, ry + 2, cw - 2, 22, zui.sel())
+        a = gui.rect(a, cv, cx, ry + 2, 2, 22, zui.amber())
+        tc = zui.amber()
+      }
       ?lattice.part(ty, "\t", c)=="n"{
         al = 2
         tc = "#7cc4ff"
@@ -760,6 +771,22 @@ i/createform
 }
 
 /// identifiers known from the explorer (labels, plus full paths of databases / schemas / tables) for autocomplete
+/// schema path of the first table node in the explorer ("" when none): completion reads table + column names from it
+.f/comp_path(tree: S, nt: I) > S {
+  k := 0
+  ln := ""
+  pt := ""
+  @k<nt{
+    ln = lattice.nth(tree, k)
+    ?lattice.part(ln, "|", 1)=="t"{
+      pt = lattice.part(ln, "|", 3)
+      ^str_slice(pt, 0, str_len(pt) - str_len(lattice.part(pt, ".", lattice.nparts(pt, ".") - 1)) - 1)
+    }
+    k = k + 1
+  }
+  ^""
+}
+
 .f/tree_names(tree: S, nt: I) > S {
   out := ""
   k := 0
@@ -820,7 +847,7 @@ i/createform
   ^a
 }
 
-.f/frame(cv: I, cw: I, ch: I, on: I, conn: I, running: I, chip: S, tree: S, nt: I, tsel: I, toff: I, rtab: I, tsv: S, ncols: I, nrows: I, gw: S, goff: I, gsel: I, info: S, left: S, right: S, okk: I, edh: I, gx: I, ntab: I, tact: I, thm: I, sc: S, sd: I, flt: S, nres: I, ract: I, hist: S, ov: S, mi: S, acl: S, acsel: I, mo: S, ts: S, pgs: S, cl: S, dlg: S, erm: S, erl: S, tb: S, tinf: S, sp: S, fo: S, fcs: S) > S {
+.f/frame(cv: I, cw: I, ch: I, on: I, conn: I, running: I, chip: S, tree: S, nt: I, tsel: I, toff: I, rtab: I, tsv: S, ncols: I, nrows: I, gw: S, goff: I, gsel: I, info: S, left: S, right: S, okk: I, edh: I, gx: I, ntab: I, tact: I, thm: I, sc: S, sd: I, flt: S, nres: I, ract: I, hist: S, ov: S, mi: S, acl: S, acsel: I, mo: S, ts: S, pgs: S, cl: S, dlg: S, erm: S, erl: S, tb: S, tinf: S, sp: S, fo: S, fcs: S, ds: S) > S {
   f := gui.reset(gui.begin(), cv)
   f = gui.fill(f, cv, zui.bg())
   mxp := mx(on * 270)
@@ -850,7 +877,7 @@ i/createform
   gy := (ry0 + 32)
   gh2 := gridh(ch, edh)
   f = results_bar(f, cv, mxp, ry0, w, rtab, info, nres, ract, flt, pgs)
-  ?rtab==0{ f = rgrid(f, cv, mxp, gy, w, gh2, tsv, ncols, nrows, gw, goff, gsel, gx, sc, sd) }
+  ?rtab==0{ f = rgrid(f, cv, mxp, gy, w, gh2, tsv, ncols, nrows, gw, goff, gsel, gx, sc, sd, ds) }
   ?rtab==2{ f = histview(f, cv, mxp, gy, w, gh2, hist) }
   ?rtab==1{ f = zui.viewer(f, cv, "res", mxp, gy, w, gh2) }
   ?rtab==3{ f = chartview(f, cv, mxp, gy, w, gh2, tsv, ncols, nrows, ck) }
@@ -1245,6 +1272,13 @@ f/main()>U/io,fs{
   stg := 0
   pend := ""
   npend := 0
+  pgrid := ""
+  dset := "|"
+  cnames := ""
+  ckey := ""
+  cpth := ""
+  pgk := 0
+  pgo2 := ""
   txm := 0
   ltx := ""
   ck := 0
@@ -1278,6 +1312,9 @@ f/main()>U/io,fs{
   crl := 0
   crole := "admin"
   copts := ""
+  cssh := ""
+  cca := ""
+  ccert := ""
   cmsg := ""
   dlg := ""
   drvn := "lattice"
@@ -1355,7 +1392,7 @@ f/main()>U/io,fs{
       }
       cfo = ""
       ?str_slice(ov, 0, 1)=="f"{ cfo = cfjoin(cfk, cfp, cft, drvn, cfmsg) }
-      fr := frame(cv, cw, ch, on, conn, running, chip, tree, nt, tsel, toff, rtab, tsv, ncols, nrows, gw, goff, gsel, info, ltx, right, okk, edh, gx, ntab, tact, thm, sc, sd, flt, nres, ract, hist, ov, mi, acl, acsel, mo, ts, pgs, cl, dlg, erm, erl, tbs, tinf, sps, cfo, cfc)
+      fr := frame(cv, cw, ch, on, conn, running, chip, tree, nt, tsel, toff, rtab, tsv, ncols, nrows, gw, goff, gsel, info, ltx, right, okk, edh, gx, ntab, tact, thm, sc, sd, flt, nres, ract, hist, ov, mi, acl, acsel, mo, ts, pgs, cl, dlg, erm, erl, tbs, tinf, sps, cfo, cfc, dset)
       f = (fr)
       ?first==1{
         f = gui.focus(f, cv, "sql")
@@ -1438,6 +1475,7 @@ f/main()>U/io,fs{
         r = gui.send(gui.edit_get(gui.begin(), "sql"))
         wr = smk("ac_text", str_slice(gui.cell(0), str_len(gui.cell(0)) - 5, str_len(gui.cell(0))))
       }
+      ?n==201{ wr = smk("names", lattice.suggest("na", lattice.joinl(tree_names(tree, nt), lattice.names("shop.public")))) }
       ?n==202{ r = gui.send(gui.edit_set(gui.begin(), "sql", "select id,name from shop.public.users where id>1;")) }
       ?n==204{ r = gui.send(gui.sim_click(gui.begin(), 1100, 54)) }
       ?n==212{
@@ -1523,9 +1561,9 @@ f/main()>U/io,fs{
       ?n==418{
         wr = smk("dlg", str_slice(ov, 0, 1))
         wr = smk("dlg_rows", str_int(lattice.nlines(cl)))
-        r = gui.send(gui.sim_click(gui.begin(), 400, 636))
+        r = gui.send(gui.sim_click(gui.begin(), 400, 666))
       }
-      ?n==424{ r = gui.send(gui.sim_click(gui.begin(), 630, 286)) }
+      ?n==424{ r = gui.send(gui.sim_click(gui.begin(), 630, 256)) }
       ?n==428{
         r = gui.send(gui.edit_set(gui.begin(), "cf_name", "demo"))
         r = gui.send(gui.edit_set(gui.begin(), "cf_file", env_get("ZAP_SMOKE_SQLITE")))
@@ -1540,9 +1578,9 @@ f/main()>U/io,fs{
         wr = smk("conn_role_saved", sv)
       }
       ?n==436{ inj = "click:cdrole" }
-      ?n==434{ r = gui.send(gui.sim_click(gui.begin(), 550, 636)) }
+      ?n==434{ r = gui.send(gui.sim_click(gui.begin(), 550, 666)) }
       ?n==442{ wr = smk("ctest", cmsg) }
-      ?n==444{ r = gui.send(gui.sim_click(gui.begin(), 910, 636)) }
+      ?n==444{ r = gui.send(gui.sim_click(gui.begin(), 910, 666)) }
       ?n==460{
         wr = smk("drv", drvn)
         wr = smk("sqlite_tree", str_int(nt))
@@ -1896,6 +1934,7 @@ f/main()>U/io,fs{
       ?n==1100{ inj = "click:cellok" }
       ?n==1106{
         wr = smk("staged", str_int(npend))
+        wr = smk("dirty_marks", dset)
         inj = "click:pend.show"
       }
       ?n==1112{
@@ -1919,13 +1958,23 @@ f/main()>U/io,fs{
       }
       ?n==1136{ inj = "click:cm.stgdel" }
       ?n==1140{ inj = "rclick:g.0" }
-      ?n==1144{ inj = "click:cm.stgins" }
+      ?n==1144{
+        wr = smk("rows_before", str_int(nrows))
+        inj = "click:cm.stgins"
+      }
       ?n==1150{
         wr = smk("pend3", str_int(npend))
+        wr = smk("newrow_rows", str_int(nrows))
+        wr = smk("newrow_marks", dset)
+        wr = smk("newrow_sql", lattice.nth(pend, npend - 1))
         inj = "click:pend.undo"
       }
+      ?n==1151{ inj = "click:rtab.0" }
+      ?n==1154{ r = gui.send(gui.snapshot(gui.begin(), cv, str_concat(smoke, "_newrow.png"))) }
       ?n==1156{
         wr = smk("undo", str_int(npend))
+        wr = smk("undo_rows", str_int(nrows))
+        wr = smk("undo_marks", dset)
         r = gui.send(gui.clipboard_set(gui.begin(), "9\tPaste"))
       }
       ?n==1158{ inj = "click:pend.paste" }
@@ -1935,6 +1984,7 @@ f/main()>U/io,fs{
       }
       ?n==1170{
         wr = smk("discard", str_int(npend))
+        wr = smk("discard_marks", dset)
         wr = smk("cw", str_int(cw))
         r = gui.send(gui.sim_click(gui.begin(), 830, 19))
       }
@@ -2916,6 +2966,9 @@ f/main()>U/io,fs{
         ctls = zcore.idx_of(zcore.tls_modes(), zcore.opt_get(copts, "tls"))
         crl = zcore.idx_of(zcore.roles(), zcore.opt_get(copts, "role"))
         r = gui.send(gui.edit_set(gui.begin(), "cf_ssh", zcore.opt_get(copts, "ssh")))
+        r = gui.send(gui.edit_set(gui.begin(), "cf_ca", zcore.opt_get(copts, "ca")))
+        r = gui.send(gui.edit_set(gui.begin(), "cf_cert", zcore.opt_get(copts, "cert")))
+        r = gui.send(gui.edit_set(gui.begin(), "cf_key", zcore.opt_get(copts, "key")))
         cmsg = ""
         ?csel==0{ cmsg = "Built-in entry: pick New connection to add another server." }
         dirty = 1
@@ -2932,6 +2985,9 @@ f/main()>U/io,fs{
         r = gui.send(gui.edit_set(gui.begin(), "cf_pass", ""))
         r = gui.send(gui.edit_set(gui.begin(), "cf_file", ""))
         r = gui.send(gui.edit_set(gui.begin(), "cf_ssh", ""))
+        r = gui.send(gui.edit_set(gui.begin(), "cf_ca", ""))
+        r = gui.send(gui.edit_set(gui.begin(), "cf_cert", ""))
+        r = gui.send(gui.edit_set(gui.begin(), "cf_key", ""))
         ctls = 0
         crl = 0
         r = gui.send(gui.focus(gui.begin(), cv, "cf_name"))
@@ -2967,7 +3023,13 @@ f/main()>U/io,fs{
           r = gui.send(gui.edit_get(gui.begin(), "cf_file"))
           rec = str_concat(rec, str_concat("|", gui.cell(0)))
           r = gui.send(gui.edit_get(gui.begin(), "cf_ssh"))
-          rec = str_concat(rec, str_concat("|", zcore.opts_make(ctls, crl, gui.cell(0))))
+          cssh = gui.cell(0)
+          r = gui.send(gui.edit_get(gui.begin(), "cf_ca"))
+          cca = gui.cell(0)
+          r = gui.send(gui.edit_get(gui.begin(), "cf_cert"))
+          ccert = gui.cell(0)
+          r = gui.send(gui.edit_get(gui.begin(), "cf_key"))
+          rec = str_concat(rec, str_concat("|", zcore.opts_make(ctls, crl, cssh, cca, ccert, gui.cell(0))))
           dirty = 1
         }
       }
@@ -3305,10 +3367,16 @@ f/main()>U/io,fs{
           }
           ?tmpv=="undo"{
             ?npend>0{
+              tsv = zcore.pg_undo_last(tsv, pgrid)
+              pgrid = zcore.drop_last(pgrid)
+              dset = zcore.pg_marks(pgrid)
+              nrows = (lattice.nlines(lattice.trim_nl(tsv)) - 2)
+              ?nrows<0{ nrows = 0 }
+              ?gsel>=nrows{ gsel = nrows - 1 }
               pend = zcore.drop_last(pend)
               npend = lattice.nlines(pend)
               ?str_len(pend)==0{ npend = 0 }
-              body = "Last pending change removed (the grid keeps showing the edited value until you re-run the query)."
+              body = "Last pending change removed; the grid shows the previous value again."
             }
             ?npend==0{ body = "No pending changes." }
             left = str_concat(str_int(npend), " pending")
@@ -3321,6 +3389,7 @@ f/main()>U/io,fs{
             ?str_len(tbl)>0{
               ?str_len(body)>0{
                 pend = lattice.joinl(pend, body)
+                pgrid = lattice.joinl(pgrid, zcore.pg_dashes(lattice.nlines(body)))
                 npend = lattice.nlines(pend)
               }
               body = lattice.joinl(str_concat("staged from clipboard: ", str_int(lattice.nlines(body))), body)
@@ -3328,9 +3397,15 @@ f/main()>U/io,fs{
             left = str_concat(str_int(npend), " pending")
           }
           ?tmpv=="discard"{
+            tsv = zcore.pg_undo_all(tsv, pgrid)
+            pgrid = ""
+            dset = "|"
+            nrows = (lattice.nlines(lattice.trim_nl(tsv)) - 2)
+            ?nrows<0{ nrows = 0 }
+            ?gsel>=nrows{ gsel = nrows - 1 }
             pend = ""
             npend = 0
-            body = "Pending changes discarded (re-run the query to see the stored values)."
+            body = "Pending changes discarded; the grid shows the stored values again."
             left = "pending discarded"
           }
           ?tmpv=="apply"{
@@ -3341,6 +3416,8 @@ f/main()>U/io,fs{
               ?lattice.is_ok(out)==1{
                 left = str_concat("applied ", str_concat(str_int(npend), " changes in one transaction"))
                 pend = ""
+                pgrid = ""
+                dset = "|"
                 npend = 0
                 okk = 1
               }
@@ -3720,14 +3797,25 @@ f/main()>U/io,fs{
             lit = lattice.part(ln, "\t", 0)
             ?lattice.part(lattice.nth(tsv, 1), "\t", 0)=="s"{ lit = str_concat("'", str_concat(lit, "'")) }
             pend = lattice.joinl(pend, str_concat("DELETE FROM ", str_concat(tbl, str_concat(" WHERE ", str_concat(lattice.part(lattice.nth(tsv, 0), "\t", 0), str_concat(" = ", str_concat(lit, ";")))))))
+            pgrid = lattice.joinl(pgrid, "-")
             npend = lattice.nlines(pend)
             left = str_concat("staged DELETE: ", str_concat(str_int(npend), " pending changes"))
           }
           ?mn=="stgins"{
             tbl = lattice.table_of(sqlq)
-            pend = lattice.joinl(pend, lattice.trim_nl(zcore.blank_insert(tbl, tsv)))
-            npend = lattice.nlines(pend)
-            left = str_concat("staged blank INSERT: ", str_concat(str_int(npend), " pending changes (edit the values in Edits: show pending, or fill via UPDATE)"))
+            ?str_len(tbl)==0{
+              left = "cannot stage an INSERT: the result is not a single-table SELECT"
+              okk = 0
+            }
+            ?str_len(tbl)>0{
+              tsv = lattice.joinl(lattice.trim_nl(tsv), zcore.null_row(ncols))
+              nrows = (lattice.nlines(tsv) - 2)
+              pend = lattice.joinl(pend, zcore.row_insert(tbl, tsv, nrows - 1))
+              pgrid = lattice.joinl(pgrid, str_concat("i\t", str_int(nrows - 1)))
+              dset = zcore.pg_marks(pgrid)
+              npend = lattice.nlines(pend)
+              left = str_concat("staged new row: ", str_concat(str_int(npend), " pending changes (edit its cells in the grid, then Edits: apply pending)"))
+            }
           }
           ?mn=="gendel"{
             tbl = lattice.table_of(sqlq)
@@ -3839,7 +3927,14 @@ f/main()>U/io,fs{
         ey = gui.cell_i(2)
         acs = lattice.word_start(body, cr)
         pref = str_slice(body, acs, cr)
-        cand = lattice.suggest(pref, tree_names(tree, nt))
+        cpth = comp_path(tree, nt)
+        ?str_len(cpth)>0{
+          ?str_concat(chip, str_concat("|", cpth))!=ckey{
+            ckey = str_concat(chip, str_concat("|", cpth))
+            cnames = lattice.names(cpth)
+          }
+        }
+        cand = lattice.suggest(pref, lattice.joinl(tree_names(tree, nt), cnames))
         ?str_len(cand)>0{
           acl = (cand)
           acsel = 0
@@ -3856,7 +3951,16 @@ f/main()>U/io,fs{
         acs = lattice.word_start(body, cr)
         pref = str_slice(body, acs, cr)
         cand = ""
-        ?str_len(pref)>0{ cand = lattice.suggest(pref, tree_names(tree, nt)) }
+        ?str_len(pref)>0{
+          cpth = comp_path(tree, nt)
+          ?str_len(cpth)>0{
+            ?str_concat(chip, str_concat("|", cpth))!=ckey{
+              ckey = str_concat(chip, str_concat("|", cpth))
+              cnames = lattice.names(cpth)
+            }
+          }
+          cand = lattice.suggest(pref, lattice.joinl(tree_names(tree, nt), cnames))
+        }
         ?str_len(cand)==0{
           ov = ""
           r = gui.send(gui.edit_grab(gui.begin(), "sql", 0))
@@ -4145,21 +4249,36 @@ f/main()>U/io,fs{
         }
         ?str_len(tbl)>0{
           sq = str_concat("UPDATE ", str_concat(tbl, str_concat(" SET ", str_concat(cname, str_concat(" = ", str_concat(lit, str_concat(" WHERE ", str_concat(lattice.part(lattice.nth(tsv, 0), "\t", 0), str_concat(" = ", str_concat(lattice.part(ln, "\t", 0), ";"))))))))))
-          ?stg==1{
-            pend = lattice.joinl(pend, sq)
-            npend = lattice.nlines(pend)
+          pgk = zcore.pg_find_ins(pgrid, mr)
+          ?pgk>=0{
             tsv = zcore.set_cell(tsv, mr, mc, nv)
-            left = str_concat("staged: ", str_concat(str_int(npend), " pending changes (palette: Edits: apply pending)"))
+            pend = lattice.splice(pend, pgk, 1, zcore.row_insert(tbl, tsv, mr))
+            left = "staged: the new row's INSERT now carries the edited value"
             okk = 1
           }
-          ?stg==0{ out = lattice.exec(sq) }
+          ?pgk<0{
+            ?stg==1{
+              pgo2 = lattice.part(ln, "\t", mc)
+              pend = lattice.joinl(pend, sq)
+              pgrid = lattice.joinl(pgrid, str_concat("u\t", str_concat(str_int(mr), str_concat("\t", str_concat(str_int(mc), str_concat("\t", pgo2))))))
+              npend = lattice.nlines(pend)
+              tsv = zcore.set_cell(tsv, mr, mc, nv)
+              left = str_concat("staged: ", str_concat(str_int(npend), " pending changes (palette: Edits: apply pending)"))
+              okk = 1
+            }
+          }
+          dset = zcore.pg_marks(pgrid)
+          ?stg==0{ ?pgk<0{ out = lattice.exec(sq) } }
           ?stg==1{ out = "{\"ok\":true}" }
+          ?pgk>=0{ out = "{\"ok\":true}" }
           raw2 = lattice.raw_of(out)
           ?stg==0{
-            ?lattice.is_ok(raw2)==1{
-              left = str_concat("updated  ", sq)
-              okk = 1
-              act = 27
+            ?pgk<0{
+              ?lattice.is_ok(raw2)==1{
+                left = str_concat("updated  ", sq)
+                okk = 1
+                act = 27
+              }
             }
           }
           ?lattice.is_ok(raw2)==0{
@@ -5043,6 +5162,9 @@ f/main()>U/io,fs{
         }
         ok = lattice.is_ok(raw)
         tsv = lattice.grid(raw, sc, sd, flt)
+        dset = "|"
+        pgrid = ""
+        ?npend>0{ pgrid = zcore.pg_dashes(npend) }
         ?pgo>0{ tsv = zcore.drop_rows(tsv, pgo) }
         ?msk==1{ tsv = zcore.mask_grid(tsv) }
         pgs = ""

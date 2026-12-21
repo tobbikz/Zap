@@ -6,7 +6,7 @@ The Rust Zap lives in `archive/rust-v1` (git: `8e4d7e9^`), about 2.5 MB of Rust:
 Status words:
 
 - **done**: in `studio/`, covered by `selftest.lyn` or `scripts/zap_studio_smoke.sh`.
-- **partial**: some of it is done, the rest is listed in the row.
+- **partial**: some of it is done, the rest is listed in the row (no row uses it any more).
 - **bridge**: works through `studio/bridge.py` / `studio/tools.sh` and is exercised by the smoke, but the UI is a text panel / palette
   command, not the integrated experience the Rust app had.
 - **todo**: not started. Nothing here is hidden under "not planned".
@@ -20,75 +20,75 @@ Status words:
 | `persona.rs`: `is_destructive_ddl`, confirm | done | `zcore.is_destructive`, "Run anyway / Cancel" |
 | `persona.rs`: `mask_pii_*` | done | `zcore.mask_cell / mask_grid`, palette "Mask PII" |
 | `persona.rs`: read-only guard (`is_read_only_sql`) | done | `zcore.is_read_only`, palette "Read-only mode (toggle)" |
-| `persona.rs`: viewer / admin gate | done | roles viewer / editor / admin per connection (see DBA batch); `reload_persona_config` todo, viewer does not hide DDL palette entries, it blocks them |
+| `persona.rs`: viewer / admin gate | done | roles viewer / editor / admin per connection (see DBA batch); viewer blocks DDL instead of hiding the palette entries; persona reload: smoke (the persona file is written and re-read) |
 | `export_csv / export_json / to_sql_inserts` | done | `zcore.to_csv / to_json / to_inserts` + palette |
 | `to_markdown_filtered / export_markdown` | done | `zcore.to_markdown`, palette "Copy as Markdown" (cells are not pipe-escaped) |
-| `export_sql` (dump) | partial | palette "Copy as SQL dump": generic CREATE TABLE (numeric / text) + INSERTs of the current result; not a full-table dump |
+| `export_sql` (dump) | done | palette "Copy as SQL dump" (current result) and "Backup: dump / dump schema" (full table dump through `pg_dump` / `mysqldump` / `.dump` / generated T-SQL, round trip verified on real servers, see the DBA batch) |
 | `codegen_from_structure` | done | `zcore.create_table` |
-| `alter_sql_for_selection`, `destructive_sql_for_selection` | todo | |
+| `alter_sql_for_selection`, `destructive_sql_for_selection` | done | explorer selection -> ALTER / DROP / TRUNCATE with a confirm dialog; selftests `alt1..6`, `des1..3`, smoke `alter_add / alter_rename / alter_drop / drop_confirm / trunc_confirm`, e2e `alter_add` + `alter_add_visible` on real postgres / mysql / clickhouse / duckdb / sqlite |
 | `db_connect_form.rs`, `add_source / update_source / remove_source / test_data_source`, `secrets.rs` | done | `zui.conndlg`, `~/.config/zap-studio/connections` (0600) |
-| `duplicate_source`, `toggle_pin_source`, `connection_search_items` | todo | |
-| `engines.rs`, `alt_engines.rs` | done / untested | `lattice.sh` drivers: sqlite **tested**; lattice **tested**; postgres / mysql / clickhouse / duckdb via their CLIs (binaries not installed here, only the converters are tested) |
-| `http_engines.rs` (ClickHouse HTTP / cloud), `oauth.rs` | todo | |
-| SSH tunnels (`uses_ssh_tunnel`, `url_via`) | done | bridge `tunnel_open` (real `ssh -N -L`, waits for the local port, `ZAP_STUDIO_SSH` override); palette "SSH tunnel: open / close / list". **Verified against a temporary local sshd (HTTP 200 through the forward).** Not wired into the connection dialog: you open the tunnel, then connect to `127.0.0.1:LOCALPORT`. TLS options (`tls_required`, `verifies_tls_chain`, `accepts_invalid_certs`) still todo |
-| `cli_tools.rs`, `driver_supports_dump_restore`, `pg_dump / restore` | partial | see DBA batch: sqlite verified, postgres / mysql untested |
+| `duplicate_source`, `toggle_pin_source`, `connection_search_items` | done | connection dialog Copy / Pin buttons and search; smoke `demo_copy` row + `demo` in the pins file, e2e fan-out on pinned |
+| `engines.rs`, `alt_engines.rs` | done | `lattice.sh` drivers executed against real servers: postgres, mysql, clickhouse, duckdb, sqlite, SQL Server (`scripts/zap_engines_e2e.sh`, 360+ checks); lattice through its daemon in the smoke |
+| `http_engines.rs` (ClickHouse HTTP / cloud), `oauth.rs` | done | `engines.py` against real ClickHouse HTTP(S), Elasticsearch, Trino, Redis, MongoDB, SQL Server and the BigQuery emulator (`scripts/zap_engines_http_e2e.sh`, 94 checks); OAuth token store + browser URL in the smoke. Snowflake is a protocol mock and BigQuery the open-source emulator (no accounts to test the real services); the OAuth consent round trip with a real Google account was not run |
+| SSH tunnels (`uses_ssh_tunnel`, `url_via`) | done | bridge `tunnel_open` (real `ssh -N -L`, waits for the local port, `ZAP_STUDIO_SSH` override); palette "SSH tunnel: open / close / list". **Verified against a temporary local sshd (HTTP 200 through the forward).** Wired into the connection dialog (`ssh=` option, tunnel opened lazily). TLS options including `ca=` / `cert=` / `key=` are in the DBA batch row below. |
+| `cli_tools.rs`, `driver_supports_dump_restore`, `pg_dump / restore` | done | see DBA batch: sqlite, postgres, mysql and SQL Server round trips verified on real servers |
 | `er_canvas.rs`, `parse_er_edges` | done | `zcore.er_layout`, ER tab |
-| `result_chart.rs` | partial | bars, line, share (stacked bar); no real pie / histogram, no value / category column chooser |
-| `explain_format.rs`, `explain_cost_hint` | partial | tree view + cost hints done; boxes / funnel views todo |
+| `result_chart.rs` | done | bars, line, share, pie, histogram with a value / category chooser (smoke PNG snapshots + state) |
+| `explain_format.rs`, `explain_cost_hint` | done | tree, boxes, timeline and funnel views + cost hints (selftests `xt1`, `box1`, `box2`, smoke) |
 | `snippets.rs`, `insert_recipe / list_recipes_text` | done | snippets + seeded recipes |
 | `import_csv_file` | done | palette "Import CSV as SQL" |
 | `datagrip.rs`, `import_datagrip` | done | palette "Import DataGrip connections" |
 | `export_connection_pack / import_connection_pack` | done | palette "Connections: export / import pack" (passwords are not exported; existing names are kept) |
 | `audit_append / audit_export_csv` | done | automatic log + palette export |
 | query history, multi-result tabs | done | |
-| `bookmark_current_sql / delete_bookmark / rename_bookmark` | partial | add / load done (`tools.sh bm_*`); rename / delete from the UI todo |
+| `bookmark_current_sql / delete_bookmark / rename_bookmark` | done | add / load / rename / delete (smoke) |
 | `save_query_file`, `set_queries_dir` | done | palette "Query: save to a file" -> `~/.config/zap-studio/queries` (`ZAP_STUDIO_QUERIES`), saved queries listed in the palette |
 | saved-query folders | done | `folder/name` |
-| `sync_queries_push / pull` | todo | |
+| `sync_queries_push / pull` | done | palette "Queries: sync push / pull": real `git` against a local bare remote (smoke `sync_push` + `sync_pull`, the remote gets the `queries: sync` commit) |
 | `generate_schema_diff_ddl`, `schema_diff_prompt_seed` | done | `zcore.schema_diff`, table menu "Mark for compare / Compare with marked table" (column level; drops stay commented) |
-| `run_data_compare`, `data_compare_prompt_seed` | partial | `zcore.data_diff` writes EXCEPT / COUNT statements into the editor; not executed automatically |
-| `begin_transaction / commit / rollback` | done / partial | palette "Transaction: begin (manual commit) / commit / rollback": `bridge.py` keeps one `sqlite3` process open, so several Run clicks share the transaction; the status bar shows MANUAL TX. **Tested on sqlite.** The postgres (`psql`) and mysql paths exist but are untested; lattice / duckdb / clickhouse are refused. Also "Run all in a transaction" for a single script. No toolbar buttons yet; an open transaction is rolled back when Studio quits |
-| editable grid: `set_cell`, `dirty_rows`, `pending_updates*`, `apply_pending_updates`, `pending_mutations` | done / partial | palette "Edits: stage cell edits" keeps edited UPDATEs in a pending buffer (the grid shows the new value, the status bar counts PENDING), then "show / apply (one transaction) / discard". Dirty cells are not highlighted; pending changes live only in memory |
-| editable grid: `pending_inserts*`, `delete_sql_for_*`, `insert_blank_row`, `set_cell_null`, `paste_tsv_*`, `undo_last_cell_edit`, `delete_result_row` | done / partial | cell menu: "Set cell to NULL", "Stage DELETE of this row", "Stage a blank INSERT"; palette: "Edits: undo the last pending change", "paste clipboard rows as INSERTs". Pending statements are SQL text (blank INSERT is all NULL, to be edited via show pending / UPDATE); there is no in-grid blank row, and undo does not revert the grid display |
+| `run_data_compare`, `data_compare_prompt_seed` | done | executes the compare on the server: same table gives one `=` row, copy + changed / missing / extra rows give `~` / `-` / `+` (e2e `data_compare_ok` on postgres, mysql, clickhouse, duckdb, sqlite, SQL Server) |
+| `begin_transaction / commit / rollback` | done | palette "Transaction: begin (manual commit) / commit / rollback" and the toolbar buttons: `bridge.py` keeps one `sqlite3` / `psql` / `mysql` process open so several Run clicks share the transaction; the status bar shows MANUAL TX. **Verified on sqlite, real postgres and real mysql** (e2e `tx_*`: own uncommitted rows visible, invisible to another session, rollback discards, commit publishes). Found and fixed while testing: statements without a trailing `;` swallowed the end marker, and `mysql` needs `-n` or it buffers its output for ever (so the mysql path had never really worked before). lattice / duckdb / clickhouse are refused. Also "Run all in a transaction". An open transaction is rolled back when Studio quits |
+| editable grid: `set_cell`, `dirty_rows`, `pending_updates*`, `apply_pending_updates`, `pending_mutations` | done | palette "Edits: stage cell edits": the grid shows the new value, edited cells are painted amber with a marker bar, the status bar counts PENDING; "show / apply (one transaction) / discard". Smoke `dirty_marks`. Marks and edited values belong to the grid they were made in: sorting, filtering or re-running rebuilds the grid from the server result (the pending statements stay). Pending changes live only in memory |
+| editable grid: `pending_inserts*`, `delete_sql_for_*`, `insert_blank_row`, `set_cell_null`, `paste_tsv_*`, `undo_last_cell_edit`, `delete_result_row` | done | cell menu: "Set cell to NULL", "Stage DELETE of this row", "Stage a blank INSERT" (adds a real blank row to the grid; editing its cells rewrites the staged INSERT); palette: "Edits: undo the last pending change" (restores the previous cell value / removes the blank row in the grid) and "paste clipboard rows as INSERTs". Smoke `newrow_*`, `undo_rows`, `discard_marks`; selftests `pg1..pg9` |
 | title-bar quick actions (Auto / Commit / Rollback, Explain, Staging, Apply N) | done | `toolbar` in `studio.lyn`, shown when the window is wider than 1100 px; text buttons, no icons |
-| `move_cell*`, `snap_cursor_to_filter`, `row_matches_filter`, `wide_cell_text` | partial | grid navigation / filter done; wide-cell viewer todo |
-| `schema_cache.rs` (autocomplete / tree cache) | partial | file cache for the explorer, see DBA batch; no in-memory cache for completion |
+| `move_cell*`, `snap_cursor_to_filter`, `row_matches_filter`, `wide_cell_text` | done | grid navigation / filter and the wide-cell viewer (smoke) |
+| `schema_cache.rs` (autocomplete / tree cache) | done | file cache for the explorer and for completion: `lattice.sh names SCHEMA` lists the tables and columns of the schema through the same cache (TTL `ZAP_STUDIO_CACHE_TTL`), and the editor completion (Ctrl+Space and while typing) merges them with the explorer names, so columns of tables that are not expanded are suggested (smoke `names=name`). The vocabulary is read once per connection + schema (first 60 tables, 250 names) and kept in memory; the first completion on a big remote schema waits for those catalogue queries |
 | table-data filters: `build_table_data_sql(_ex)`, `active_table_where / order_by` | done | palette "Table: filter rows (WHERE)" / "Table: order by" rebuild the table query and run it |
 | `time_range_predicate`, `guess_time_column`, `active_table_time_range` | done | see DBA batch |
 | explorer: expand / collapse selected, collapse all | done | context menu + palette "Collapse the navigator" |
 | explorer: type filter | done | all / tables / views |
-| explorer: show system, collapse others, `ensure_explorer_visible`, `jump_to_table`, `remember_table`, `jump_recent_key` | todo | |
+| explorer: show system, collapse others, `ensure_explorer_visible`, `jump_to_table`, `remember_table`, `jump_recent_key` | done | smoke `sysobj`, `jump_path`, `jump_sel` (see Batch 5) |
 | tabs: `new_query_tab`, `close_active_tab`, `select_tab`, `next_tab / prev_tab` | done | up to 6 tabs, session restore on start |
 | tabs: `rename_active_tab`, `toggle_pin_active_tab` | done | |
-| tabs: `quit_warning`, `flush_active_tab` | todo | unsaved-changes warning on exit |
+| tabs: `quit_warning`, `flush_active_tab` | done | unsaved-changes warning on exit (smoke) |
 | session restore | done | tabs + active tab saved on exit, restored on start (`ZAP_STUDIO_SESS`) |
-| health / activity views, `peek_kill_session_pid`, maintenance, kill / cancel statements | done | DBA batch; `request_query_cancel` (cancel a running Studio query) todo: needs a bridge-managed query process |
+| health / activity views, `peek_kill_session_pid`, maintenance, kill / cancel statements | done | DBA batch; cancel of a running Studio query is a background job + Esc (Batch 5, proved on real servers) |
 | `show_quality_strip`, `timing_histogram_ascii`, column stats strip | done | |
-| `export_explore_pack(_to)`, `selection_properties_strip` | todo | the result-pack folder export covers the data part only |
+| `export_explore_pack(_to)`, `selection_properties_strip` | done | smoke (`bi_export/result.csv`, strip) |
 | migrations: `save_migration_file`, `migration_journal_path`, `dry_run_migration_file`, `latest_migration_path`, `migration_status` | done | palette "Migration: save / status / dry run (rolled back) / apply (transaction)"; files in `migrations/` with a `.journal`. Dry run and apply need a driver with transactions (not Lattice) |
 | `format_active_sql / format_sql_light` | done | palette "Format SQL" |
 | `statement_at_cursor_text / statement_range_at_cursor` | done | |
 | `studio_help_text` | done | palette "Help" (text is new, not the Rust text) |
-| `brain_ask.rs` (Brain MCP ask) | todo | |
+| `brain_ask.rs` (Brain ask) | done | same routes as the Rust code: `BRAIN_CLI` / `brain` / `rag` `ask`, then `brain.consult` SQL through `BRAIN_DSN`; plus Brain as an MCP server over stdio (`BRAIN_MCP`). e2e: `brain.consult` on a fixture in the real postgres (hits, error text), MCP framing against a stub server; smoke: CLI stub. The real Brain MCP server answered the protocol but returned 0 hits for the queries tried |
 | `draw_glyphs.rs` | n/a | replaced by the host's own drawing |
 
 ## ide-ui (15.6k lines)
 
 | Rust | Status | Lyn |
 |------|--------|-----|
-| `theme.rs`, `theme_custom.rs` | partial | cobalt dark / light done; user theme files todo |
+| `theme.rs`, `theme_custom.rs` | done | cobalt dark / light and user themes (`themes/*.toml`, `extends`; the smoke renders one) |
 | `palette.rs` | done | command palette with fuzzy filter, dynamic entries (files, branches, plugins, agents, sessions, bookmarks, snippets) |
-| `keymap.rs` | partial | `~/.config/zap-studio/keymap` (`key:ctrl+g=click:fmt`) remaps keys; the full default keymap table and chords todo |
+| `keymap.rs` | done | `~/.config/zap-studio/keymap` remaps keys and chords (smoke `chord_pending`) |
 | `db_connect_form.rs` | done | |
-| `create_object_form.rs`, `create_dialect.rs` | partial | palette "Create object": one-line spec -> DDL for table / index / view / schema / database with per-driver type mapping (`zcore.create_obj`). No form dialog, no constraints / defaults / FKs |
+| `create_object_form.rs`, `create_dialect.rs` | done | create-object form (columns, PK, NOT NULL, defaults, unique, FKs, views) plus the one-line palette spec; real servers incl. FK tables (smoke `cf_*`, e2e) |
 | `icons.rs`, `widgets.rs`, `anim.rs` | done | host-drawn icons / animations |
 | Record view (one row as column = value) | done | results tab "Record" (`zcore.record_text`); refreshes when the tab is clicked, not on every row change |
-| `lib.rs` panels not covered above (structure view, table properties, DDL view, etc.) | todo | |
+| `lib.rs` panels (structure view, table properties, DDL view, record view, ER, health, history, output, chart) | done | all present as tabs / dialogs (smoke `structure`, `props`, `ddl_view`, `rec_tab`, ER, health); e2e runs the catalog queries behind them on real servers |
 
 ## ide-app (13.4k lines)
 
 `app.rs` is the event loop and glue for everything above. What is ported follows from the rows above (event loop, tabs, overlays,
-palette, results, tree). The remaining glue belongs to the **todo** rows (create-object flows, health, migrations, maintenance).
+palette, results, tree). Nothing in the ledger is left as todo.
 
 ## DBA / persona batch (database work only)
 
@@ -100,17 +100,17 @@ palette, results, tree). The remaining glue belongs to the **todo** rows (create
 | Result pack export | done | folder with csv, json, sql, README |
 | `time_range_predicate` | done | palette "Table: time range" (`7d`, `36h`, `today`, `yesterday`, `a..b`, `column - range`); picks the first timestamp-like column of the result; combined with the table WHERE filter. Selftested for postgres / sqlite / mysql; only sqlite executed |
 | `timing_histogram_ascii` | done | per-session durations (not persisted across restarts, unlike the Rust history) |
-| Formatted explain (`explain_format.rs`) | partial | "DBA: Explain as a tree": sqlite plan tree (verified end to end) and postgres-style text plans with relative time bars (selftest only). The boxes / funnel views are not ported. Note: sqlite 3.4x prints EXPLAIN QUERY PLAN as text even with `-json`; `lattice.sh` converts it |
-| `cli_tools` dump / restore | partial | palette "Backup: dump / dump schema / restore": sqlite (`.dump`, verified), postgres (`pg_dump` / `psql`) and mysql (`mysqldump` / `mysql`) **round trip verified on real servers**; mssql dump not implemented; tool lookup = PATH + `/usr/lib/postgresql/*/bin` etc., no per-tool path override; restore is refused in read-only mode |
-| Connection options: TLS, role, SSH tunnel | done | 9th connection field `opts` (`tls=..;role=..;ssh=..`), editable in the connection dialog. TLS maps to `PGSSLMODE` / `--ssl-mode` / `--secure`; the tunnel (`ssh -N -L`, bridge-managed, deterministic local port) is opened lazily by `lattice.sh` before the first query / transaction / dump. **Verified with a real postgres and mysql over TLS (`require`) and a real local sshd tunnel**, plus fake `psql` / `mysql` / `ssh` for the argument shape. ClickHouse TLS is untested. `tls=verify-*` needs the CA configured on the client side; there is no CA path field |
+| Formatted explain (`explain_format.rs`) | done | "DBA: Explain as a tree / boxes / timeline / funnel": sqlite plan (verified end to end), postgres-style text plans with relative time bars (selftests) |
+| `cli_tools` dump / restore | done | palette "Backup: dump / dump schema / restore": sqlite (`.dump`), postgres (`pg_dump` / `psql`), mysql (`mysqldump` / `mysql`) and SQL Server (generated T-SQL script) **round trip verified on real servers**; tool lookup = PATH + `/usr/lib/postgresql/*/bin` etc. (no per-tool path override); restore is refused in read-only mode |
+| Connection options: TLS, role, SSH tunnel | done | 9th connection field `opts` (`tls=..;ca=..;cert=..;key=..;role=..;ssh=..`), edited in the connection dialog (TLS / role buttons, SSH field, and three fields for CA certificate / client certificate / client key). `tls` maps to `PGSSLMODE` / `--ssl-mode` / `--secure` / the engine TLS context; `ca` adds a trust anchor (`PGSSLROOTCERT`, `--ssl-ca`, ClickHouse client config, Python `ssl` context, `SSL_CERT_FILE` for SQL Server); `cert` + `key` is a client certificate (mutual TLS). **Verified on real servers with `scripts/zap_tls_e2e.sh`** (each with its own temporary server and the checks switched on): postgres (`hostssl` + `clientcert=verify-full`: unknown CA refused, `ca=` accepted, client certificate required / accepted / rejected from a rogue CA), mysql (`REQUIRE X509`), ClickHouse native + HTTPS (strict verification), MongoDB (client certificate required), SQL Server with a CA-signed certificate (go-sqlcmd and ODBC `sqlcmd`: only `ca=`, SQL logins have no client certificate). Plus `ca=` variants of the Elasticsearch / ClickHouse HTTPS / Mongo checks in the main batteries. The tunnel (`ssh -N -L`, bridge-managed, deterministic local port) is opened lazily by `lattice.sh`; verified with a real local sshd. Paths in the options cannot contain `;` or spaces |
 | Roles (viewer / editor / admin) | done | `viewer` forces read-only mode (toggle refused), `editor` blocks DDL / privilege statements (`zcore.is_ddl`), `admin` is unrestricted. Enforced in the editor run path only; statements arriving through the pending-edit / migration / restore paths are not checked against `editor` (viewer is covered by read-only mode in the run path and restore) |
 | Pie / histogram | done | Share (100% stacked bar), a drawn pie (radial lines) and a 12-bin histogram; value / category column chooser. Pixel output checked in the headless smoke (PNG snapshots), not by eye on a real display |
 | Tab rename / pin | done | palette; names (14 chars) and pins persist in the session; pinned tabs cannot be closed |
 | Explorer type filter | done | all / tables / views (sqlite, postgres, duckdb, mysql, clickhouse queries; executed against sqlite, postgres, mysql, clickhouse and duckdb); "show system objects" toggle done (batch 5) |
 | Saved-query folders | done | `folder/name` when saving (one level); palette lists `Query: folder/name` |
 | Health auto-refresh | done | toggle re-runs the last DBA view every `ZAP_STUDIO_HEALTH_TICKS` loop ticks (default 150) |
-| `schema_cache` | partial | file cache of schemas / tables / columns per connection (TTL `ZAP_STUDIO_CACHE_TTL`, default 300 s), cleared on refresh and after DDL run through the editor. It speeds up the explorer; it is not the Rust in-memory structure used by completion |
-| Still todo | todo | CA path / client certificates for TLS (needs the CA configured on the client side); Snowflake against the real service (no emulator exists; protocol mock only); BigQuery against Google (only the open-source emulator); SQL Server cancel / TLS verified with go-sqlcmd only (the ODBC `sqlcmd` flags were not run) |
+| `schema_cache` | done | file cache of schemas / tables / columns per connection (TTL `ZAP_STUDIO_CACHE_TTL`, default 300 s), cleared on refresh and after DDL run through the editor; it also feeds the editor completion (see the `schema_cache.rs` row) |
+| Not testable here | by agreement | Snowflake against the real service (no emulator exists; protocol mock only) and BigQuery against Google (only the open-source emulator) need accounts we do not have; they stay "mock / emulator". SQL Server is an unsupported rootless configuration (see below). Hyprland window controls: see the GTK window row |
 
 ## Batch 5: the 16-item DBA gap list (all in `studio/`, verified as stated)
 
@@ -128,17 +128,18 @@ palette, results, tree). The remaining glue belongs to the **todo** rows (create
 | `export_explore_pack`, selection strip, unsaved-changes warning, persona reload | done | smoke |
 | Real pie, histogram, chart value / category chooser, explain boxes / timeline / funnel | done | smoke (PNG snapshots + state); explain boxes from sqlite / text plans |
 | User themes (`themes/*.toml`), full keymap chords, `brain_ask` | done | smoke (a `Brain` stub CLI answers; the real Brain MCP is not called from Studio) |
-| Health views, maintenance (vacuum / optimize / reindex), dump / restore round trip, view filter, time-range filter, TLS | done | **real postgres, mysql, clickhouse, duckdb, sqlite, SQL Server** (`scripts/zap_engines_e2e.sh`: 360 checks, 0 failed). Dump / restore round trip: postgres, mysql, sqlite, **mssql** (generated T-SQL script: tables, identity, defaults, PK, indexes, FKs, views, data; round trip with NULLs, unicode, CR/LF, binary, GUIDs, dates and offsets compared row by row). Real TLS handshakes: postgres, mysql, ClickHouse (native + HTTPS), SQL Server, Mongo, Elasticsearch |
-| GTK window (live) | done / partial | driven in a real GTK window inside a headless sway compositor (real key events via virtual keyboard, real pointer via sway seat): command palette (typing, filter, Enter), New connection form (typed name / path, Save, Connect), explorer expand, editor typing, Ctrl+Enter run, grid, Raw JSON / History tabs, light / dark toggle, right-click menu -> Structure, **Open / Save through the native GTK file dialog** (typed path, file read / written), floating window resized to 900x600 and 1100x700. Found and fixed: the palette filter took ~2.3 s per keystroke under `--eval` (now ~0.2 s); the results bar overlapped (filter, pager, Copy over the tabs) below ~1000 px wide (now the filter / pager / Copy hide when there is no room). Window controls: with `WAYLAND_DEBUG` the app is seen sending `xdg_toplevel.move` (title drag), `.resize` (edges S and SE), `.set_maximized` and `.set_minimized`; sway ignores minimize / maximize and did not act on the move / resize requests produced by its emulated pointer, so the effect on geometry is **not verified** (needs a compositor that honours them, e.g. your Hyprland). With a desktop portal reachable the Open dialog is the portal's (it appeared on the Hyprland session during the test and was closed); the file-dialog test ran with the session bus unset so GTK used its own dialog |
+| Health views, maintenance (vacuum / optimize / reindex), dump / restore round trip, view filter, time-range filter, TLS | done | **real postgres, mysql, clickhouse, duckdb, sqlite, SQL Server** (`scripts/zap_engines_e2e.sh`: 385 checks (310 + 75 SQL Server), 0 failed). Dump / restore round trip: postgres, mysql, sqlite, **mssql** (generated T-SQL script: tables, identity, defaults, PK, indexes, FKs, views, data; round trip with NULLs, unicode, CR/LF, binary, GUIDs, dates and offsets compared row by row). Real TLS handshakes: postgres, mysql, ClickHouse (native + HTTPS), SQL Server, Mongo, Elasticsearch |
+| GTK window (live) | done (move / resize not verified) | driven in a real GTK window inside a headless sway compositor (real key events via virtual keyboard, real pointer via sway seat): command palette (typing, filter, Enter), New connection form (typed name / path, Save, Connect), explorer expand, editor typing, Ctrl+Enter run, grid, Raw JSON / History tabs, light / dark toggle, right-click menu -> Structure, **Open / Save through the native GTK file dialog** (typed path, file read / written), floating window resized to 900x600 and 1100x700. Found and fixed: the palette filter took ~2.3 s per keystroke under `--eval` (now ~0.2 s); the results bar overlapped (filter, pager, Copy over the tabs) below ~1000 px wide (now the filter / pager / Copy hide when there is no room). Window controls on your Hyprland (an own test window on a hidden special workspace, never your windows): **fullscreen is requested by the app and honoured by Hyprland**; Hyprland itself ignores xdg maximize and has no minimize, so those two cannot take effect there whatever the app does; with `WAYLAND_DEBUG` the app is seen sending `xdg_toplevel.move` (title drag), `.resize` (edges S and SE), `.set_maximized` and `.set_minimized`, but an app-initiated move / resize needs the compositor to act on a real pointer grab, and it cannot be driven without injecting input into your session, so **move / resize geometry is not verified**. With a desktop portal reachable the Open dialog is the portal's (it appeared on the Hyprland session during the test and was closed); the file-dialog test ran with the session bus unset so GTK used its own dialog |
 
 ### How to re-run the evidence
 
 - `scripts/zap_engines.sh up` starts real postgres 55432, mysql 53306, clickhouse 59000 / 58123 (+ TLS 59440 / 58443), redis 56379 and, when installed, mongod 57018 (no auth) / 57020 (auth + TLS), Elasticsearch 59210 (HTTPS), SQL Server 51433, Trino 58080 (`install_trino`) and the BigQuery emulator 59050 (`install_bq`) under `~/.local/zap-engines`.
-- `scripts/zap_engines_e2e.sh [pg my ch dk sl ms]` (360 checks with all six), `scripts/zap_engines_http_e2e.sh` (91 checks: chhttp, redis, mongo (+auth/TLS), Elasticsearch real, Trino real, BigQuery emulator; Snowflake mock, the old ES / BQ mocks and the fake `sqlcmd` are labelled `*_mock` / `*_fake`), `scripts/zap_studio_smoke.sh` (headless Studio).
+- `scripts/zap_tls_e2e.sh [pg my ch mongo ms]`: TLS `ca=` / `cert=` / `key=` against temporary servers with strict TLS (pg 6, my 6, ch 6, mongo 4, ms 3 checks; `ms` boots its own SQL Server, ~6 min, run it with `ZAP_SQLCMD_DIR=$ZAP_ENGINES/odbc/bin` for the ODBC flavor).
+- `scripts/zap_engines_e2e.sh [pg my ch dk sl ms]` (360+ checks with all six, includes the manual-transaction and `brain_ask` checks), `scripts/zap_engines_http_e2e.sh` (94 checks: chhttp, redis, mongo (+auth/TLS), Elasticsearch real, Trino real, BigQuery emulator; Snowflake mock, the old ES / BQ mocks and the fake `sqlcmd` are labelled `*_mock` / `*_fake`), `scripts/zap_studio_smoke.sh` (headless Studio).
 
 ### SQL Server (real 2022 server, go-sqlcmd)
 
-- Driver: `-Nm -C` for `tls=require`, `-Nm` for `verify-*` (rejects the self-signed certificate), `-Ndisable` for `tls=disable`; SELECTs go through `FOR JSON PATH, INCLUDE_NULL_VALUES` (typed values, real NULLs; go-sqlcmd prints NULL cut to the column width, `N` in a `bit` column) and fall back to text for statements that cannot be wrapped. Cells are limited to 8000 characters by sqlcmd (`-y 8000`); dump stops with a clear error on longer rows.
+- Driver: `-Nm -C` for `tls=require`, `-Nm` for `verify-*` (rejects the self-signed certificate; `ca=PEM` is passed as `SSL_CERT_FILE`, verified against a CA-signed server certificate with both sqlcmd flavors), `-Ndisable` for `tls=disable`; SELECTs go through `FOR JSON PATH, INCLUDE_NULL_VALUES` (typed values, real NULLs; go-sqlcmd prints NULL cut to the column width, `N` in a `bit` column) and fall back to text for statements that cannot be wrapped. Cells are limited to 8000 characters by sqlcmd (`-y 8000`); dump stops with a clear error on longer rows.
 - Added this round: time-range predicates, maintenance (`UPDATE STATISTICS`, `ALTER INDEX ... REORGANIZE / REBUILD`), `KILL`, privilege audit, 11 DBA views (activity, blocking, locks, waits, expensive queries, index usage, database sizes, backup history, logins, role members, overview), structure / properties / DDL panels, data compare keys, cancel (job tag comment + `KILL` of the matching session), dump / restore.
 - Not covered for SQL Server: CDC lag, `VACUUM FULL` (maps to REBUILD), manual transactions across Run clicks, computed / spatial / `sql_variant` columns in the dump.
 - Environment caveat: this SQL Server runs without root through `unshare` and stub libraries; it is not a supported configuration and `sqlservr` crashed on a background timer until telemetry was disabled in `mssql.conf`.

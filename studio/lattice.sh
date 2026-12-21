@@ -27,7 +27,8 @@ now() { date +%s%N; }
 
 # ---- saved connections + driver layer ---------------------------------------------------------------
 # record: name|driver|host|port|database|user|password|file|opts   (password never leaves this script)
-# opts: `tls=MODE;role=viewer|editor|admin;ssh=[ssh options] user@host` (all optional, ';' separated)
+# opts: `tls=MODE;ca=PEM;cert=PEM;key=PEM;role=viewer|editor|admin;ssh=[ssh options] user@host` (all optional, ';' separated; paths without ';' or spaces)
+#   ca = extra trusted CA for tls=verify-*; cert + key = client certificate (mutual TLS). postgres, mysql, clickhouse, mongo, redis, http engines; mssql honours ca only
 CONNS="${ZAP_STUDIO_CONNS:-$HOME/.config/zap-studio/connections}"
 ACTIVE="${ZAP_STUDIO_ACTIVE:-$HOME/.config/zap-studio/active}"
 DRV=lattice; CH=""; CP=""; CD=""; CU=""; CW=""; CF=""
@@ -38,7 +39,7 @@ load_active() {
   rec=$(awk -F'|' -v n="$an" '$1 == n { print; exit }' "$CONNS")
   apply_rec "$rec"
 }
-OPTS=""; TLS=""; ROLE=""; SSH=""; SRH=""; SRP=""; MYSSL=""; CHSEC=""
+OPTS=""; TLS=""; ROLE=""; SSH=""; SRH=""; SRP=""; MYSSL=""; CHSEC=""; TCA=""; TCERT=""; TKEY=""
 opt() { printf '%s' "$OPTS" | tr ';' '\n' | sed -n "s/^$1=//p" | head -1; }
 apply_rec() {
   rec="$1"
@@ -48,11 +49,27 @@ apply_rec() {
   CF=$(printf '%s' "$rec" | cut -d'|' -f8)
   OPTS=$(printf '%s' "$rec" | cut -d'|' -f9)
   TLS=$(opt tls); ROLE=$(opt role); SSH=$(opt ssh); SRH="$CH"; SRP="$CP"; MYSSL=""; CHSEC=""
+  TCA=$(opt ca); TCERT=$(opt cert); TKEY=$(opt key)
+  unset PGSSLROOTCERT PGSSLCERT PGSSLKEY
+  [ -n "$TCA" ] && export PGSSLROOTCERT="$TCA"; [ -n "$TCERT" ] && export PGSSLCERT="$TCERT"; [ -n "$TKEY" ] && export PGSSLKEY="$TKEY"
   case "$TLS" in
     ""|prefer) ;;
     *) export PGSSLMODE="$TLS"
        case "$TLS" in disable) MYSSL="--ssl-mode=DISABLED" ;; allow) MYSSL="--ssl-mode=PREFERRED" ;; require) MYSSL="--ssl-mode=REQUIRED"; CHSEC="--secure --accept-invalid-certificate" ;; verify-ca) MYSSL="--ssl-mode=VERIFY_CA"; CHSEC="--secure" ;; verify-full) MYSSL="--ssl-mode=VERIFY_IDENTITY"; CHSEC="--secure" ;; esac ;;
   esac
+  # ca / client certificate for the CLIs that take flags (mysql) or a config file (clickhouse-client); the others read env (PG*, ZE_*)
+  if [ -n "$MYSSL" ]; then
+    [ -n "$TCA" ] && MYSSL="$MYSSL --ssl-ca=$TCA"; [ -n "$TCERT" ] && MYSSL="$MYSSL --ssl-cert=$TCERT"; [ -n "$TKEY" ] && MYSSL="$MYSSL --ssl-key=$TKEY"
+  fi
+  if [ -n "$CHSEC" ] && [ -n "$TCA$TCERT$TKEY" ]; then
+    chx="${TMPDIR:-/tmp}/zap_chtls_$(printf '%s' "$TCA|$TCERT|$TKEY" | cksum | cut -d' ' -f1).xml"
+    { printf '<config><openSSL><client><loadDefaultCAFile>true</loadDefaultCAFile>'
+      [ -n "$TCA" ] && printf '<caConfig>%s</caConfig>' "$TCA"
+      [ -n "$TCERT" ] && printf '<certificateFile>%s</certificateFile>' "$TCERT"
+      [ -n "$TKEY" ] && printf '<privateKeyFile>%s</privateKeyFile>' "$TKEY"
+      printf '<verificationMode>%s</verificationMode></client></openSSL></config>\n' "$([ "$TLS" = require ] && echo none || echo relaxed)"; } > "$chx"
+    CHSEC="$CHSEC --config-file=$chx"
+  fi
   if [ "$DRV" = lattice ]; then [ -n "$CH" ] && HOST="$CH"; [ -n "$CP" ] && PORT="$CP"; fi
 }
 [ "${1:-}" = conn_test ] || load_active
@@ -116,7 +133,7 @@ bcall() { python3 "$BR" call "$@"; }
 # engines without a CLI (HTTP / wire protocols) live in engines.py; the password goes through the environment
 EN="$(dirname "$0")/engines.py"
 is_eng() { case "$DRV" in chhttp|elasticsearch|trino|bigquery|snowflake|redis|mongo|mssql) return 0 ;; esac; return 1; }
-eng() { ZE_QUERY_ID="${ZAP_JOB_TAG:+zapjob-$ZAP_JOB_TAG}" ZE_HOST="$CH" ZE_PORT="$CP" ZE_DB="$CD" ZE_USER="$CU" ZE_PASS="$CW" ZE_TLS="$TLS" python3 "$EN" "$DRV" "$@"; }
+eng() { ZE_QUERY_ID="${ZAP_JOB_TAG:+zapjob-$ZAP_JOB_TAG}" ZE_HOST="$CH" ZE_PORT="$CP" ZE_DB="$CD" ZE_USER="$CU" ZE_PASS="$CW" ZE_TLS="$TLS" ZE_CA="$TCA" ZE_CERT="$TCERT" ZE_KEY="$TKEY" python3 "$EN" "$DRV" "$@"; }
 engq() { # engq QUERY -> Lattice JSON
   f=$(mktemp); printf '%s\n' "$1" > "$f"
   o=$(eng sql "$f" 2>"$f.err") && printf '%s' "$o" | wrapj || errj "$(cat "$f.err")"
@@ -423,8 +440,8 @@ case "${1:-}" in
     [ -f "$TXF" ] && { echo "a manual transaction is already open"; exit 0; }
     case "$DRV" in
       sqlite) bcall sql_open tx sqlite3 -json "$CF" >/dev/null ;;
-      postgres) bcall sql_open tx "PGPASSWORD=$CW" ${TLS:+"PGSSLMODE=$TLS"} psql -h "${CH:-127.0.0.1}" -p "${CP:-5432}" -U "${CU:-postgres}" -d "${CD:-postgres}" -X -q --csv >/dev/null ;;
-      mysql) bcall sql_open tx "MYSQL_PWD=$CW" mysql --comments $MYSSL -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" ${CD:+"$CD"} -B >/dev/null ;;
+      postgres) bcall sql_open tx "PGPASSWORD=$CW" ${TLS:+"PGSSLMODE=$TLS"} ${TCA:+"PGSSLROOTCERT=$TCA"} ${TCERT:+"PGSSLCERT=$TCERT"} ${TKEY:+"PGSSLKEY=$TKEY"} psql -h "${CH:-127.0.0.1}" -p "${CP:-5432}" -U "${CU:-postgres}" -d "${CD:-postgres}" -X -q --csv >/dev/null ;;
+      mysql) bcall sql_open tx "MYSQL_PWD=$CW" mysql -n --comments $MYSSL -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" ${CD:+"$CD"} -B >/dev/null ;;
       *) echo "manual transactions are not supported by the $DRV driver (sqlite, postgres, mysql only)"; exit 0 ;;
     esac
     o=$(bcall sql_run tx "BEGIN;")
@@ -527,6 +544,12 @@ case "${1:-}" in
       printf 'T|%s|%s\n' "$t" "$cs"
     done
     er_edges "$SC" | awk -F'|' '{ print "E|" $0 }' ;;
+  names)
+    # names SCHEMA-PATH: completion vocabulary = the tables of that schema and their columns, through the schema cache (one catalogue query per table the first time)
+    tparts "$2.x"
+    { cached tables cat_tables_f "$2" | head -60 | while IFS= read -r t; do
+        [ -n "$t" ] || continue; echo "$t"; cached columns cat_columns "$2.$t" | head -40 | cut -d'|' -f1
+      done; } | awk 'NF && !seen[$0]++' | head -250 ;;
   snip_list) ensure_snips; ls "$SNIPS" 2>/dev/null | sed -n 's/\.sql$//p' ;;
   snip_get) ensure_snips; f="$SNIPS/$(safe_name "$2").sql"; [ -f "$f" ] && cat "$f" ;;
   snip_save)

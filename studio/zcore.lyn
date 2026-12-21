@@ -1153,6 +1153,108 @@ i/createform
   ^out
 }
 
+/// ---- pending-edit marks: one `pg` line per pending statement, aligned with the pending list --------------------------------
+///   `u<TAB>row<TAB>col<TAB>old value` = staged cell edit, `i<TAB>row` = blank row staged as INSERT, `-` = no grid effect
+
+.f/pg_dashes(n: I) > S {
+  out := ""
+  k := 0
+  @k<n{
+    ?k==0{ out = "-" }
+    ?k>0{ out = lattice.joinl(out, "-") }
+    k = k + 1
+  }
+  ^out
+}
+
+/// `|row.col|` per edited cell and `|iROW|` per staged new row: what the grid paints as modified
+.f/pg_marks(pg: S) > S {
+  out := "|"
+  ?str_len(pg)==0{ ^out }
+  n := lattice.nlines(pg)
+  k := 0
+  ln := ""
+  t := ""
+  @k<n{
+    ln = lattice.nth(pg, k)
+    t = lattice.part(ln, "\t", 0)
+    ?t=="u"{ out = str_concat(out, str_concat(lattice.part(ln, "\t", 1), str_concat(".", str_concat(lattice.part(ln, "\t", 2), "|")))) }
+    ?t=="i"{ out = str_concat(out, str_concat("i", str_concat(lattice.part(ln, "\t", 1), "|"))) }
+    k = k + 1
+  }
+  ^out
+}
+
+/// revert the grid effect of one `pg` line
+.f/pg_apply(tsv: S, ln: S) > S {
+  t := lattice.part(ln, "\t", 0)
+  ?t=="u"{ ^set_cell(tsv, json_parse(lattice.part(ln, "\t", 1)), json_parse(lattice.part(ln, "\t", 2)), lattice.part(ln, "\t", 3)) }
+  ?t=="i"{ ^drop_last(lattice.trim_nl(tsv)) }
+  ^tsv
+}
+
+.f/pg_undo_last(tsv: S, pg: S) > S {
+  ?str_len(pg)==0{ ^tsv }
+  ^pg_apply(tsv, lattice.nth(pg, lattice.nlines(pg) - 1))
+}
+
+.f/pg_undo_all(tsv: S, pg: S) > S {
+  ?str_len(pg)==0{ ^tsv }
+  k := lattice.nlines(pg)
+  cur := tsv
+  @k>0{
+    k = k - 1
+    cur = pg_apply(cur, lattice.nth(pg, k))
+  }
+  ^cur
+}
+
+/// index of the `pg` line that stages new row `rn`, or -1
+.f/pg_find_ins(pg: S, rn: I) > I {
+  ?str_len(pg)==0{ ^(0 - 1) }
+  n := lattice.nlines(pg)
+  k := 0
+  want := str_concat("i\t", str_int(rn))
+  @k<n{
+    ?lattice.nth(pg, k)==want{ ^k }
+    k = k + 1
+  }
+  ^(0 - 1)
+}
+
+/// INSERT for data row `rn` of the grid (text columns are quoted, NULL stays NULL)
+.f/row_insert(table: S, tsv: S, rn: I) > S {
+  hdr := lattice.nth(tsv, 0)
+  ty := lattice.nth(tsv, 1)
+  ln := lattice.nth(tsv, rn + 2)
+  nc := lattice.nparts(hdr, "\t")
+  vals := ""
+  v := ""
+  c := 0
+  @c<nc{
+    v = lattice.part(ln, "\t", c)
+    ?v!="NULL"{
+      ?lattice.part(ty, "\t", c)=="s"{ v = str_concat("'", str_concat(esc(v), "'")) }
+      ?lattice.part(ty, "\t", c)!="s"{ v = sql_lit(v) }
+    }
+    ?c==0{ vals = (v) }
+    ?c>0{ vals = str_concat(vals, str_concat(", ", v)) }
+    c = c + 1
+  }
+  ^str_concat("INSERT INTO ", str_concat(table, str_concat(" (", str_concat(joinc(hdr), str_concat(") VALUES (", str_concat(vals, ");"))))))
+}
+
+/// a data row of `nc` NULL cells
+.f/null_row(nc: I) > S {
+  out := "NULL"
+  c := 1
+  @c<nc{
+    out = str_concat(out, "\tNULL")
+    c = c + 1
+  }
+  ^out
+}
+
 /// all lines but the last
 .f/drop_last(t: S) > S {
   n := lattice.nlines(t)
@@ -2039,7 +2141,7 @@ i/createform
   ^str_slice(s, a, b)
 }
 
-/// ---- connection options (`tls=..;role=..;ssh=..`) --------------------------------------------------------------------
+/// ---- connection options (`tls=..;ca=..;cert=..;key=..;role=..;ssh=..`) --------------------------------------------------------------------
 
 .f/tls_modes() > S { ^"default\ndisable\nallow\nrequire\nverify-ca\nverify-full" }
 .f/roles() > S { ^"admin\neditor\nviewer" }
@@ -2067,9 +2169,21 @@ i/createform
   ^0
 }
 
-.f/opts_make(ti: I, ri: I, ssh: S) > S {
+.f/opts_make(ti: I, ri: I, ssh: S, ca: S, cert: S, key: S) > S {
   o := ""
   ?ti>0{ o = str_concat("tls=", lattice.nth(tls_modes(), ti)) }
+  ?str_len(ca)>0{
+    ?str_len(o)>0{ o = str_concat(o, ";") }
+    o = str_concat(o, str_concat("ca=", ca))
+  }
+  ?str_len(cert)>0{
+    ?str_len(o)>0{ o = str_concat(o, ";") }
+    o = str_concat(o, str_concat("cert=", cert))
+  }
+  ?str_len(key)>0{
+    ?str_len(o)>0{ o = str_concat(o, ";") }
+    o = str_concat(o, str_concat("key=", key))
+  }
   ?ri>0{
     ?str_len(o)>0{ o = str_concat(o, ";") }
     o = str_concat(o, str_concat("role=", lattice.nth(roles(), ri)))

@@ -54,7 +54,7 @@ sql "INSERT INTO shop.public.users (id,name,email,score) VALUES (3,'Chiara','chi
 ST="$(ZAP_ROOT="$ROOT" LYN_ROOT="${LYN_ROOT:-$HOME/Projects/lyn}" lyn --eval "$ROOT/studio/selftest.lyn")"
 ST="$ST
 $(ZAP_ROOT="$ROOT" LYN_ROOT="${LYN_ROOT:-$HOME/Projects/lyn}" lyn --eval "$ROOT/studio/selftest_cf.lyn")"
-for k in blank code first second tail nosemi count nth tableof wstart suggest fmt cmdk cmdall lit litnum params seed pget subst substerr page pagelim limonly droprows size drop delnowhere delwhere sel maskmail masknum maskgrid csv json ins ddl stats fixed fixedneg unfixed erh erpos erfind sdiff km rec tq coll blank2 setcell droplast paste dump md ro1 ro2 ro3 ro4 ro5 mk1 mk2 mk3; do grep -q "SELFTEST $k=ok" <<<"$ST" || { echo "selftest $k failed"; exit 1; }; done
+for k in blank code first second tail nosemi count nth tableof wstart suggest fmt cmdk cmdall lit litnum params seed pget subst substerr page pagelim limonly droprows size drop delnowhere delwhere sel maskmail masknum maskgrid csv json ins ddl stats fixed fixedneg unfixed erh erpos erfind sdiff km rec tq coll blank2 setcell droplast paste dump md ro1 ro2 ro3 ro4 ro5 mk1 mk2 mk3 opts3 opts4; do grep -q "SELFTEST $k=ok" <<<"$ST" || { echo "selftest $k failed"; exit 1; }; done
 OUT="$(bash "$ROOT/scripts/zap_studio.sh" --headless 2>&1)" || { printf "%s\n" "$OUT" | tail -15; exit 1; }
 echo "$OUT"
 grep -q 'SMOKE conn=1' <<<"$OUT"
@@ -127,6 +127,15 @@ for a in 'job_running=1' 'job_cancelled=1' 'job_idle=0'; do grep -qF "SMOKE $a" 
 for k in alt1 alt2 alt3 alt4 alt5 alt6 des1 des2 des3 tor strip sin1 sin2 cf1 cf2 cf3 cf4 cf5 cf6 cf7 nthe nthoor row1 row2 pp find chain col1 col2 col3 col4 km1 km2 km3 kv box1 box2; do grep -q "SELFTEST $k=ok" <<<"$ST" || { echo "selftest $k failed"; exit 1; }; done
 for a in 'cf_fk=1' 'jump_path=main.main.users' 'strip= table | main.main.users' 'structure=1' 'props=1' 'ddl_view=1' 'alter_add=1' 'alter_rename=1' 'drop_confirm=m' 'alter_drop=1' 'trunc_confirm=m' 'cf_open=f' 'cf_cols=3' 'cf_created=1' 'droptbl_confirm=m' 'droptbl=1' 'data_compare=1' 'sysobj=on' 'jump_sel=main.main.orders' 'conn_dup=' 'fanout=1' 'bm_edit=select 42 as answer' 'bm_n=2' 'bm_del=1' 'wide_cell=w' 'persona=1' 'quit_warn=m' 'quit_go=1' 'theme=2:mine' 'theme_back=0' 'chord_pending=alt+g' 'chord=1' 'brain=1' 'explain_boxes=1' 'chart_pie=3' 'chart_hist=4' 'oauth_open=opened OAuth (bigquery)'; do grep -qF "SMOKE $a" <<<"$OUT" || { echo "smoke $a missing"; exit 1; }; done
 grep -qF 'CREATE TABLE "smoke_t"' <<<"$OUT" || grep -q 'SMOKE cf_sql=.*CREATE TABLE' <<<"$OUT"
+grep -q 'SMOKE dirty_marks=|0\.[0-9]*|$' <<<"$OUT"
+rb=$(grep -o 'SMOKE rows_before=[0-9]*' <<<"$OUT" | cut -d= -f2)
+[ "$(grep -o 'SMOKE newrow_rows=[0-9]*' <<<"$OUT" | cut -d= -f2)" = "$((rb + 1))" ]
+grep -q "SMOKE newrow_marks=.*|i$rb|" <<<"$OUT"
+grep -q 'SMOKE newrow_sql=INSERT INTO users .*VALUES (NULL' <<<"$OUT"
+[ "$(grep -o 'SMOKE undo_rows=[0-9]*' <<<"$OUT" | cut -d= -f2)" = "$rb" ]
+grep -q 'SMOKE undo_marks=|0\.[0-9]*|$' <<<"$OUT"
+grep -q 'SMOKE discard_marks=|$' <<<"$OUT"
+grep -q 'SMOKE names=name' <<<"$OUT"
 grep -q 'SMOKE sync_push=' <<<"$OUT"
 git -C "$ZAP_SMOKE_REMOTE" log --oneline 2>/dev/null | grep -q 'queries: sync'
 test -s "$ZAP_STUDIO_ROOT/bi_export/result.csv"
@@ -136,5 +145,5 @@ grep -q '^demo$' "$ZAP_STUDIO_PINS"
 grep -q 'BIGQUERY_ACCESS_TOKEN=tok-smoke-123' "$ZAP_STUDIO_OAUTH"
 grep -q 'smoke-client.apps.googleusercontent.com' "$ZAP_STUDIO_OPEN.url"
 [ "$(stat -c %a "$ZAP_STUDIO_OAUTH")" = 600 ]
-test -s "${ZAP_STUDIO_SMOKE}_pie.png" && test -s "${ZAP_STUDIO_SMOKE}_hist.png" && test -s "${ZAP_STUDIO_SMOKE}_usertheme.png"
+test -s "${ZAP_STUDIO_SMOKE}_newrow.png" && test -s "${ZAP_STUDIO_SMOKE}_pie.png" && test -s "${ZAP_STUDIO_SMOKE}_hist.png" && test -s "${ZAP_STUDIO_SMOKE}_usertheme.png"
 echo "OK zap_studio_smoke (screen: ${ZAP_STUDIO_SMOKE}_studio.png)"

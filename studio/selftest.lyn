@@ -94,8 +94,19 @@ f/main()>U/io{
   ?zcore.explain_tree("sqlite", "id\tparent\tnotused\tdetail\nn\tn\tn\ts\n3\t0\t0\tSEARCH items\n7\t3\t0\tSCAN o")=="== Plan tree ==\n|- SEARCH items\n   |- SCAN o"{ print("SELFTEST xt1=ok") }
   ?zcore.explain_tree("postgres", "QUERY PLAN\ns\nSeq Scan on a  (cost=0.00..5.00 rows=10 width=4) (actual time=0.010..0.500 rows=10 loops=1)")=="== Plan tree ==\n|- Seq Scan on a                ######################## 0.500\nbars: relative actual time (or estimated cost when there is no ANALYZE)"{ print("SELFTEST xt2=ok") }
   ?zcore.timing_histogram("3\n12\n600")=="query timing - last 3 runs (ms)\n       <=10 |######################## 1\n      11-50 |######################## 1\n     51-100 |                         0\n    101-250 |                         0\n    251-500 |                         0\n   501-1000 |######################## 1\n  1001-2500 |                         0\n  2501-5000 |                         0\n 5001-10000 |                         0\n     >10000 |                         0\navg 205 ms, max 600 ms"{ print("SELFTEST hist=ok") }
-  ?zcore.opts_make(3, 2, "-p 2222 me@h")=="tls=require;role=viewer;ssh=-p 2222 me@h"{ print("SELFTEST opts1=ok") }
-  ?zcore.opts_make(0, 0, "")==""{ print("SELFTEST opts2=ok") }
+  ?zcore.pg_marks("-\nu\t1\t0\tAna\ni\t3")=="|1.0|i3|"{ print("SELFTEST pg1=ok") }
+  ?zcore.pg_dashes(3)=="-\n-\n-"{ print("SELFTEST pg2=ok") }
+  ?zcore.pg_undo_last("id\tname\nn\ts\n1\tZed\n2\tBob", "u\t0\t1\tAna")=="id\tname\nn\ts\n1\tAna\n2\tBob"{ print("SELFTEST pg3=ok") }
+  ?zcore.pg_undo_last("id\tname\nn\ts\n1\tAna\nNULL\tNULL", "-\ni\t1")=="id\tname\nn\ts\n1\tAna"{ print("SELFTEST pg4=ok") }
+  ?zcore.pg_undo_all("id\tname\nn\ts\n1\tZed\n2\tYan\nNULL\tNULL", "u\t0\t1\tAna\nu\t1\t1\tBob\ni\t2")=="id\tname\nn\ts\n1\tAna\n2\tBob"{ print("SELFTEST pg5=ok") }
+  ?zcore.pg_find_ins("-\ni\t4\nu\t0\t0\tx", 4)==1{ print("SELFTEST pg6=ok") }
+  ?zcore.row_insert("t", "id\tname\nn\ts\n1\tAna\n7\to'k", 1)=="INSERT INTO t (id, name) VALUES (7, 'o''k');"{ print("SELFTEST pg7=ok") }
+  ?zcore.row_insert("t", "id\tname\nn\ts\n1\tAna\nNULL\tNULL", 1)=="INSERT INTO t (id, name) VALUES (NULL, NULL);"{ print("SELFTEST pg8=ok") }
+  ?zcore.null_row(3)=="NULL\tNULL\tNULL"{ print("SELFTEST pg9=ok") }
+  ?zcore.opts_make(3, 2, "-p 2222 me@h", "", "", "")=="tls=require;role=viewer;ssh=-p 2222 me@h"{ print("SELFTEST opts1=ok") }
+  ?zcore.opts_make(0, 0, "", "", "", "")==""{ print("SELFTEST opts2=ok") }
+  ?zcore.opts_make(5, 0, "", "/c/ca.pem", "/c/x.crt", "/c/x.key")=="tls=verify-full;ca=/c/ca.pem;cert=/c/x.crt;key=/c/x.key"{ print("SELFTEST opts3=ok") }
+  ?zcore.opt_get("tls=verify-ca;ca=/c/ca.pem;key=/k","ca")=="/c/ca.pem"{ print("SELFTEST opts4=ok") }
   ?zcore.opt_get("tls=require;role=viewer;ssh=-p 22 u@h", "role")=="viewer"{ print("SELFTEST optget=ok") }
   ?zcore.idx_of(zcore.tls_modes(), "verify-ca")==4{ print("SELFTEST idx=ok") }
   ?zcore.is_ddl("  DROP table t")==1{ print("SELFTEST ddl1=ok") }

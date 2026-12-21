@@ -1103,6 +1103,9 @@ m/lattice
 /// ---- ER model, snippets, imports, audit -------------------------------------------------------------------------
 
 .f/er(path: S) > S / io { ^trim_nl(run(str_concat("er ", path))) }
+
+/// completion vocabulary of a schema: table and column names (cached by lattice.sh)
+.f/names(path: S) > S / io { ^trim_nl(run(str_concat("names ", path))) }
 .f/snip_get(name: S) > S / io { ^run(str_concat("snip_get ", name)) }
 .f/snip_save(name: S, text: S) > S / io,fs {
   p := str_concat(tmpdir(), "/zap_studio_snip.sql")

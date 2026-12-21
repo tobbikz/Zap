@@ -472,7 +472,7 @@ i/createform
 ///   dlg  = `selected row|driver index|message`
 .f/conndlg(f: S, cv: I, cw: I, ch: I, cl: S, dlg: S) > S {
   pw := 700
-  ph := 530
+  ph := 590
   px := ((cw - pw) / 2)
   py := ((ch - ph) / 2)
   ?py<8{ py = 8 }
@@ -559,6 +559,11 @@ i/createform
       a = tbtn(a, cv, "cdtls", fx, py + 406, 150, 28, str_concat("TLS: ", lattice.nth(zcore.tls_modes(), ctls)))
       a = tbtn(a, cv, "cdrole", fx + 156, py + 406, 120, 28, str_concat("Role: ", lattice.nth(zcore.roles(), crl)))
       a = input(a, cv, "cf_ssh", fx + 282, py + 406, fw - 282, 28, "ssh [-p 22 -i key] user@bastion  (empty = no tunnel)")
+      a = cap(a, cv, fx, py + 446, "CA certificate / client certificate / client key  (PEM paths; mutual TLS needs cert + key)")
+      cw3 := ((fw - 12) / 3)
+      a = input(a, cv, "cf_ca", fx, py + 464, cw3, 28, "/path/ca.pem")
+      a = input(a, cv, "cf_cert", fx + cw3 + 6, py + 464, cw3, 28, "/path/client.crt")
+      a = input(a, cv, "cf_key", fx + (cw3 * 2) + 12, py + 464, cw3, 28, "/path/client.key")
     }
   }
   ?str_len(msg)>0{ a = gui.text_box(a, cv, fx, py + ph - 84, fw, 0, 11, amber(), msg) }
