@@ -54,7 +54,7 @@ sql "INSERT INTO shop.public.users (id,name,email,score) VALUES (3,'Chiara','chi
 ST="$(ZAP_ROOT="$ROOT" LYN_ROOT="${LYN_ROOT:-$HOME/Projects/lyn}" lyn --eval "$ROOT/studio/selftest.lyn")"
 ST="$ST
 $(ZAP_ROOT="$ROOT" LYN_ROOT="${LYN_ROOT:-$HOME/Projects/lyn}" lyn --eval "$ROOT/studio/selftest_cf.lyn")"
-for k in blank code first second tail nosemi count nth tableof wstart suggest fmt cmdk cmdall lit litnum params seed pget subst substerr page pagelim limonly droprows size drop delnowhere delwhere sel maskmail masknum maskgrid csv json ins ddl stats fixed fixedneg unfixed erh erpos erfind sdiff km rec tq coll blank2 setcell droplast paste dump md ro1 ro2 ro3 ro4 ro5 mk1 mk2 mk3 opts3 opts4; do grep -q "SELFTEST $k=ok" <<<"$ST" || { echo "selftest $k failed"; exit 1; }; done
+for k in blank code first second tail nosemi count nth tableof wstart suggest fmt cmdk cmdall lit litnum params seed pget subst substerr page pagelim limonly droprows size drop delnowhere delwhere sel maskmail masknum maskgrid csv json ins ddl stats fixed fixedneg unfixed erh erpos erfind sdiff km rec tq coll blank2 setcell droplast paste dump md ro1 ro2 ro3 ro4 ro5 mk1 mk2 mk3 opts3 opts4 pg0 pg1 pg3 pg4 pg5 pg6 pg6b pg6c pg7; do grep -q "SELFTEST $k=ok" <<<"$ST" || { echo "selftest $k failed"; exit 1; }; done
 OUT="$(bash "$ROOT/scripts/zap_studio.sh" --headless 2>&1)" || { printf "%s\n" "$OUT" | tail -15; exit 1; }
 echo "$OUT"
 grep -q 'SMOKE conn=1' <<<"$OUT"
@@ -133,6 +133,10 @@ rb=$(grep -o 'SMOKE rows_before=[0-9]*' <<<"$OUT" | cut -d= -f2)
 grep -q "SMOKE newrow_marks=.*|i$rb|" <<<"$OUT"
 grep -q 'SMOKE newrow_sql=INSERT INTO users .*VALUES (NULL' <<<"$OUT"
 [ "$(grep -o 'SMOKE undo_rows=[0-9]*' <<<"$OUT" | cut -d= -f2)" = "$rb" ]
+[ "$(grep -o 'SMOKE sort_rows=[0-9]*' <<<"$OUT" | cut -d= -f2)" = "$((rb + 1))" ]
+grep -q 'SMOKE sort_sc=name' <<<"$OUT"
+grep -q 'SMOKE sort_marks=|[0-9]*\.1|i[0-9]*|$' <<<"$OUT"
+grep -q 'SMOKE sort_last=NULL' <<<"$OUT"
 grep -q 'SMOKE undo_marks=|0\.[0-9]*|$' <<<"$OUT"
 grep -q 'SMOKE discard_marks=|$' <<<"$OUT"
 grep -q 'SMOKE names=name' <<<"$OUT"

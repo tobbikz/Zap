@@ -1273,6 +1273,8 @@ f/main()>U/io,fs{
   pend := ""
   npend := 0
   pgrid := ""
+  pnew := ""
+  ptbl := ""
   dset := "|"
   cnames := ""
   ckey := ""
@@ -1967,11 +1969,18 @@ f/main()>U/io,fs{
         wr = smk("newrow_rows", str_int(nrows))
         wr = smk("newrow_marks", dset)
         wr = smk("newrow_sql", lattice.nth(pend, npend - 1))
-        inj = "click:pend.undo"
       }
       ?n==1151{ inj = "click:rtab.0" }
+      ?n==1152{ inj = "click:h.1" }
       ?n==1154{ r = gui.send(gui.snapshot(gui.begin(), cv, str_concat(smoke, "_newrow.png"))) }
-      ?n==1156{
+      ?n==1155{
+        wr = smk("sort_rows", str_int(nrows))
+        wr = smk("sort_marks", dset)
+        wr = smk("sort_sc", sc)
+        wr = smk("sort_last", lattice.nth(tsv, nrows + 1))
+        inj = "click:pend.undo"
+      }
+      ?n==1157{
         wr = smk("undo", str_int(npend))
         wr = smk("undo_rows", str_int(nrows))
         wr = smk("undo_marks", dset)
@@ -3368,8 +3377,9 @@ f/main()>U/io,fs{
           ?tmpv=="undo"{
             ?npend>0{
               tsv = zcore.pg_undo_last(tsv, pgrid)
+              ?lattice.part(lattice.nth(pgrid, lattice.nlines(pgrid) - 1), "\t", 0)=="i"{ pnew = zcore.drop_last(pnew) }
               pgrid = zcore.drop_last(pgrid)
-              dset = zcore.pg_marks(pgrid)
+              dset = zcore.pg_marks(tsv, pgrid)
               nrows = (lattice.nlines(lattice.trim_nl(tsv)) - 2)
               ?nrows<0{ nrows = 0 }
               ?gsel>=nrows{ gsel = nrows - 1 }
@@ -3399,6 +3409,7 @@ f/main()>U/io,fs{
           ?tmpv=="discard"{
             tsv = zcore.pg_undo_all(tsv, pgrid)
             pgrid = ""
+            pnew = ""
             dset = "|"
             nrows = (lattice.nlines(lattice.trim_nl(tsv)) - 2)
             ?nrows<0{ nrows = 0 }
@@ -3417,6 +3428,7 @@ f/main()>U/io,fs{
                 left = str_concat("applied ", str_concat(str_int(npend), " changes in one transaction"))
                 pend = ""
                 pgrid = ""
+                pnew = ""
                 dset = "|"
                 npend = 0
                 okk = 1
@@ -3808,11 +3820,19 @@ f/main()>U/io,fs{
               okk = 0
             }
             ?str_len(tbl)>0{
+              ?npend>0{
+                ?tbl!=ptbl{
+                  pgrid = zcore.pg_dashes(npend)
+                  pnew = ""
+                }
+              }
+              ptbl = (tbl)
               tsv = lattice.joinl(lattice.trim_nl(tsv), zcore.null_row(ncols))
               nrows = (lattice.nlines(tsv) - 2)
               pend = lattice.joinl(pend, zcore.row_insert(tbl, tsv, nrows - 1))
-              pgrid = lattice.joinl(pgrid, str_concat("i\t", str_int(nrows - 1)))
-              dset = zcore.pg_marks(pgrid)
+              pnew = lattice.joinl(pnew, zcore.null_row(ncols))
+              pgrid = lattice.joinl(pgrid, str_concat("i\t", str_int(lattice.nlines(pnew) - 1)))
+              dset = zcore.pg_marks(tsv, pgrid)
               npend = lattice.nlines(pend)
               left = str_concat("staged new row: ", str_concat(str_int(npend), " pending changes (edit its cells in the grid, then Edits: apply pending)"))
             }
@@ -4249,25 +4269,33 @@ f/main()>U/io,fs{
         }
         ?str_len(tbl)>0{
           sq = str_concat("UPDATE ", str_concat(tbl, str_concat(" SET ", str_concat(cname, str_concat(" = ", str_concat(lit, str_concat(" WHERE ", str_concat(lattice.part(lattice.nth(tsv, 0), "\t", 0), str_concat(" = ", str_concat(lattice.part(ln, "\t", 0), ";"))))))))))
-          pgk = zcore.pg_find_ins(pgrid, mr)
+          pgk = zcore.pg_find_ins(tsv, pgrid, mr)
           ?pgk>=0{
             tsv = zcore.set_cell(tsv, mr, mc, nv)
             pend = lattice.splice(pend, pgk, 1, zcore.row_insert(tbl, tsv, mr))
+            pnew = lattice.splice(pnew, mr - zcore.pg_base(tsv, pgrid), 1, lattice.nth(tsv, mr + 2))
             left = "staged: the new row's INSERT now carries the edited value"
             okk = 1
           }
           ?pgk<0{
             ?stg==1{
+              ?npend>0{
+                ?tbl!=ptbl{
+                  pgrid = zcore.pg_dashes(npend)
+                  pnew = ""
+                }
+              }
+              ptbl = (tbl)
               pgo2 = lattice.part(ln, "\t", mc)
               pend = lattice.joinl(pend, sq)
-              pgrid = lattice.joinl(pgrid, str_concat("u\t", str_concat(str_int(mr), str_concat("\t", str_concat(str_int(mc), str_concat("\t", pgo2))))))
+              pgrid = lattice.joinl(pgrid, str_concat("u\t", str_concat(lattice.part(ln, "\t", 0), str_concat("\t", str_concat(str_int(mc), str_concat("\t", str_concat(pgo2, str_concat("\t", nv))))))))
               npend = lattice.nlines(pend)
               tsv = zcore.set_cell(tsv, mr, mc, nv)
               left = str_concat("staged: ", str_concat(str_int(npend), " pending changes (palette: Edits: apply pending)"))
               okk = 1
             }
           }
-          dset = zcore.pg_marks(pgrid)
+          dset = zcore.pg_marks(tsv, pgrid)
           ?stg==0{ ?pgk<0{ out = lattice.exec(sq) } }
           ?stg==1{ out = "{\"ok\":true}" }
           ?pgk>=0{ out = "{\"ok\":true}" }
@@ -5162,10 +5190,18 @@ f/main()>U/io,fs{
         }
         ok = lattice.is_ok(raw)
         tsv = lattice.grid(raw, sc, sd, flt)
-        dset = "|"
-        pgrid = ""
-        ?npend>0{ pgrid = zcore.pg_dashes(npend) }
         ?pgo>0{ tsv = zcore.drop_rows(tsv, pgo) }
+        dset = "|"
+        ?npend>0{
+          ?lattice.table_of(sqlq)==ptbl{
+            tsv = zcore.pg_show(tsv, pgrid, pnew)
+            dset = zcore.pg_marks(tsv, pgrid)
+          }
+          ?lattice.table_of(sqlq)!=ptbl{
+            pgrid = zcore.pg_dashes(npend)
+            pnew = ""
+          }
+        }
         ?msk==1{ tsv = zcore.mask_grid(tsv) }
         pgs = ""
         nm2 = lattice.lower(sqlq)

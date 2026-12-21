@@ -1154,7 +1154,8 @@ i/createform
 }
 
 /// ---- pending-edit marks: one `pg` line per pending statement, aligned with the pending list --------------------------------
-///   `u<TAB>row<TAB>col<TAB>old value` = staged cell edit, `i<TAB>row` = blank row staged as INSERT, `-` = no grid effect
+///   `u<TAB>key<TAB>col<TAB>old<TAB>new` = staged cell edit (key = first-column value of the row), `i<TAB>n` = n-th staged new row
+///   (its cells live in the `pnew` list), `-` = no grid effect. Rows are found by key, so the marks survive sorting / filtering.
 
 .f/pg_dashes(n: I) > S {
   out := ""
@@ -1167,28 +1168,109 @@ i/createform
   ^out
 }
 
+/// data row whose first column is `key`, or -1 (one pass over the text)
+.f/row_of_key(tsv: S, key: S) > I {
+  t2 := str_concat("\n", str_concat(lattice.trim_nl(tsv), "\n"))
+  ?str_contains(t2, str_concat("\n", str_concat(key, "\t")))==0{
+    ?str_contains(t2, str_concat("\n", str_concat(key, "\n")))==0{ ^(0 - 1) }
+  }
+  kt := str_concat(key, "\t")
+  kn := str_concat(key, "\n")
+  m := str_len(kt)
+  n := str_len(t2)
+  i := 0
+  l := 0
+  @i<n{
+    ?str_slice(t2, i, i + 1)=="\n"{
+      ?l>=2{
+        ?str_slice(t2, i + 1, i + 1 + m)==kt{ ^(l - 2) }
+        ?str_slice(t2, i + 1, i + 1 + m)==kn{ ^(l - 2) }
+      }
+      l = l + 1
+    }
+    i = i + 1
+  }
+  ^(0 - 1)
+}
+
+/// row of a staged edit in the current grid (a first-column edit may already show the new value)
+.f/pg_row(tsv: S, key: S, col: S, nv: S) > I {
+  r := row_of_key(tsv, key)
+  ?r<0{
+    ?col=="0"{ ^row_of_key(tsv, nv) }
+  }
+  ^r
+}
+
+.f/pg_count_i(pg: S) > I {
+  ?str_len(pg)==0{ ^0 }
+  n := lattice.nlines(pg)
+  k := 0
+  c := 0
+  @k<n{
+    ?lattice.part(lattice.nth(pg, k), "\t", 0)=="i"{ c = c + 1 }
+    k = k + 1
+  }
+  ^c
+}
+
+/// number of data rows that came from the server (the staged new rows are the last ones)
+.f/pg_base(tsv: S, pg: S) > I { ^(lattice.nlines(lattice.trim_nl(tsv)) - 2 - pg_count_i(pg)) }
+
 /// `|row.col|` per edited cell and `|iROW|` per staged new row: what the grid paints as modified
-.f/pg_marks(pg: S) > S {
+.f/pg_marks(tsv: S, pg: S) > S {
   out := "|"
   ?str_len(pg)==0{ ^out }
   n := lattice.nlines(pg)
+  base := pg_base(tsv, pg)
   k := 0
   ln := ""
   t := ""
+  r := 0
   @k<n{
     ln = lattice.nth(pg, k)
     t = lattice.part(ln, "\t", 0)
-    ?t=="u"{ out = str_concat(out, str_concat(lattice.part(ln, "\t", 1), str_concat(".", str_concat(lattice.part(ln, "\t", 2), "|")))) }
-    ?t=="i"{ out = str_concat(out, str_concat("i", str_concat(lattice.part(ln, "\t", 1), "|"))) }
+    ?t=="u"{
+      r = pg_row(tsv, lattice.part(ln, "\t", 1), lattice.part(ln, "\t", 2), lattice.part(ln, "\t", 4))
+      ?r>=0{ out = str_concat(out, str_concat(str_int(r), str_concat(".", str_concat(lattice.part(ln, "\t", 2), "|")))) }
+    }
+    ?t=="i"{ out = str_concat(out, str_concat("i", str_concat(str_int(base + json_parse(lattice.part(ln, "\t", 1))), "|"))) }
     k = k + 1
   }
   ^out
 }
 
+/// put every staged edit onto a freshly built grid (rows found by key; staged new rows appended from `pnew`)
+.f/pg_show(tsv: S, pg: S, pnew: S) > S {
+  ?str_len(pg)==0{ ^tsv }
+  n := lattice.nlines(pg)
+  k := 0
+  ln := ""
+  t := ""
+  r := 0
+  cur := tsv
+  @k<n{
+    ln = lattice.nth(pg, k)
+    t = lattice.part(ln, "\t", 0)
+    ?t=="u"{
+      r = row_of_key(cur, lattice.part(ln, "\t", 1))
+      ?r>=0{ cur = set_cell(cur, r, json_parse(lattice.part(ln, "\t", 2)), lattice.part(ln, "\t", 4)) }
+    }
+    ?t=="i"{ cur = lattice.joinl(lattice.trim_nl(cur), lattice.nth(pnew, json_parse(lattice.part(ln, "\t", 1)))) }
+    k = k + 1
+  }
+  ^cur
+}
+
 /// revert the grid effect of one `pg` line
 .f/pg_apply(tsv: S, ln: S) > S {
   t := lattice.part(ln, "\t", 0)
-  ?t=="u"{ ^set_cell(tsv, json_parse(lattice.part(ln, "\t", 1)), json_parse(lattice.part(ln, "\t", 2)), lattice.part(ln, "\t", 3)) }
+  r := 0
+  ?t=="u"{
+    r = pg_row(tsv, lattice.part(ln, "\t", 1), lattice.part(ln, "\t", 2), lattice.part(ln, "\t", 4))
+    ?r<0{ ^tsv }
+    ^set_cell(tsv, r, json_parse(lattice.part(ln, "\t", 2)), lattice.part(ln, "\t", 3))
+  }
   ?t=="i"{ ^drop_last(lattice.trim_nl(tsv)) }
   ^tsv
 }
@@ -1209,12 +1291,14 @@ i/createform
   ^cur
 }
 
-/// index of the `pg` line that stages new row `rn`, or -1
-.f/pg_find_ins(pg: S, rn: I) > I {
+/// index of the `pg` line that stages the new row at grid row `rn`, or -1
+.f/pg_find_ins(tsv: S, pg: S, rn: I) > I {
   ?str_len(pg)==0{ ^(0 - 1) }
+  nn := rn - pg_base(tsv, pg)
+  ?nn<0{ ^(0 - 1) }
   n := lattice.nlines(pg)
   k := 0
-  want := str_concat("i\t", str_int(rn))
+  want := str_concat("i\t", str_int(nn))
   @k<n{
     ?lattice.nth(pg, k)==want{ ^k }
     k = k + 1
