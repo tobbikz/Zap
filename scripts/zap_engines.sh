@@ -2,6 +2,7 @@
 # Real engines in user space for end-to-end tests of Zap Studio (no root, no docker).
 #   scripts/zap_engines.sh install     fetch postgres/mysql/redis (micromamba conda-forge), duckdb CLI, clickhouse binary
 #   scripts/zap_engines.sh install_trino|install_bq   Trino 484 (+ JDK 25) and the goccy BigQuery emulator
+#   scripts/zap_engines.sh install_mssql|install_es|install_odbc   SQL Server 2022 (+ go-sqlcmd), Elasticsearch 9.2, ODBC mssql-tools18 sqlcmd
 #   scripts/zap_engines.sh up|down|status
 #   scripts/zap_engines.sh env         print PATH/ports to `eval`
 # Optional heavy engines are started by `up` when they are installed under $ZAP_ENGINES:
@@ -20,6 +21,9 @@ MONGOD="$E/env2/bin/mongod"   # conda-forge `mongodb` (micromamba create -p env2
 BIN="$E/env/bin"; CH="$E/ch/clickhouse"; DUCK="$E/duck/duckdb"
 export PATH="$BIN:$E/duck:$PATH"
 
+# dl URL FILE: download to FILE.part and rename only when complete (an interrupted run never leaves a half file that looks done)
+dl() { [ -s "$2" ] || { curl -fsSL -o "$2.part" "$1" && mv "$2.part" "$2"; }; }
+
 install() {
   mkdir -p "$E" && cd "$E" || exit 1
   [ -x bin/micromamba ] || curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj bin/micromamba
@@ -31,10 +35,10 @@ install() {
 install_trino() {
   mkdir -p "$E/trino" && cd "$E/trino" || exit 1
   V=484
-  [ -x jdk/bin/java ] || { curl -sL -o jdk.tgz "https://api.adoptium.net/v3/binary/latest/25/ga/linux/x64/jdk/hotspot/normal/eclipse" && mkdir -p jdk && tar xzf jdk.tgz -C jdk --strip-components=1; }
-  [ -d trino-server-core-$V ] || { curl -sL -o core.tgz "https://github.com/trinodb/trino/releases/download/$V/trino-server-core-$V.tar.gz" && tar xzf core.tgz; }
+  [ -x jdk/bin/java ] || { dl "https://api.adoptium.net/v3/binary/latest/25/ga/linux/x64/jdk/hotspot/normal/eclipse" jdk.tgz && mkdir -p jdk && tar xzf jdk.tgz -C jdk --strip-components=1; }
+  [ -d trino-server-core-$V ] || { dl "https://github.com/trinodb/trino/releases/download/$V/trino-server-core-$V.tar.gz" core.tgz && tar xzf core.tgz; }
   S="$PWD/trino-server-core-$V"; mkdir -p "$S/plugin" "$S/etc/catalog" "$PWD/data"
-  for pl in tpch memory; do [ -d "$S/plugin/$pl" ] || { curl -sL -o $pl.zip "https://github.com/trinodb/trino/releases/download/$V/trino-$pl-$V.zip" && unzip -qo $pl.zip -d "$S/plugin"; }; done
+  for pl in tpch memory; do [ -d "$S/plugin/$pl" ] || { dl "https://github.com/trinodb/trino/releases/download/$V/trino-$pl-$V.zip" $pl.zip && unzip -qo $pl.zip -d "$S/plugin"; }; done
   printf 'node.environment=zap\nnode.id=zap-e2e\nnode.data-dir=%s/data\n' "$PWD" > "$S/etc/node.properties"
   printf -- '-server\n-Xmx1G\n-XX:+ExitOnOutOfMemoryError\n-XX:+UseG1GC\n--enable-native-access=ALL-UNNAMED\n--add-opens=java.base/java.nio=ALL-UNNAMED\n-Djdk.attach.allowAttachSelf=true\n--add-modules=jdk.incubator.vector\n' > "$S/etc/jvm.config"
   printf 'coordinator=true\nnode-scheduler.include-coordinator=true\nhttp-server.http.port=%s\ndiscovery.uri=http://127.0.0.1:%s\n' "$TRP" "$TRP" > "$S/etc/config.properties"
@@ -44,8 +48,62 @@ install_trino() {
 }
 install_bq() {
   mkdir -p "$E/bq" && cd "$E/bq" || exit 1
-  [ -x bigquery-emulator ] || { curl -sL -o bq.tgz https://github.com/goccy/bigquery-emulator/releases/download/v0.8.1/bigquery-emulator_v0.8.1_linux_amd64.tar.gz && tar xzf bq.tgz; }
+  [ -x bigquery-emulator ] || { dl https://github.com/goccy/bigquery-emulator/releases/download/v0.8.1/bigquery-emulator_v0.8.1_linux_amd64.tar.gz bq.tgz && tar xzf bq.tgz; }
 }
+install_odbc() {
+  # ODBC mssql-tools18 sqlcmd (+ msodbcsql18, unixODBC) extracted without root; the second supported sqlcmd flavor.
+  # Use it with: ZAP_SQLCMD_DIR=$ZAP_ENGINES/odbc/bin scripts/zap_engines_e2e.sh ms   (or ZE_SQLCMD=$ZAP_ENGINES/odbc/bin/sqlcmd)
+  mkdir -p "$E/odbc/dl" "$E/odbc/root" "$E/odbc/bin" "$E/odbc/etc" && cd "$E/odbc" || exit 1
+  M=https://packages.microsoft.com/ubuntu/22.04/prod/pool/main/m; U=http://archive.ubuntu.com/ubuntu/pool/main/u/unixodbc
+  last() { curl -sL "$1/" | grep -o "$2"'_[^"<> ]*amd64\.deb' | sort -uV | tail -1; }
+  T=$(last $M/mssql-tools18 mssql-tools18); O=$(last $M/msodbcsql18 msodbcsql18)
+  dl "$M/mssql-tools18/$T" "dl/$T"
+  dl "$M/msodbcsql18/$O" "dl/$O"
+  for n in libodbc2 libodbcinst2; do
+    f="${n}_2.3.12-1ubuntu0.24.04.1_amd64.deb"   # fixed name: the archive answers 403 to directory listings
+    [ -s "dl/$f" ] || curl -sfL -o "dl/$f" "$U/$f" || curl -sfL -o "dl/$f" "http://security.ubuntu.com/ubuntu/pool/main/u/unixodbc/$f" || echo "could not fetch $f" >&2
+  done
+  debx() { local t; t=$(mktemp -d); ( cd "$t" && ar x "$1" && tar -xf data.tar.* -C "$2" ); rm -rf "$t"; }
+  for d in dl/*.deb; do debx "$PWD/$d" "$PWD/root"; done
+  drv=$(ls "$E"/odbc/root/opt/microsoft/msodbcsql18/lib64/libmsodbcsql-*.so.* | head -1)
+  printf '[ODBC Driver 18 for SQL Server]\nDescription=Microsoft ODBC Driver 18 for SQL Server\nDriver=%s\nUsageCount=1\n' "$drv" > etc/odbcinst.ini; : > etc/odbc.ini
+  printf '#!/bin/sh\nexport ODBCSYSINI=%s/odbc/etc LD_LIBRARY_PATH=%s/odbc/root/usr/lib/x86_64-linux-gnu\nexec %s/odbc/root/opt/mssql-tools18/bin/sqlcmd "$@"\n' "$E" "$E" "$E" > bin/sqlcmd; chmod +x bin/sqlcmd
+  bin/sqlcmd '-?' | head -2
+}
+
+install_mssql() {
+  # SQL Server 2022 (Developer) without root: deb extracted, three missing libs stubbed (OpenLDAP lber/ldap, sssd idmap: unused for SQL logins),
+  # started through `unshare -Urm` so /var/opt/mssql is our data dir. Unsupported by Microsoft; telemetry is off (the server died on its timer).
+  mkdir -p "$E/mssql/data" "$E/mssql/stub" "$E/mssql/cli" && cd "$E/mssql" || exit 1
+  P=https://packages.microsoft.com/ubuntu/22.04/mssql-server-2022/pool/main/m/mssql-server
+  DEB=$(curl -sL "$P/" | grep -o 'mssql-server_[^"<> ]*amd64\.deb' | sort -uV | tail -1)
+  dl "$P/$DEB" server.deb || exit 1
+  mkdir -p x && [ -x x/opt/mssql/bin/sqlservr ] || { t=$(mktemp -d); ( cd "$t" && ar x "$E/mssql/server.deb" && tar -xf data.tar.* -C "$E/mssql/x" ); rm -rf "$t"; }
+  for n in ber:liblber-2.5.so.0 ldap:libldap-2.5.so.0 sss:libsss_nss_idmap.so.0; do
+    gcc -shared -fPIC -Wl,--version-script="$ROOT/scripts/mssql_stub/${n%%:*}.map" -Wl,-soname,"${n#*:}" "$ROOT/scripts/mssql_stub/${n%%:*}.c" -o "stub/${n#*:}" || exit 1
+  done
+  [ -x cli/sqlcmd ] || { curl -sL "https://github.com/microsoft/go-sqlcmd/releases/latest/download/sqlcmd-linux-amd64.tar.bz2" | tar -xj -C cli; }
+  printf '[telemetry]\ncustomerfeedback = false\nuserrequestedlocalauditdirectory = \n\n[memory]\nmemorylimitmb = 3072\n' > data/mssql.conf
+  cat > run.sh <<'RUN'
+#!/bin/sh
+# runs sqlservr in a private mount namespace where /var/opt/mssql is our data dir (no root needed)
+D="$(cd "$(dirname "$0")" && pwd)"
+export LD_LIBRARY_PATH="$D/stub" ACCEPT_EULA=Y MSSQL_PID=Developer MSSQL_TELEMETRY_ENABLED=FALSE MSSQL_SA_PASSWORD="${ZAP_MSSQL_PASS:-Zap_Str0ng!pw}" MSSQL_TCP_PORT="${ZAP_MSSQL_PORT:-51433}"
+exec unshare -Urm sh -c "mount -t tmpfs tmpfs /var/opt && mkdir -p /var/opt/mssql && mount --bind '$D/data' /var/opt/mssql && exec '$D/x/opt/mssql/bin/sqlservr'"
+RUN
+  chmod +x run.sh
+}
+
+install_es() {
+  # Elasticsearch 9.2 (HTTPS 59210, user elastic / zapelastic1) with the test CA copied into config/certs (run `up` once first to create them)
+  V=9.2.0; mkdir -p "$E/es" && cd "$E/es" || exit 1
+  [ -d elasticsearch-$V ] || { dl "https://artifacts.elastic.co/downloads/elasticsearch/elasticsearch-$V-linux-x86_64.tar.gz" es.tar.gz && tar xzf es.tar.gz; }
+  S="$PWD/elasticsearch-$V"; mkdir -p "$S/config/certs" "$D/es" "$L/es"
+  [ -f "$CERTS/srv.crt" ] && cp "$CERTS/srv.crt" "$CERTS/srv.key" "$CERTS/ca.pem" "$S/config/certs/" 2>/dev/null
+  printf 'cluster.name: zap-e2e\ndiscovery.type: single-node\nnetwork.host: 127.0.0.1\nhttp.port: 59210\ntransport.port: 59300\nxpack.security.enabled: true\nxpack.security.transport.ssl.enabled: false\nxpack.security.http.ssl.enabled: true\nxpack.security.http.ssl.key: certs/srv.key\nxpack.security.http.ssl.certificate: certs/srv.crt\nxpack.security.http.ssl.certificate_authorities: [ "certs/ca.pem" ]\nxpack.ml.enabled: false\nxpack.watcher.enabled: false\npath.data: %s/es\npath.logs: %s/es\n' "$D" "$L" > "$S/config/elasticsearch.yml"
+  ( cd "$S" && rm -f config/elasticsearch.keystore && bin/elasticsearch-keystore create >/dev/null 2>&1; echo -n zapelastic1 | bin/elasticsearch-keystore add -x -f bootstrap.password >/dev/null 2>&1 )
+}
+
 up_extra() {
   [ -x "$E/es/elasticsearch-9.2.0/bin/elasticsearch" ] && ! curl -sk -o /dev/null "https://127.0.0.1:59210/" && ( cd "$E/es/elasticsearch-9.2.0" && ES_JAVA_OPTS="-Xms512m -Xmx512m" bin/elasticsearch -d -p "$D/es.pid" >/dev/null 2>&1 )
   [ -x "$E/mssql/run.sh" ] && ! pgrep -f 'mssql/bin/sqlservr' >/dev/null && ( cd "$E/mssql" && setsid nohup ./run.sh >sql.out 2>&1 & )
@@ -147,4 +205,4 @@ envp() {
   echo "export PATH=$BIN:$E/duck:$E/ch:\$PATH"
   echo "export ZAP_PG_PORT=$PGP ZAP_MY_PORT=$MYP ZAP_CH_PORT=$CHP ZAP_CH_HTTP=$CHH ZAP_REDIS_PORT=$RDP ZAP_MONGO_PORT=$MGP ZAP_MONGO_SECURE_PORT=$MGS ZAP_CH_SECURE_PORT=$CHS ZAP_CERTS=$CERTS ZAP_PG_SOCK=$D ZAP_TRINO_PORT=$TRP ZAP_BQ_EMU_PORT=$BQP"
 }
-case "${1:-status}" in install) install ;; install_trino) install_trino ;; install_bq) install_bq ;; up) up ;; down) down ;; status) status ;; env) envp ;; *) echo "usage: $0 install|install_trino|install_bq|up|down|status|env" ;; esac
+case "${1:-status}" in install) install ;; install_trino) install_trino ;; install_bq) install_bq ;; install_odbc) install_odbc ;; install_mssql) install_mssql ;; install_es) install_es ;; up) up ;; down) down ;; status) status ;; env) envp ;; *) echo "usage: $0 install|install_trino|install_bq|install_odbc|install_mssql|install_es|up|down|status|env" ;; esac

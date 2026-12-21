@@ -866,10 +866,25 @@ class Mongo:
 
 # ---- SQL Server (sqlcmd) --------------------------------------------------------------------------------------
 class Mssql:
+    _odbc = {}
+
+    @classmethod
+    def odbc(cls, exe):
+        """True for the ODBC mssql-tools sqlcmd (needs different flags than go-sqlcmd), False for go-sqlcmd."""
+        if exe not in cls._odbc:
+            try:
+                r = subprocess.run([exe, "-?"], capture_output=True, text=True, timeout=20)
+                cls._odbc[exe] = "SQL Server Command Line Tool" in (r.stdout + r.stderr)
+            except Exception:
+                cls._odbc[exe] = False
+        return cls._odbc[exe]
+
     def base_args(self, db=None):
         exe = E("ZE_SQLCMD") or "sqlcmd"
         port = PORT or "1433"
-        args = [exe, "-S", "%s,%s" % (HOST or "127.0.0.1", port), "-W", "-s", "\t", "-w", "65535", "-y", "8000", "-b"]
+        odbc = self.odbc(exe)
+        # ODBC sqlcmd: -W and -y are mutually exclusive and -y 0 drops the header, so it pads to 8000 (cells stripped in exec_raw)
+        args = [exe, "-S", "%s,%s" % (HOST or "127.0.0.1", port)] + ([] if odbc else ["-W"]) + ["-s", "\t", "-w", "65535", "-y", "8000", "-b"]
         if USER:
             args += ["-U", USER]
         else:
@@ -883,7 +898,7 @@ class Mssql:
         elif TLS in ("verify-ca", "verify-full"):
             args += ["-Nm"]
         elif TLS == "disable":
-            args += ["-Ndisable"]
+            args += ["-No"] if odbc else ["-Ndisable"]
         else:
             args += ["-C"]
         env = dict(os.environ)
@@ -904,7 +919,10 @@ class Mssql:
             msg = (r.stdout + r.stderr).strip()
             i = msg.find("Msg ")
             raise Fail((msg[i:] if i >= 0 else msg)[:500])
-        return r.stdout.splitlines()
+        lines = r.stdout.splitlines()
+        if self.odbc(args[0]):
+            lines = ["\t".join(c.strip() for c in ln.split("\t")) for ln in lines]
+        return lines
 
     def run(self, q, db=None):
         lines = self.exec_raw(q, db)

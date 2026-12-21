@@ -6,7 +6,7 @@
 set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 E="${ZAP_ENGINES:-$HOME/.local/zap-engines}"
-export PATH="$E/env/bin:$E/duck:$E/ch:$E/mssql/cli:$PATH" CURSOR_AGENT=
+export PATH="${ZAP_SQLCMD_DIR:+$ZAP_SQLCMD_DIR:}$E/env/bin:$E/duck:$E/ch:$E/mssql/cli:$PATH" CURSOR_AGENT=
 T="$(mktemp -d /tmp/zap_e2e.XXXXXX)"; trap 'rm -rf "$T"' EXIT
 export ZAP_STUDIO_CONNS="$T/conns" ZAP_STUDIO_ACTIVE="$T/active" ZAP_STUDIO_CACHE="$T/cache" ZAP_STUDIO_CACHE_TTL=0 \
   ZAP_STUDIO_TYPEF="$T/typef" ZAP_STUDIO_BRIDGE="$T/br.sock" ZAP_STUDIO_AUDIT="$T/audit" ZAP_STUDIO_TX="$T/tx" ZAP_STUDIO_HIST="$T/hist" ZAP_STUDIO_JOB="$T/job" ZAP_STUDIO_SYSF="$T/sysf" ZAP_STUDIO_PINS="$T/pins"
