@@ -1101,6 +1101,7 @@ f/main()>U/io,fs{
   ov := ""
   mi := ""
   acl := ""
+  pall := ""
   acsel := 0
   acs := 0
   mk := ""
@@ -3548,7 +3549,8 @@ f/main()>U/io,fs{
         dirty = 1
       }
       ?act==29{
-        acl = lattice.cmd_list()
+        pall = lattice.cmd_list()
+        acl = pall
         acsel = 0
         ov = "p"
         r = gui.send(gui.edit_set(gui.begin(), "pal", ""))
@@ -3557,7 +3559,7 @@ f/main()>U/io,fs{
       }
       ?act==30{
         r = gui.send(gui.edit_get(gui.begin(), "pal"))
-        acl = lattice.cmd_filter(gui.cell(0))
+        acl = lattice.cmd_filter2(gui.cell(0), pall)
         acsel = 0
         dirty = 1
       }

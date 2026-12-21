@@ -213,17 +213,31 @@ m/lattice
 /// entries of `cmd_list` whose label contains `q` (case-insensitive)
 .f/cmd_filter(q: S) > S / io { ^cmd_filter2(q, cmd_list()) }
 
+/// single pass over the lines (nth/nlines per line was quadratic: ~2s per keystroke under eval)
 .f/cmd_filter2(q: S, allc: S) > S {
   ?str_len(q)==0{ ^allc }
-  n := nlines(allc)
-  k := 0
-  out := ""
-  ln := ""
   lq := lower(q)
-  @k<n{
-    ln = nth(allc, k)
-    ?str_contains(lower(part(ln, "|", 0)), lq){ out = joinl(out, ln) }
-    k = (k + 1)
+  n := str_len(allc)
+  i := 0
+  st := 0
+  le := 0 - 1
+  out := ""
+  ch := ""
+  lab := ""
+  @i<(n + 1){
+    ch = "\n"
+    ?i<n{ ch = str_slice(allc, i, i + 1) }
+    ?ch=="|"{
+      ?le<0{ le = i }
+    }
+    ?ch=="\n"{
+      lab = str_slice(allc, st, i)
+      ?le>=0{ lab = str_slice(allc, st, le) }
+      ?str_contains(lower(lab), lq){ out = joinl(out, str_slice(allc, st, i)) }
+      st = i + 1
+      le = 0 - 1
+    }
+    i = i + 1
   }
   ^out
 }
@@ -638,8 +652,10 @@ m/lattice
   out := ""
   @i<n{
     ch = str_slice(s, i, i + 1)
-    k = pos("ABCDEFGHIJKLMNOPQRSTUVWXYZ", ch)
-    ?k>=0{ ch = str_slice("abcdefghijklmnopqrstuvwxyz", k, k + 1) }
+    ?str_contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ", ch){
+      k = pos("ABCDEFGHIJKLMNOPQRSTUVWXYZ", ch)
+      ?k>=0{ ch = str_slice("abcdefghijklmnopqrstuvwxyz", k, k + 1) }
+    }
     out = str_concat(out, ch)
     i = i + 1
   }
