@@ -1,5 +1,6 @@
 m/zcore
 i/lattice
+i/createform
 
 /// Zap core logic ported from the Rust Zap (archive/rust-v1/ide-db): query params, paging,
 /// destructive-DDL guard, PII mask, export (CSV / JSON / INSERT), CREATE TABLE codegen, column stats.
@@ -320,6 +321,53 @@ i/lattice
   ^0
 }
 
+/// ---- driver-aware guards for the non-SQL engines ----------------------------------------------------------
+
+.f/in_list(w: S, lst: S) > I {
+  ?str_len(w)==0{ ^0 }
+  ^has(str_concat(" ", str_concat(lst, " ")), str_concat(" ", str_concat(w, " ")))
+}
+
+/// 1 when the text only reads (redis commands, mongo find/count, elasticsearch GET / _search); SQL engines use `is_read_only`
+.f/is_read_only_d(d: S, q: S) > I {
+  w := first_word(q)
+  ?d=="redis"{ ^in_list(w, "get mget hget hmget hgetall hkeys hvals hlen hexists lrange llen lindex smembers scard sismember srandmember zrange zrevrange zrangebyscore zcard zscore zrank zcount type ttl pttl exists keys scan sscan hscan zscan info dbsize ping strlen getrange xrange xrevrange xlen browse memory object echo time") }
+  ?d=="mongo"{
+    ?in_list(w, "find count indexes show ping")==1{ ^1 }
+    ?has(q, "db.")==1{
+      ?has(q, ".find(")==1{ ^1 }
+    }
+    ^0
+  }
+  ?d=="elasticsearch"{
+    ?w=="get"{ ^1 }
+    ?w=="head"{ ^1 }
+    ?w=="put"{ ^0 }
+    ?w=="delete"{ ^0 }
+    ?w=="post"{
+      ?has(q, "_search")==1{ ^1 }
+      ?has(q, "_count")==1{ ^1 }
+      ?has(q, "_msearch")==1{ ^1 }
+      ?has(q, "_mapping")==1{ ^1 }
+      ^0
+    }
+    ^1
+  }
+  ^is_read_only(q)
+}
+
+.f/is_destructive_d(d: S, q: S) > I {
+  ?d=="redis"{
+    ^in_list(first_word(q), "flushall flushdb del unlink")
+  }
+  ?d=="elasticsearch"{
+    ?first_word(q)=="delete"{ ^1 }
+    ^0
+  }
+  ?d=="mongo"{ ^0 }
+  ^is_destructive(q)
+}
+
 /// ---- PII mask (email -> a***@d.com, 8+ digit runs -> ****1234) --------------------------------------
 
 .f/mask_cell(s: S) > S {
@@ -588,6 +636,16 @@ i/lattice
   v := (json_parse(ip) * 100 + json_parse(str_slice(fp, 0, 2)))
   ?neg==1{ ^0 - v }
   ^v
+}
+
+/// sine of an integer angle in degrees, scaled by 1000 (table of 0..90)
+.f/sin_deg(t: I) > I {
+  tb := "0 17 35 52 70 87 105 122 139 156 174 191 208 225 242 259 276 292 309 326 342 358 375 391 407 423 438 454 469 485 500 515 530 545 559 574 588 602 616 629 643 656 669 682 695 707 719 731 743 755 766 777 788 799 809 819 829 839 848 857 866 875 883 891 899 906 914 921 927 934 940 946 951 956 961 966 970 974 978 982 985 988 990 993 995 996 998 999 999 1000 1000"
+  a := (t - (t / 360) * 360)
+  ?a<=90{ ^json_parse(lattice.part(tb, " ", a)) }
+  ?a<=180{ ^json_parse(lattice.part(tb, " ", 180 - a)) }
+  ?a<=270{ ^0 - json_parse(lattice.part(tb, " ", a - 180)) }
+  ^0 - json_parse(lattice.part(tb, " ", 360 - a))
 }
 
 /// "12.5" for 1250
@@ -1863,20 +1921,20 @@ i/lattice
 
 /// `7d`, `24h`, `today`, `yesterday`, `2026-11-01..2026-11-27`, optionally `column - range`; "" when the spec is not understood
 .f/time_range(d: S, spec: S, defcol: S) > S {
-  spec = trim(spec)
+  spec = ztrim(spec)
   ?str_len(spec)==0{ ^"" }
   col := defcol
   rg := spec
   ?lattice.index_of(spec, " - ")>=0{
-    col = trim(before(spec, " - "))
-    rg = trim(after(spec, " - "))
+    col = ztrim(before(spec, " - "))
+    rg = ztrim(after(spec, " - "))
   }
   ?str_len(col)==0{ ^"" }
   c := tr_col(d, col)
   rg = lattice.lower(rg)
   ?lattice.index_of(rg, "..")>=0{
-    a := trim(before(rg, ".."))
-    b := trim(after(rg, ".."))
+    a := ztrim(before(rg, ".."))
+    b := ztrim(after(rg, ".."))
     ?str_len(a)==0{ ^"" }
     ?str_len(b)==0{ ^"" }
     lo := str_concat(c, str_concat(" >= '", str_concat(a, "'")))
@@ -1931,7 +1989,7 @@ i/lattice
   ^""
 }
 
-.f/trim(s: S) > S {
+.f/ztrim(s: S) > S {
   a := 0
   b := str_len(s)
   go := 1
@@ -2025,7 +2083,9 @@ i/lattice
   out := ""
   i := 0
   e := ""
-  @i<6{
+  n := lattice.nparts(list, sep)
+  ?n<6{ n = 6 }
+  @i<n{
     e = lattice.part(list, sep, i)
     ?i==k{ e = (v) }
     ?i>0{ out = str_concat(out, sep) }
@@ -2070,5 +2130,245 @@ i/lattice
     k = k + 1
   }
   ?str_len(out)>14{ out = str_slice(out, 0, 14) }
+  ^out
+}
+
+/// ---- ALTER / DROP from the explorer selection ------------------------------------------------------------------------
+
+/// identifier quoted for driver `d` (backticks, brackets or double quotes)
+.f/ident_q(d: S, id: S) > S {
+  ?d=="mysql"{ ^str_concat("`", str_concat(id, "`")) }
+  ?d=="clickhouse"{ ^str_concat("`", str_concat(id, "`")) }
+  ?d=="chhttp"{ ^str_concat("`", str_concat(id, "`")) }
+  ?d=="bigquery"{ ^str_concat("`", str_concat(id, "`")) }
+  ?d=="mssql"{ ^str_concat("[", str_concat(id, "]")) }
+  ^str_concat("\"", str_concat(id, "\""))
+}
+
+/// schema.table qualification of a tree path `db.schema.table` (sqlite/duckdb `main` schema is left out, clickhouse always qualified)
+.f/tqual(d: S, sch: S, tb: S) > S {
+  ?d=="clickhouse"{ ^str_concat(ident_q(d, sch), str_concat(".", ident_q(d, tb))) }
+  ?d=="chhttp"{ ^str_concat(ident_q(d, sch), str_concat(".", ident_q(d, tb))) }
+  ?str_len(sch)==0{ ^ident_q(d, tb) }
+  ?sch=="main"{ ^ident_q(d, tb) }
+  ^str_concat(ident_q(d, sch), str_concat(".", ident_q(d, tb)))
+}
+
+.f/path_schema(p: S) > S {
+  n := lattice.nparts(p, ".")
+  ?n>=2{ ^lattice.part(p, ".", n - 2) }
+  ^""
+}
+
+/// 1 when the driver speaks SQL DDL for tables
+.f/ddl_driver(d: S) > I {
+  ?d=="redis"{ ^0 }
+  ?d=="mongo"{ ^0 }
+  ?d=="elasticsearch"{ ^0 }
+  ^1
+}
+
+/// ALTER TABLE ... for a table path. kind add | drop | rename; spec `col TYPE`, `col`, `old=new`. `ERR:` on bad input.
+.f/alter_sql(d: S, path: S, kind: S, spec: S) > S {
+  ?ddl_driver(d)==0{ ^"ERR:ALTER is not available on this driver" }
+  sp := createform.cftrim(spec)
+  ?str_len(sp)==0{ ^"ERR:empty ALTER spec" }
+  tb := last_of(path)
+  sc := path_schema(path)
+  ql := tqual(d, sc, tb)
+  col := ""
+  ty := ""
+  nw := ""
+  i := 0
+  ?kind=="add"{
+    i = lattice.index_of(sp, " ")
+    ?i<0{
+      col = (sp)
+      ty = "TEXT"
+      ?d=="mssql"{ ty = "nvarchar(max)" }
+      ?d=="postgres"{ ty = "text" }
+    }
+    ?i>=0{
+      col = str_slice(sp, 0, i)
+      ty = createform.cftrim(str_slice(sp, i + 1, str_len(sp)))
+    }
+    ?str_len(col)==0{ ^"ERR:column name required, e.g. email TEXT" }
+    ?createform.ident_ok(col)==0{ ^"ERR:column name: letters, digits, underscore only" }
+    ?createform.type_ok(ty)==0{ ^"ERR:column type: no ';', '--' or '/*' allowed" }
+    ?d=="mssql"{ ^str_concat("ALTER TABLE ", str_concat(ql, str_concat(" ADD ", str_concat(ident_q(d, col), str_concat(" ", str_concat(ty, ";")))))) }
+    ^str_concat("ALTER TABLE ", str_concat(ql, str_concat(" ADD COLUMN ", str_concat(ident_q(d, col), str_concat(" ", str_concat(ty, ";"))))))
+  }
+  ?kind=="drop"{
+    i = lattice.index_of(sp, " ")
+    col = (sp)
+    ?i>0{ col = str_slice(sp, 0, i) }
+    ?createform.ident_ok(col)==0{ ^"ERR:column name: letters, digits, underscore only" }
+    ^str_concat("ALTER TABLE ", str_concat(ql, str_concat(" DROP COLUMN ", str_concat(ident_q(d, col), ";"))))
+  }
+  i = lattice.index_of(sp, "=")
+  ?i<0{ i = lattice.index_of(sp, " ") }
+  ?i<0{ ^"ERR:rename as old=new" }
+  col = createform.cftrim(str_slice(sp, 0, i))
+  nw = createform.cftrim(str_slice(sp, i + 1, str_len(sp)))
+  ?str_len(col)==0{ ^"ERR:rename as old=new" }
+  ?str_len(nw)==0{ ^"ERR:rename as old=new" }
+  ?createform.ident_ok(col)==0{ ^"ERR:column name: letters, digits, underscore only" }
+  ?createform.ident_ok(nw)==0{ ^"ERR:new name: letters, digits, underscore only" }
+  ?d=="mssql"{ ^str_concat("EXEC sp_rename N'", str_concat(sc, str_concat(".", str_concat(tb, str_concat(".", str_concat(col, str_concat("', N'", str_concat(nw, "', N'COLUMN';")))))))) }
+  ^str_concat("ALTER TABLE ", str_concat(ql, str_concat(" RENAME COLUMN ", str_concat(ident_q(d, col), str_concat(" TO ", str_concat(ident_q(d, nw), ";"))))))
+}
+
+/// confirmation text for an ALTER
+.f/alter_label(kind: S, path: S) > S {
+  ?kind=="add"{ ^str_concat("ADD COLUMN on ", str_concat(path, "?")) }
+  ?kind=="drop"{ ^str_concat("DROP COLUMN on ", str_concat(path, "? This cannot be undone.")) }
+  ^str_concat("RENAME COLUMN on ", str_concat(path, "?"))
+}
+
+/// DROP TABLE / TRUNCATE (sqlite: transactional DELETE) for a table path
+.f/destructive_sql(d: S, path: S, trunc: I) > S {
+  ?ddl_driver(d)==0{ ^"ERR:DROP/TRUNCATE is not available on this driver" }
+  ql := tqual(d, path_schema(path), last_of(path))
+  ?trunc==1{
+    ?d=="sqlite"{ ^str_concat("BEGIN;\nDELETE FROM ", str_concat(ql, ";\nCOMMIT;")) }
+    ^str_concat("TRUNCATE TABLE ", str_concat(ql, ";"))
+  }
+  ?d=="postgres"{ ^str_concat("DROP TABLE IF EXISTS ", str_concat(ql, " CASCADE;")) }
+  ^str_concat("DROP TABLE IF EXISTS ", str_concat(ql, ";"))
+}
+
+.f/destructive_label(d: S, path: S, trunc: I) > S {
+  ?trunc==1{
+    ?d=="sqlite"{ ^str_concat("DELETE all rows from ", str_concat(path, "? (sqlite has no TRUNCATE) This cannot be undone.")) }
+    ^str_concat("TRUNCATE ", str_concat(path, "? This cannot be undone."))
+  }
+  ^str_concat("DROP TABLE ", str_concat(path, "? This cannot be undone."))
+}
+
+/// path of the table that owns a tree row: for a column row (`db.schema.table.col`) the parent table path
+.f/table_of_row(kd: S, path: S) > S {
+  ?kd=="k"{ ^str_slice(path, 0, str_len(path) - str_len(last_of(path)) - 1) }
+  ^path
+}
+
+/// one-line gray strip for the explorer selection (host / database / schema / table)
+.f/sel_strip(d: S, kd: S, label: S, path: S) > S {
+  ?str_len(label)==0{ ^"" }
+  ?kd=="c"{ ^str_concat(" connection | ", str_concat(label, " | right-click for actions")) }
+  ?kd=="d"{ ^str_concat(" database | ", str_concat(label, str_concat(" | ", d))) }
+  ?kd=="s"{ ^str_concat(" schema | ", str_concat(path, " | right-click: ER, create")) }
+  ?kd=="t"{ ^str_concat(" table | ", str_concat(path, " | right-click: structure, DDL, ALTER")) }
+  ^str_concat(" column | ", path)
+}
+
+/// ---- EXPLAIN visual: timeline + nested boxes + funnel ----------------------------------------------------------------
+
+.f/explain_boxes(tsv: S) > S {
+  tsv = lattice.trim_nl(tsv)
+  n := lattice.nlines(tsv)
+  ?n<3{ ^"run Explain first: the grid is empty" }
+  nodes := ""
+  mx := 0
+  v := 0
+  t := ""
+  ln := ""
+  r := 2
+  @r<n{
+    ln = lattice.nth(tsv, r)
+    ?lattice.index_of(ln, "(cost=")>=0{
+      t = range_end(plan_field(ln, "actual time="))
+      ?str_len(t)==0{ t = range_end(plan_field(ln, "cost=")) }
+      v = fixed(t)
+      ?v>mx{ mx = (v) }
+      nodes = lattice.joinl(nodes, str_concat(str_int(lead(ln) / 2), str_concat("|", str_concat(plan_node(ln), str_concat("|", str_concat(t, str_concat("|", str_int(v))))))))
+    }
+    r = r + 1
+  }
+  ?str_len(nodes)==0{ ^"EXPLAIN visual: no cost lines found (the engine returned a plan this view cannot parse)" }
+  nd := lattice.nlines(nodes)
+  out := "== EXPLAIN visual: timeline + boxes + funnel =="
+  out = lattice.joinl(out, "")
+  out = lattice.joinl(out, "Timeline (relative actual time or cost):")
+  k := 0
+  dp := 0
+  pad := ""
+  w := 0
+  j := 0
+  @k<nd{
+    ln = lattice.nth(nodes, k)
+    dp = json_parse(lattice.part(ln, "|", 0))
+    pad = ""
+    j = 0
+    @j<dp{
+      pad = str_concat(pad, "|  ")
+      j = j + 1
+    }
+    w = 0
+    ?mx>0{ w = (json_parse(lattice.part(ln, "|", 3)) * 28 / mx) }
+    ?w<1{ w = 1 }
+    out = lattice.joinl(out, str_concat(" ", str_concat(pad, str_concat("+- ", str_concat(padr(lattice.part(ln, "|", 1), 32), str_concat(" ", str_concat(padr(hashes(w), 28), str_concat(" ", lattice.part(ln, "|", 2)))))))))
+    k = k + 1
+  }
+  out = lattice.joinl(out, "")
+  out = lattice.joinl(out, "Nested boxes:")
+  k = 0
+  bw := 0
+  ind := ""
+  lab := ""
+  dash := ""
+  @k<nd{
+    ln = lattice.nth(nodes, k)
+    dp = json_parse(lattice.part(ln, "|", 0))
+    bw = (40 - dp * 2)
+    ?bw<14{ bw = 14 }
+    ind = ""
+    j = 0
+    @j<dp{
+      ind = str_concat(ind, "  ")
+      j = j + 1
+    }
+    dash = ""
+    j = 0
+    @j<bw{
+      dash = str_concat(dash, "-")
+      j = j + 1
+    }
+    lab = str_concat(lattice.part(ln, "|", 1), str_concat("  ", lattice.part(ln, "|", 2)))
+    ?str_len(lab)>(bw - 3){ lab = str_slice(lab, 0, bw - 3) }
+    out = lattice.joinl(out, str_concat(ind, str_concat("+", str_concat(dash, "+"))))
+    out = lattice.joinl(out, str_concat(ind, str_concat("| ", str_concat(padr(lab, bw - 1), "|"))))
+    out = lattice.joinl(out, str_concat(ind, str_concat("+", str_concat(dash, "+"))))
+    k = k + 1
+  }
+  out = lattice.joinl(out, "")
+  out = lattice.joinl(out, "Funnel (plan depth -> node count):")
+  cnt := 0
+  mxc := 1
+  d2 := 0
+  @d2<12{
+    cnt = 0
+    k = 0
+    @k<nd{
+      ?json_parse(lattice.part(lattice.nth(nodes, k), "|", 0))==d2{ cnt = cnt + 1 }
+      k = k + 1
+    }
+    ?cnt>mxc{ mxc = (cnt) }
+    d2 = d2 + 1
+  }
+  d2 = 0
+  @d2<12{
+    cnt = 0
+    k = 0
+    @k<nd{
+      ?json_parse(lattice.part(lattice.nth(nodes, k), "|", 0))==d2{ cnt = cnt + 1 }
+      k = k + 1
+    }
+    ?cnt>0{
+      w = (cnt * 24 / mxc)
+      ?w<1{ w = 1 }
+      out = lattice.joinl(out, str_concat("  d", str_concat(str_int(d2), str_concat(": ", str_concat(hashes(w), str_concat(" (", str_concat(str_int(cnt), ")")))))))
+    }
+    d2 = d2 + 1
+  }
   ^out
 }

@@ -1,0 +1,1029 @@
+m/createform
+i/lattice
+
+/// Create-object form (ported from the Rust Zap create_dialect.rs / create_object_form.rs) with column constraints:
+/// types per driver, NOT NULL / PRIMARY KEY (composite) / identity / UNIQUE / DEFAULT / FOREIGN KEY.
+/// Pure string functions: every emitter returns SQL, or `ERR:message`.
+/// Kinds: 0 table 1 view 2 materialized view 3 index 4 schema 5 database 6 sequence 7 extension 8 role 9 policy
+///        10 function 11 publication 12 tablespace.
+/// Columns travel as lines `name|type|nn|pk|id|uq|default|fk` (flags 0/1).
+
+.f/kind_name(k: I) > S {
+  ?k==0{ ^"Table" }
+  ?k==1{ ^"View" }
+  ?k==2{ ^"Materialized view" }
+  ?k==3{ ^"Index" }
+  ?k==4{ ^"Schema" }
+  ?k==5{ ^"Database" }
+  ?k==6{ ^"Sequence" }
+  ?k==7{ ^"Extension" }
+  ?k==8{ ^"Role / User" }
+  ?k==9{ ^"RLS Policy" }
+  ?k==10{ ^"Function" }
+  ?k==11{ ^"Publication" }
+  ^"Tablespace"
+}
+
+/// 1 when driver `d` can create kind `k` (same matrix as the Rust Zap)
+.f/supports(d: S, k: I) > I {
+  ?d=="postgres"{ ^1 }
+  ?d=="mysql"{
+    ?k==0{ ^1 }
+    ?k==1{ ^1 }
+    ?k==3{ ^1 }
+    ?k==4{ ^1 }
+    ?k==5{ ^1 }
+    ?k==8{ ^1 }
+    ?k==10{ ^1 }
+    ^0
+  }
+  ?d=="mssql"{
+    ?k==0{ ^1 }
+    ?k==1{ ^1 }
+    ?k==3{ ^1 }
+    ?k==4{ ^1 }
+    ?k==5{ ^1 }
+    ?k==6{ ^1 }
+    ?k==8{ ^1 }
+    ?k==10{ ^1 }
+    ^0
+  }
+  ?d=="sqlite"{
+    ?k==0{ ^1 }
+    ?k==1{ ^1 }
+    ?k==3{ ^1 }
+    ^0
+  }
+  ?d=="duckdb"{
+    ?k==0{ ^1 }
+    ?k==1{ ^1 }
+    ?k==3{ ^1 }
+    ?k==4{ ^1 }
+    ?k==6{ ^1 }
+    ?k==10{ ^1 }
+    ^0
+  }
+  ?d=="clickhouse"{
+    ?k==0{ ^1 }
+    ?k==1{ ^1 }
+    ?k==4{ ^1 }
+    ?k==5{ ^1 }
+    ?k==8{ ^1 }
+    ?k==10{ ^1 }
+    ^0
+  }
+  ?d=="chhttp"{ ^supports("clickhouse", k) }
+  ?d=="snowflake"{
+    ?k==0{ ^1 }
+    ?k==1{ ^1 }
+    ?k==4{ ^1 }
+    ?k==5{ ^1 }
+    ?k==10{ ^1 }
+    ^0
+  }
+  ?d=="bigquery"{ ^supports("snowflake", k) }
+  ?d=="trino"{ ^supports("snowflake", k) }
+  ^0
+}
+
+/// the next supported kind after `k` (wraps; 0 when nothing is supported)
+.f/next_kind(d: S, k: I) > I {
+  j := 1
+  c := 0
+  @j<14{
+    c = (k + j)
+    ?c>12{ c = (c - 13) }
+    ?supports(d, c)==1{ ^c }
+    j = j + 1
+  }
+  ^k
+}
+
+/// slot labels per kind (one per line; empty = slot unused). Slots map to the form inputs 0..6.
+.f/slot_labels(d: S, k: I) > S {
+  ?k==0{ ^"Name\nSchema\nOwner\nGrant to" }
+  ?k==1{ ^"Name\nSchema\nOwner\nGrant to" }
+  ?k==2{ ^"Name\nSchema\nOwner\nGrant to" }
+  ?k==3{ ^"Name\nOn (schema.table)\nColumns" }
+  ?k==4{ ^"Name\nOwner\nGrant to" }
+  ?k==5{ ^"Name\nOwner\nTemplate\nEncoding\nConnection limit" }
+  ?k==6{ ^"Name\nSchema\nOwner\nStart" }
+  ?k==7{ ^"Name" }
+  ?k==8{
+    ?d=="mysql"{ ^"Name\nPassword\nMember of\nConnection limit\nValid until\nHost" }
+    ^"Name\nPassword\nMember of\nConnection limit\nValid until" 
+  }
+  ?k==9{ ^"Name\nOn (schema.table)\nCommand" }
+  ?k==10{ ^"Name\nSchema" }
+  ?k==11{ ^"Name" }
+  ^"Name"
+}
+
+/// label of the multi-line body (empty when the kind has none)
+.f/body_label(k: I) > S {
+  ?k==1{ ^"SELECT" }
+  ?k==2{ ^"SELECT" }
+  ?k==9{ ^"USING expression" }
+  ?k==10{ ^"Body" }
+  ?k==11{ ^"Tables" }
+  ?k==12{ ^"Location" }
+  ^""
+}
+
+/// toggle labels per kind (one per line)
+.f/toggle_labels(d: S, k: I) > S {
+  ?k==3{ ^"UNIQUE\nCONCURRENTLY" }
+  ?k==8{
+    ?d=="postgres"{ ^"LOGIN\nINHERIT\nCREATEDB\nCREATEROLE\nSUPERUSER\nREPLICATION\nBYPASSRLS" }
+    ^"LOGIN\nINHERIT\nCREATEDB\nCREATEROLE\nSUPERUSER"
+  }
+  ^""
+}
+
+/// seed values for the form inputs: slot lines
+.f/seed_slots(d: S, k: I, schema: S) > S {
+  ?k==0{ ^str_concat("new_table\n", str_concat(schema, "\n\n")) }
+  ?k==1{ ^str_concat("new_view\n", str_concat(schema, "\n\n")) }
+  ?k==2{ ^str_concat("new_matview\n", str_concat(schema, "\n\n")) }
+  ?k==3{ ^str_concat("new_index\n", str_concat(schema, ".new_table\nid")) }
+  ?k==4{ ^"new_schema\n\n" }
+  ?k==5{
+    ?d=="mysql"{ ^"new_database\n\n\nutf8mb4\n" }
+    ^"new_database\n\n\nUTF8\n"
+  }
+  ?k==6{ ^str_concat("new_seq\n", str_concat(schema, "\n\n1")) }
+  ?k==7{ ^"pgcrypto" }
+  ?k==8{
+    ?d=="mysql"{ ^"new_role\n\n\n\n\n%" }
+    ^"new_role\n\n\n\n"
+  }
+  ?k==9{ ^str_concat("new_policy\n", str_concat(schema, ".new_table\nALL")) }
+  ?k==10{ ^str_concat("new_fn\n", schema) }
+  ?k==11{ ^"new_pub" }
+  ^"new_tspace"
+}
+
+.f/seed_body(k: I) > S {
+  ?k==1{ ^"SELECT 1 AS id" }
+  ?k==2{ ^"SELECT 1 AS id" }
+  ?k==9{ ^"true" }
+  ?k==10{ ^"RETURNS integer\nLANGUAGE sql\nAS $$ SELECT 1; $$" }
+  ?k==11{ ^"TABLE public.t" }
+  ?k==12{ ^"/var/lib/postgresql/tspace" }
+  ^""
+}
+
+/// column types the driver offers (cycled by the form's type button)
+.f/types(d: S) > S {
+  ?d=="mysql"{ ^"BIGINT INT SMALLINT TINYINT VARCHAR(255) TEXT BOOLEAN DATETIME TIMESTAMP DATE DECIMAL(18,2) JSON BLOB" }
+  ?d=="mssql"{ ^"bigint int smallint nvarchar(255) nvarchar(max) bit datetime2 date uniqueidentifier decimal(18,2) varbinary(max)" }
+  ?d=="sqlite"{ ^"INTEGER BIGINT TEXT REAL DOUBLE BLOB BOOLEAN TIMESTAMP DATE UUID JSON" }
+  ?d=="duckdb"{ ^"INTEGER BIGINT TEXT REAL DOUBLE BLOB BOOLEAN TIMESTAMP DATE UUID JSON" }
+  ?d=="clickhouse"{ ^"UInt64 Int64 UInt32 String FixedString(64) Bool DateTime Date UUID Float64 Decimal(18,2) JSON" }
+  ?d=="chhttp"{ ^types("clickhouse") }
+  ?d=="snowflake"{ ^"NUMBER INTEGER VARCHAR TEXT BOOLEAN TIMESTAMP_NTZ DATE VARIANT BINARY" }
+  ?d=="bigquery"{ ^"INT64 STRING BOOL TIMESTAMP DATE FLOAT64 NUMERIC BYTES JSON" }
+  ?d=="trino"{ ^"bigint integer varchar boolean timestamp date double decimal(18,2) varbinary json" }
+  ^"bigint integer smallint text varchar(255) boolean timestamptz timestamp date uuid numeric jsonb bytea"
+}
+
+/// next / previous type name in the driver's list
+.f/cycle_type(d: S, t: S, fwd: I) > S {
+  tl := types(d)
+  n := lattice.nparts(tl, " ")
+  i := 0
+  k := 0
+  @k<n{
+    ?lattice.lower(lattice.part(tl, " ", k))==lattice.lower(t){ i = (k) }
+    k = k + 1
+  }
+  ?fwd==1{ i = i + 1 }
+  ?fwd==0{ i = (i + n - 1) }
+  ?i>=n{ i = (i - n) }
+  ^lattice.part(tl, " ", i)
+}
+
+/// two seed columns: id (PK, identity, NOT NULL) and name (NOT NULL text)
+.f/seed_cols(d: S) > S {
+  tl := types(d)
+  id := lattice.part(tl, " ", 0)
+  nm := lattice.part(tl, " ", 3)
+  ?d=="mysql"{ nm = "VARCHAR(255)" }
+  ?d=="mssql"{ nm = "nvarchar(255)" }
+  ?d=="sqlite"{ nm = "TEXT" }
+  ?d=="duckdb"{ nm = "TEXT" }
+  ?d=="clickhouse"{ nm = "String" }
+  ?d=="chhttp"{ nm = "String" }
+  ?d=="snowflake"{ nm = "VARCHAR" }
+  ?d=="bigquery"{ nm = "STRING" }
+  ?d=="trino"{ nm = "varchar" }
+  ^str_concat("id|", str_concat(id, str_concat("|1|1|1|0||\nname|", str_concat(nm, "|1|0|0|0||"))))
+}
+
+/// ---- text helpers ---------------------------------------------------------------------------------------------------
+
+/// replace {1} {2} {3} {4} {5} in template `t`
+.f/tfill(t: S, a: S, b: S, c: S, e: S, g: S) > S {
+  out := ""
+  n := str_len(t)
+  i := 0
+  ch := ""
+  dg := ""
+  @i<n{
+    ch = str_slice(t, i, i + 1)
+    ?ch=="{"{
+      dg = str_slice(t, i + 1, i + 2)
+      ?dg==""{ out = str_concat(out, ch) }
+      ?dg!=""{
+        ok := 0
+        ?str_slice(t, i + 2, i + 3)=="}"{ ok = 1 }
+        ?ok==1{
+          ?dg=="1"{ out = str_concat(out, a) }
+          ?dg=="2"{ out = str_concat(out, b) }
+          ?dg=="3"{ out = str_concat(out, c) }
+          ?dg=="4"{ out = str_concat(out, e) }
+          ?dg=="5"{ out = str_concat(out, g) }
+          i = i + 2
+        }
+        ?ok==0{ out = str_concat(out, ch) }
+      }
+    }
+    ?ch!="{"{ out = str_concat(out, ch) }
+    i = i + 1
+  }
+  ^out
+}
+
+/// SQL string-literal content: ' doubled
+.f/sqs(s: S) > S {
+  n := lattice.nparts(s, "'")
+  out := lattice.part(s, "'", 0)
+  k := 1
+  @k<n{
+    out = str_concat(out, str_concat("''", lattice.part(s, "'", k)))
+    k = k + 1
+  }
+  ^out
+}
+
+.f/cftrim(s: S) > S {
+  a := 0
+  b := str_len(s)
+  go := 1
+  @go==1{
+    go = 0
+    ?a<b{
+      ?lattice.index_of(" \t\n", str_slice(s, a, a + 1))>=0{
+        a = a + 1
+        go = 1
+      }
+    }
+  }
+  go = 1
+  @go==1{
+    go = 0
+    ?b>a{
+      ?lattice.index_of(" \t\n", str_slice(s, b - 1, b))>=0{
+        b = b - 1
+        go = 1
+      }
+    }
+  }
+  ^str_slice(s, a, b)
+}
+
+/// 1 for letters/digits/underscore, first not a digit
+.f/ident_ok(s: S) > I {
+  n := str_len(s)
+  i := 0
+  ch := ""
+  ok := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+  ?n==0{ ^0 }
+  @i<n{
+    ch = str_slice(s, i, i + 1)
+    ?lattice.index_of(ok, ch)<0{
+      ?i==0{ ^0 }
+      ?lattice.index_of("0123456789", ch)<0{ ^0 }
+    }
+    i = i + 1
+  }
+  ^1
+}
+
+.f/is_plain(s: S) > I {
+  ?ident_ok(s)==0{ ^0 }
+  ?lattice.lower(s)!=s{ ^0 }
+  ^1
+}
+
+/// identifier quoted like the Rust Zap: backticks (mysql, clickhouse, bigquery), brackets (mssql), quotes only when needed
+.f/q(d: S, id: S) > S {
+  ?d=="mysql"{ ^str_concat("`", str_concat(id, "`")) }
+  ?d=="clickhouse"{ ^str_concat("`", str_concat(id, "`")) }
+  ?d=="chhttp"{ ^str_concat("`", str_concat(id, "`")) }
+  ?d=="bigquery"{ ^str_concat("`", str_concat(id, "`")) }
+  ?d=="mssql"{ ^str_concat("[", str_concat(id, "]")) }
+  ?is_plain(id)==1{ ^id }
+  ^str_concat("\"", str_concat(id, "\""))
+}
+
+.f/qual(d: S, sch: S, nm: S) > S {
+  ?str_len(sch)==0{ ^q(d, nm) }
+  ^str_concat(q(d, sch), str_concat(".", q(d, nm)))
+}
+
+.f/err(m: S) > S { ^str_concat("ERR:", m) }
+
+/// `a, b ; c` -> one name per line (blank entries dropped)
+.f/names(s: S) > S {
+  out := ""
+  n := str_len(s)
+  i := 0
+  ch := ""
+  cur := ""
+  @i<n{
+    ch = str_slice(s, i, i + 1)
+    ?ch==","{
+      ?str_len(cur)>0{ out = lattice.joinl(out, cur) }
+      cur = ""
+    }
+    ?ch==" "{
+      ?str_len(cur)>0{ out = lattice.joinl(out, cur) }
+      cur = ""
+    }
+    ?ch==";"{
+      ?str_len(cur)>0{ out = lattice.joinl(out, cur) }
+      cur = ""
+    }
+    ?ch!=","{
+      ?ch!=" "{
+        ?ch!=";"{ cur = str_concat(cur, ch) }
+      }
+    }
+    i = i + 1
+  }
+  ?str_len(cur)>0{ out = lattice.joinl(out, cur) }
+  ^out
+}
+
+/// foreign-key target `tbl(col)`, `schema.tbl(col)` or `tbl.col` -> `tbl(col)` form with quoting; "" when unusable
+.f/fk_target(d: S, fk: S) > S {
+  t := cftrim(fk)
+  p := lattice.index_of(t, "(")
+  nm := ""
+  cl := ""
+  n := 0
+  tb := ""
+  sc := ""
+  ?p>0{
+    nm = str_slice(t, 0, p)
+    cl = str_slice(t, p + 1, str_len(t) - 1)
+  }
+  ?p<0{
+    n = lattice.nparts(t, ".")
+    ?n<2{ ^"" }
+    cl = lattice.part(t, ".", n - 1)
+    nm = str_slice(t, 0, str_len(t) - str_len(cl) - 1)
+  }
+  n = lattice.nparts(nm, ".")
+  tb = lattice.part(nm, ".", n - 1)
+  sc = ""
+  ?n>=2{ sc = lattice.part(nm, ".", n - 2) }
+  ?ident_ok(tb)==0{ ^"" }
+  ?ident_ok(cl)==0{ ^"" }
+  ?str_len(sc)>0{
+    ?ident_ok(sc)==0{ ^"" }
+  }
+  ?d=="sqlite"{ ^str_concat(q(d, tb), str_concat(" (", str_concat(q(d, cl), ")"))) }
+  ^str_concat(qual(d, sc, tb), str_concat(" (", str_concat(q(d, cl), ")")))
+}
+
+/// one column definition line (without the trailing comma); `npk` = number of PK columns (>1 means a table-level key)
+.f/col_frag(d: S, c: S, npk: I) > S {
+  nm := cftrim(lattice.part(c, "|", 0))
+  ty := cftrim(lattice.part(c, "|", 1))
+  nn := lattice.part(c, "|", 2)
+  pk := lattice.part(c, "|", 3)
+  idn := lattice.part(c, "|", 4)
+  uq := lattice.part(c, "|", 5)
+  df := cftrim(lattice.part(c, "|", 6))
+  ?str_len(nm)==0{ ^err("column name required") }
+  ?ident_ok(nm)==0{ ^err(str_concat("bad column name: ", nm)) }
+  ?str_len(ty)==0{ ^err(str_concat("column type required for ", nm)) }
+  nq := q(d, nm)
+  inpk := 0
+  ?pk=="1"{ inpk = 1 }
+  ?npk>1{ inpk = 0 }
+  s := str_concat(nq, str_concat(" ", ty))
+  ?d=="clickhouse"{
+    ?nn!="1"{
+      ?lattice.index_of(lattice.lower(ty), "nullable(")!=0{ s = str_concat(nq, str_concat(" Nullable(", str_concat(ty, ")"))) }
+    }
+    ?str_len(df)>0{ s = str_concat(s, str_concat(" DEFAULT ", df)) }
+    ^s
+  }
+  ?d=="chhttp"{ ^col_frag("clickhouse", c, npk) }
+  ?d=="sqlite"{
+    ?idn=="1"{
+      ?pk=="1"{
+        ?npk<2{ ^str_concat(nq, " INTEGER PRIMARY KEY AUTOINCREMENT") }
+      }
+    }
+  }
+  ?d=="postgres"{
+    ?idn=="1"{ s = str_concat(s, " GENERATED BY DEFAULT AS IDENTITY") }
+  }
+  ?d=="duckdb"{
+    ?idn=="1"{ s = str_concat(s, " GENERATED BY DEFAULT AS IDENTITY") }
+  }
+  ?d=="snowflake"{
+    ?idn=="1"{ s = str_concat(s, " IDENTITY") }
+  }
+  ?d=="trino"{
+    ?idn=="1"{ s = str_concat(s, " GENERATED BY DEFAULT AS IDENTITY") }
+  }
+  ?d=="mysql"{
+    ?idn=="1"{ s = str_concat(s, " AUTO_INCREMENT") }
+  }
+  ?d=="mssql"{
+    ?idn=="1"{ s = str_concat(s, " IDENTITY(1,1)") }
+  }
+  ?str_len(df)>0{ s = str_concat(s, str_concat(" DEFAULT ", df)) }
+  ?nn=="1"{
+    ?inpk==0{ s = str_concat(s, " NOT NULL") }
+    ?inpk==1{
+      ?d=="postgres"{ s = (s) }
+      ?d=="sqlite"{ s = (s) }
+      ?d=="duckdb"{ s = (s) }
+      ?d!="postgres"{
+        ?d!="sqlite"{
+          ?d!="duckdb"{ s = str_concat(s, " NOT NULL") }
+        }
+      }
+    }
+  }
+  ?inpk==1{ s = str_concat(s, " PRIMARY KEY") }
+  ?uq=="1"{
+    ?inpk==0{ s = str_concat(s, " UNIQUE") }
+  }
+  ^s
+}
+
+/// DuckDB has no identity columns: a sequence per identity column, used as the column default
+.f/dk_seq_name(nm: S, sch: S, col: S) > S {
+  r := str_concat(nm, str_concat("_", str_concat(cftrim(col), "_seq")))
+  ?str_len(sch)>0{ r = str_concat(sch, str_concat(".", r)) }
+  ^r
+}
+
+.f/dk_seqs(nm: S, sch: S, cols: S) > S {
+  out := ""
+  k := 0
+  ln := ""
+  @k<lattice.nlines(cols){
+    ln = lattice.nth(cols, k)
+    ?lattice.part(ln, "|", 4)=="1"{ out = str_concat(out, str_concat("CREATE SEQUENCE IF NOT EXISTS ", str_concat(dk_seq_name(nm, sch, lattice.part(ln, "|", 0)), ";\n"))) }
+    k = k + 1
+  }
+  ^out
+}
+
+.f/dk_cols(nm: S, sch: S, cols: S) > S {
+  out := ""
+  k := 0
+  ln := ""
+  @k<lattice.nlines(cols){
+    ln = lattice.nth(cols, k)
+    ?lattice.part(ln, "|", 4)=="1"{ ln = set_field(set_field(ln, 4, "0"), 6, str_concat("nextval('", str_concat(dk_seq_name(nm, sch, lattice.part(ln, "|", 0)), "')"))) }
+    ?k>0{ out = str_concat(out, "\n") }
+    out = str_concat(out, ln)
+    k = k + 1
+  }
+  ^out
+}
+
+/// table-level FOREIGN KEY clauses (after every column: sqlite requires that order); `ERR:` text on bad input
+.f/fk_clauses(d: S, cols: S) > S {
+  out := ""
+  k := 0
+  ln := ""
+  f := ""
+  g := ""
+  @k<lattice.nlines(cols){
+    ln = lattice.nth(cols, k)
+    f = cftrim(lattice.part(ln, "|", 7))
+    ?str_len(f)>0{
+      ?d=="clickhouse"{ ^err("foreign keys are not supported on clickhouse") }
+      ?d=="chhttp"{ ^err("foreign keys are not supported on clickhouse") }
+      ?d=="bigquery"{ ^err("foreign keys are not supported on bigquery") }
+      ?d=="trino"{ ^err("foreign keys are not supported on trino") }
+      g = fk_target(d, f)
+      ?str_len(g)==0{ ^err(str_concat("foreign key of ", str_concat(cftrim(lattice.part(ln, "|", 0)), ": use table(column)"))) }
+      out = str_concat(out, str_concat(",\n  FOREIGN KEY (", str_concat(q(d, cftrim(lattice.part(ln, "|", 0))), str_concat(") REFERENCES ", g))))
+    }
+    k = k + 1
+  }
+  ^out
+}
+
+/// CREATE TABLE ... ; `grants` is an extra SQL tail
+.f/emit_table(d: S, nm: S, sch: S, owner: S, grantee: S, preset: I, cols: S) > S {
+  nc := lattice.nlines(cols)
+  ?str_len(cols)==0{ ^err("add at least one column") }
+  ?nc<1{ ^err("add at least one column") }
+  needs := 1
+  ?d=="sqlite"{ needs = 0 }
+  ?d=="mysql"{ needs = 0 }
+  ?d=="clickhouse"{ needs = 0 }
+  ?d=="chhttp"{ needs = 0 }
+  ?d=="bigquery"{ needs = 0 }
+  ?needs==1{
+    ?str_len(sch)==0{ ^err("schema is required") }
+  }
+  ?str_len(sch)>0{
+    ?ident_ok(sch)==0{ ^err("schema: letters, digits, underscore only") }
+  }
+  npk := 0
+  k := 0
+  ln := ""
+  @k<nc{
+    ln = lattice.nth(cols, k)
+    ?lattice.part(ln, "|", 3)=="1"{ npk = npk + 1 }
+    k = k + 1
+  }
+  parts := ""
+  dkseq := ""
+  fr := ""
+  pkl := ""
+  ?d=="duckdb"{
+    dkseq = dk_seqs(nm, sch, cols)
+    cols = dk_cols(nm, sch, cols)
+  }
+  k = 0
+  @k<nc{
+    ln = lattice.nth(cols, k)
+    fr = col_frag(d, ln, npk)
+    ?str_slice(fr, 0, 4)=="ERR:"{ ^fr }
+    ?str_len(parts)>0{ parts = str_concat(parts, ",\n  ") }
+    parts = str_concat(parts, fr)
+    ?lattice.part(ln, "|", 3)=="1"{
+      ?str_len(pkl)>0{ pkl = str_concat(pkl, ", ") }
+      pkl = str_concat(pkl, q(d, cftrim(lattice.part(ln, "|", 0))))
+    }
+    k = k + 1
+  }
+  fkq := fk_clauses(d, cols)
+  ?str_slice(fkq, 0, 4)=="ERR:"{ ^fkq }
+  parts = str_concat(parts, fkq)
+  ?npk>1{
+    ?d!="clickhouse"{
+      ?d!="chhttp"{ parts = str_concat(parts, str_concat(",\n  PRIMARY KEY (", str_concat(pkl, ")"))) }
+    }
+  }
+  fq := qual(d, sch, nm)
+  ?d=="sqlite"{ fq = q(d, nm) }
+  sql := ""
+  ?d=="postgres"{
+    ?str_len(sch)>0{
+      ?str_len(owner)==0{ sql = tfill("CREATE SCHEMA IF NOT EXISTS {1};\n", q(d, sch), "", "", "", "") }
+      ?str_len(owner)>0{ sql = tfill("CREATE SCHEMA IF NOT EXISTS {1} AUTHORIZATION {2};\n", q(d, sch), q(d, owner), "", "", "") }
+    }
+    sql = str_concat(sql, tfill("CREATE TABLE {1} (\n  {2}\n);\n", fq, parts, "", "", ""))
+    sql = str_concat(sql, tfill("REVOKE ALL ON TABLE {1} FROM PUBLIC;\n", fq, "", "", "", ""))
+    ?str_len(owner)>0{ sql = str_concat(sql, tfill("ALTER TABLE {1} OWNER TO {2};\n", fq, q(d, owner), "", "", "")) }
+    ^str_concat(sql, pg_rel_grants(sch, nm, preset, grantee))
+  }
+  ?d=="mysql"{
+    sql = tfill("CREATE TABLE {1} (\n  {2}\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n", fq, parts, "", "", "")
+    ?preset>0{
+      ?str_len(grantee)>0{ sql = str_concat(sql, tfill("GRANT {1} ON {2} TO {3}@'%';\n", privs(preset, "mysql"), fq, q(d, grantee), "", "")) }
+    }
+    ^sql
+  }
+  ?d=="mssql"{
+    ?str_len(sch)>0{ sql = tfill("IF NOT EXISTS (SELECT 1 FROM sys.schemas WHERE name = N'{1}') EXEC('CREATE SCHEMA {2}');\n", sqs(sch), q(d, sch), "", "", "") }
+    sql = str_concat(sql, tfill("CREATE TABLE {1} (\n  {2}\n);\n", fq, parts, "", "", ""))
+    ?str_len(owner)>0{ sql = str_concat(sql, tfill("ALTER AUTHORIZATION ON OBJECT::{1} TO {2};\n", fq, q(d, owner), "", "", "")) }
+    ?preset>0{
+      ?str_len(grantee)>0{ sql = str_concat(sql, tfill("GRANT {1} ON {2} TO {3};\n", privs(preset, "mssql"), fq, q(d, grantee), "", "")) }
+    }
+    ^sql
+  }
+  ?d=="sqlite"{ ^tfill("CREATE TABLE {1} (\n  {2}\n);\n", fq, parts, "", "", "") }
+  ?d=="duckdb"{
+    ?str_len(sch)>0{
+      ?sch!="main"{ sql = tfill("CREATE SCHEMA IF NOT EXISTS {1};\n", q(d, sch), "", "", "", "") }
+    }
+    ^str_concat(sql, str_concat(dkseq, tfill("CREATE TABLE {1} (\n  {2}\n);\n", fq, parts, "", "", "")))
+  }
+  ?d=="clickhouse"{
+    ord := "tuple()"
+    ?str_len(pkl)>0{ ord = (pkl) }
+    ?npk>1{ ord = str_concat("(", str_concat(pkl, ")")) }
+    ?str_len(sch)>0{ sql = tfill("CREATE DATABASE IF NOT EXISTS {1};\n", q(d, sch), "", "", "", "") }
+    sql = str_concat(sql, tfill("CREATE TABLE {1} (\n  {2}\n) ENGINE = MergeTree ORDER BY {3};\n", fq, parts, ord, "", ""))
+    ?preset>0{
+      ?str_len(grantee)>0{ sql = str_concat(sql, tfill("GRANT {1} ON {2} TO {3};\n", privs(preset, "clickhouse"), fq, q(d, grantee), "", "")) }
+    }
+    ^sql
+  }
+  ?d=="chhttp"{ ^emit_table("clickhouse", nm, sch, owner, grantee, preset, cols) }
+  ?d=="snowflake"{
+    ?str_len(sch)>0{ sql = tfill("CREATE SCHEMA IF NOT EXISTS {1};\n", q(d, sch), "", "", "", "") }
+    ^str_concat(sql, tfill("CREATE TABLE IF NOT EXISTS {1} (\n  {2}\n);\n", fq, parts, "", "", ""))
+  }
+  ?d=="bigquery"{
+    ?str_len(sch)>0{ sql = tfill("CREATE SCHEMA IF NOT EXISTS {1};\n", q(d, sch), "", "", "", "") }
+    ^str_concat(sql, tfill("CREATE TABLE IF NOT EXISTS {1} (\n  {2}\n);\n", fq, parts, "", "", ""))
+  }
+  ?d=="trino"{
+    ?str_len(sch)>0{ sql = tfill("CREATE SCHEMA IF NOT EXISTS {1};\n", q(d, sch), "", "", "", "") }
+    ^str_concat(sql, tfill("CREATE TABLE IF NOT EXISTS {1} (\n  {2}\n);\n", fq, parts, "", "", ""))
+  }
+  ^err(str_concat("CREATE TABLE not supported on ", d))
+}
+
+.f/privs(preset: I, d: S) > S {
+  ?preset==1{ ^"SELECT" }
+  ?d=="clickhouse"{ ^"SELECT, INSERT, ALTER, DELETE" }
+  ^"SELECT, INSERT, UPDATE, DELETE"
+}
+
+.f/pg_rel_grants(sch: S, nm: S, preset: I, grantee: S) > S {
+  ?preset==0{ ^"" }
+  ?str_len(grantee)==0{ ^"" }
+  fq := qual("postgres", sch, nm)
+  g := q("postgres", grantee)
+  s := ""
+  ?str_len(sch)>0{ s = tfill("GRANT USAGE ON SCHEMA {1} TO {2};\n", q("postgres", sch), g, "", "", "") }
+  ^str_concat(s, tfill("GRANT {1} ON TABLE {2} TO {3};\n", privs(preset, "postgres"), fq, g, "", ""))
+}
+
+.f/pg_schema_grants(nm: S, preset: I, grantee: S) > S {
+  ?preset==0{ ^"" }
+  ?str_len(grantee)==0{ ^"" }
+  s := tfill("\nGRANT USAGE ON SCHEMA {1} TO {2};", q("postgres", nm), q("postgres", grantee), "", "", "")
+  ?preset==2{ s = str_concat(s, tfill("\nGRANT CREATE ON SCHEMA {1} TO {2};", q("postgres", nm), q("postgres", grantee), "", "", "")) }
+  ^s
+}
+
+.f/conn_limit(raw: S) > S {
+  t := cftrim(raw)
+  ?str_len(t)==0{ ^"" }
+  ?createform.is_numeric(t)==0{ ^"ERR:connection limit: integer (-1 unlimited)" }
+  ^t
+}
+
+/// the full emitter. v = slot lines (see slot_labels), body = multi-line text, fl = toggle bits as "0101..", cols = column lines
+.f/emit(d: S, k: I, v: S, body: S, fl: S, preset: I, cols: S) > S {
+  ?supports(d, k)==0{ ^err(str_concat(kind_name(k), str_concat(" is not supported on ", d))) }
+  nm := cftrim(lattice.nth(v, 0))
+  ?str_len(nm)==0{ ^err("name is required") }
+  ?k!=7{
+    ?ident_ok(nm)==0{ ^err("name: letters, digits, underscore only") }
+  }
+  s1 := cftrim(lattice.nth(v, 1))
+  s2 := cftrim(lattice.nth(v, 2))
+  s3 := cftrim(lattice.nth(v, 3))
+  s4 := cftrim(lattice.nth(v, 4))
+  s5 := cftrim(lattice.nth(v, 5))
+  bd := cftrim(body)
+  ?k==0{
+    ?str_len(s2)>0{
+      ?ident_ok(s2)==0{ ^err("owner: letters, digits, underscore only") }
+    }
+    ?str_len(s3)>0{
+      ?ident_ok(s3)==0{ ^err("grant to: letters, digits, underscore only") }
+    }
+    ?preset>0{
+      ?str_len(s3)==0{ ^err("grant to: role required when grants are set") }
+    }
+    ^emit_table(d, nm, s1, s2, s3, preset, cols)
+  }
+  ?k==1{ ^emit_view(d, nm, s1, s2, s3, preset, bd, 0) }
+  ?k==2{ ^emit_view(d, nm, s1, s2, s3, preset, bd, 1) }
+  ?k==3{
+    ?str_len(s2)==0{ ^err("index columns required") }
+    sc := ""
+    tb := s1
+    ?lattice.index_of(s1, ".")>=0{
+      sc = lattice.part(s1, ".", 0)
+      tb = lattice.part(s1, ".", 1)
+    }
+    ?ident_ok(tb)==0{ ^err("On: use schema.table (or table)") }
+    ?str_len(sc)>0{
+      ?ident_ok(sc)==0{ ^err("On: bad schema") }
+    }
+    un := ""
+    ?str_slice(fl, 0, 1)=="1"{ un = "UNIQUE " }
+    cn := ""
+    ?str_slice(fl, 1, 2)=="1"{ cn = "1" }
+    on := qual(d, sc, tb)
+    ?d=="postgres"{
+      c2 := ""
+      ?cn=="1"{ c2 = "CONCURRENTLY " }
+      ^tfill("CREATE {1}INDEX {2}{3} ON {4} ({5});", un, c2, q(d, nm), on, s2)
+    }
+    ?d=="mysql"{ ^tfill("CREATE {1}INDEX {2} ON {3} ({4});", un, q(d, nm), on, s2, "") }
+    ?d=="mssql"{
+      o2 := ""
+      ?cn=="1"{ o2 = " WITH (ONLINE = ON)" }
+      ^tfill("CREATE {1}INDEX {2} ON {3} ({4}){5};", un, q(d, nm), on, s2, o2)
+    }
+    ?d=="sqlite"{ ^tfill("CREATE {1}INDEX IF NOT EXISTS {2} ON {3} ({4});", un, q(d, nm), on, s2, "") }
+    ?d=="duckdb"{ ^tfill("CREATE {1}INDEX IF NOT EXISTS {2} ON {3} ({4});", un, q(d, nm), on, s2, "") }
+    ^err(str_concat("CREATE INDEX not supported on ", d))
+  }
+  ?k==4{
+    ?str_len(s1)>0{
+      ?ident_ok(s1)==0{ ^err("owner: letters, digits, underscore only") }
+    }
+    ?str_len(s2)>0{
+      ?ident_ok(s2)==0{ ^err("grant to: letters, digits, underscore only") }
+    }
+    ?preset>0{
+      ?str_len(s2)==0{ ^err("grant to: role required when grants are set") }
+    }
+    ?d=="postgres"{
+      ?str_len(s1)==0{ ^str_concat(tfill("CREATE SCHEMA {1};", q(d, nm), "", "", "", ""), pg_schema_grants(nm, preset, s2)) }
+      ^str_concat(tfill("CREATE SCHEMA {1} AUTHORIZATION {2};", q(d, nm), q(d, s1), "", "", ""), pg_schema_grants(nm, preset, s2))
+    }
+    ?d=="mysql"{ ^tfill("CREATE DATABASE IF NOT EXISTS {1};", q(d, nm), "", "", "", "") }
+    ?d=="clickhouse"{ ^tfill("CREATE DATABASE IF NOT EXISTS {1};", q(d, nm), "", "", "", "") }
+    ?d=="chhttp"{ ^tfill("CREATE DATABASE IF NOT EXISTS {1};", q(d, nm), "", "", "", "") }
+    ?d=="bigquery"{ ^tfill("CREATE SCHEMA IF NOT EXISTS {1};", q(d, nm), "", "", "", "") }
+    ^tfill("CREATE SCHEMA {1};", q(d, nm), "", "", "", "")
+  }
+  ?k==5{
+    ?d=="postgres"{
+      sql := tfill("CREATE DATABASE {1}", q(d, nm), "", "", "", "")
+      ?str_len(s1)>0{
+        ?ident_ok(s1)==0{ ^err("owner: letters, digits, underscore only") }
+        sql = str_concat(sql, str_concat(" OWNER ", q(d, s1)))
+      }
+      ?str_len(s2)>0{
+        ?ident_ok(s2)==0{ ^err("template: invalid") }
+        sql = str_concat(sql, str_concat(" TEMPLATE ", q(d, s2)))
+      }
+      ?str_len(s3)>0{ sql = str_concat(sql, str_concat(" ENCODING '", str_concat(sqs(s3), "'"))) }
+      cl := conn_limit(s4)
+      ?str_slice(cl, 0, 4)=="ERR:"{ ^cl }
+      ?str_len(cl)>0{ sql = str_concat(sql, str_concat(" CONNECTION LIMIT ", cl)) }
+      ^str_concat(sql, ";")
+    }
+    ?d=="mysql"{
+      sql := tfill("CREATE DATABASE IF NOT EXISTS {1}", q(d, nm), "", "", "", "")
+      ?str_len(s3)>0{ sql = str_concat(sql, str_concat(" CHARACTER SET ", sqs(s3))) }
+      ^str_concat(sql, ";")
+    }
+    ?d=="clickhouse"{ ^tfill("CREATE DATABASE IF NOT EXISTS {1};", q(d, nm), "", "", "", "") }
+    ?d=="chhttp"{ ^tfill("CREATE DATABASE IF NOT EXISTS {1};", q(d, nm), "", "", "", "") }
+    ?d=="mssql"{ ^tfill("CREATE DATABASE {1};", q(d, nm), "", "", "", "") }
+    ^tfill("CREATE DATABASE IF NOT EXISTS {1};", q(d, nm), "", "", "", "")
+  }
+  ?k==6{
+    st := s3
+    ?str_len(st)==0{ st = "1" }
+    ?createform.is_numeric(st)==0{ ^err("start: integer required") }
+    ?d=="mssql"{ ^tfill("CREATE SEQUENCE {1} AS bigint START WITH {2} INCREMENT BY 1;", qual(d, s1, nm), st, "", "", "") }
+    ?str_len(s1)==0{ ^err("schema is required") }
+    ?ident_ok(s1)==0{ ^err("schema is required") }
+    fq := qual(d, s1, nm)
+    sql := tfill("CREATE SEQUENCE {1} START WITH {2};\n", fq, st, "", "", "")
+    ?d=="postgres"{
+      sql = str_concat(sql, tfill("REVOKE ALL ON SEQUENCE {1} FROM PUBLIC;\n", fq, "", "", "", ""))
+      ?str_len(s2)>0{ sql = str_concat(sql, tfill("ALTER SEQUENCE {1} OWNER TO {2};\n", fq, q(d, s2), "", "", "")) }
+    }
+    ^sql
+  }
+  ?k==7{
+    ?d!="postgres"{ ^err("extensions are PostgreSQL-only") }
+    ?ident_ok(nm)==1{ ^tfill("CREATE EXTENSION IF NOT EXISTS {1};", nm, "", "", "", "") }
+    ^tfill("CREATE EXTENSION IF NOT EXISTS \"{1}\";", nm, "", "", "", "")
+  }
+  ?k==8{ ^emit_role(d, nm, s1, s2, s3, s4, s5, fl) }
+  ?k==9{
+    ?d!="postgres"{ ^err("RLS policies are PostgreSQL-only in Create") }
+    ?lattice.index_of(s1, ".")<0{ ^err("On table: use schema.table") }
+    ps := lattice.part(s1, ".", 0)
+    pt := lattice.part(s1, ".", 1)
+    ?ident_ok(ps)==0{ ^err("On table: bad schema.table") }
+    ?ident_ok(pt)==0{ ^err("On table: bad schema.table") }
+    cm := s2
+    ?str_len(cm)==0{ cm = "ALL" }
+    ?str_len(bd)==0{ ^err("USING expression required") }
+    ^tfill("ALTER TABLE {1}.{2} ENABLE ROW LEVEL SECURITY;\nCREATE POLICY {3} ON {1}.{2}\n  FOR {4}\n  USING ({5});", ps, pt, nm, cm, bd)
+  }
+  ?k==10{ ^emit_function(d, nm, s1, bd) }
+  ?k==11{
+    ?d!="postgres"{ ^err("publications are PostgreSQL-only") }
+    ?str_len(bd)==0{ ^err("publication tables required (e.g. TABLE public.t1, TABLE public.t2)") }
+    ^tfill("CREATE PUBLICATION {1} FOR {2};", nm, bd, "", "", "")
+  }
+  ?d!="postgres"{ ^err("tablespaces are PostgreSQL-only in Create") }
+  ?str_len(bd)==0{ ^err("tablespace location path required") }
+  ^tfill("CREATE TABLESPACE {1} LOCATION '{2}';", nm, sqs(bd), "", "", "")
+}
+
+.f/emit_view(d: S, nm: S, sch: S, owner: S, grantee: S, preset: I, body: S, mat: I) > S {
+  ?mat==1{
+    ?d!="postgres"{ ^err("materialized views only on PostgreSQL in Create") }
+  }
+  sel := body
+  ?str_slice(sel, str_len(sel) - 1, str_len(sel))==";"{ sel = str_slice(sel, 0, str_len(sel) - 1) }
+  ?str_len(sel)==0{ ^err("SELECT body is required") }
+  ?str_len(sch)>0{
+    ?ident_ok(sch)==0{ ^err("schema: letters, digits, underscore only") }
+  }
+  ?str_len(owner)>0{
+    ?ident_ok(owner)==0{ ^err("owner: letters, digits, underscore only") }
+  }
+  ?str_len(grantee)>0{
+    ?ident_ok(grantee)==0{ ^err("grant to: letters, digits, underscore only") }
+  }
+  ?preset>0{
+    ?str_len(grantee)==0{ ^err("grant to: role required when grants are set") }
+  }
+  fq := qual(d, sch, nm)
+  ?d=="postgres"{
+    sql := ""
+    ?str_len(sch)>0{
+      ?str_len(owner)==0{ sql = tfill("CREATE SCHEMA IF NOT EXISTS {1};\n", q(d, sch), "", "", "", "") }
+      ?str_len(owner)>0{ sql = tfill("CREATE SCHEMA IF NOT EXISTS {1} AUTHORIZATION {2};\n", q(d, sch), q(d, owner), "", "", "") }
+    }
+    ?mat==1{ sql = str_concat(sql, tfill("CREATE MATERIALIZED VIEW {1} AS\n{2}\nWITH DATA;\n", fq, sel, "", "", "")) }
+    ?mat==0{ sql = str_concat(sql, tfill("CREATE VIEW {1} AS\n{2};\n", fq, sel, "", "", "")) }
+    sql = str_concat(sql, tfill("REVOKE ALL ON TABLE {1} FROM PUBLIC;\n", fq, "", "", "", ""))
+    ?str_len(owner)>0{
+      kw := "VIEW"
+      ?mat==1{ kw = "MATERIALIZED VIEW" }
+      sql = str_concat(sql, tfill("ALTER {1} {2} OWNER TO {3};\n", kw, fq, q(d, owner), "", ""))
+    }
+    ^str_concat(sql, pg_rel_grants(sch, nm, preset, grantee))
+  }
+  ^tfill("CREATE VIEW {1} AS\n{2};", fq, sel, "", "", "")
+}
+
+.f/emit_function(d: S, nm: S, sch: S, body: S) > S {
+  b := body
+  ?str_slice(b, str_len(b) - 1, str_len(b))==";"{
+    ?lattice.index_of(b, "$$")<0{ b = str_slice(b, 0, str_len(b) - 1) }
+  }
+  ?str_len(b)==0{ ^err("function body required") }
+  up := lattice.upper(b)
+  ?d=="postgres"{
+    sc := sch
+    ?str_len(sc)==0{ sc = "public" }
+    ?ident_ok(sc)==0{ ^err("schema invalid") }
+    ?lattice.index_of(up, "RETURNS")>=0{ ^tfill("CREATE OR REPLACE FUNCTION {1}.{2}()\n{3};", sc, nm, b, "", "") }
+    ?lattice.index_of(up, "LANGUAGE")>=0{ ^tfill("CREATE OR REPLACE FUNCTION {1}.{2}()\n{3};", sc, nm, b, "", "") }
+    ^tfill("CREATE OR REPLACE FUNCTION {1}.{2}()\nRETURNS integer\nLANGUAGE sql\nAS $$\n{3}\n$$;", sc, nm, b, "", "")
+  }
+  ?d=="duckdb"{ ^tfill("CREATE OR REPLACE MACRO {1}() AS {2};", q(d, nm), b, "", "", "") }
+  ?d=="mysql"{ ^tfill("DELIMITER //\nCREATE FUNCTION {1}() RETURNS INT DETERMINISTIC\nBEGIN\n  {2};\nEND //\nDELIMITER ;", q(d, nm), b, "", "", "") }
+  ?d=="mssql"{
+    fq := q(d, nm)
+    ?str_len(sch)>0{ fq = qual(d, sch, nm) }
+    ?lattice.index_of(up, "RETURNS")>=0{ ^tfill("CREATE OR ALTER FUNCTION {1}\n{2};", fq, b, "", "", "") }
+    ^tfill("CREATE OR ALTER FUNCTION {1}()\nRETURNS int\nAS\nBEGIN\n  {2};\nEND;", fq, b, "", "", "")
+  }
+  ?d=="sqlite"{ ^err("CREATE FUNCTION not supported on sqlite") }
+  ^tfill("-- Adjust signature for {1}\nCREATE FUNCTION {2} AS {3};", d, q(d, nm), b, "", "")
+}
+
+.f/emit_role(d: S, nm: S, pw: S, member: S, lim: S, until: S, host: S, fl: S) > S {
+  ?d=="postgres"{
+    sql := tfill("CREATE ROLE {1}", q(d, nm), "", "", "", "")
+    ?str_slice(fl, 0, 1)=="1"{ sql = str_concat(sql, " LOGIN") }
+    ?str_slice(fl, 0, 1)!="1"{ sql = str_concat(sql, " NOLOGIN") }
+    ?str_slice(fl, 1, 2)=="1"{ sql = str_concat(sql, " INHERIT") }
+    ?str_slice(fl, 1, 2)!="1"{ sql = str_concat(sql, " NOINHERIT") }
+    ?str_slice(fl, 2, 3)=="1"{ sql = str_concat(sql, " CREATEDB") }
+    ?str_slice(fl, 2, 3)!="1"{ sql = str_concat(sql, " NOCREATEDB") }
+    ?str_slice(fl, 3, 4)=="1"{ sql = str_concat(sql, " CREATEROLE") }
+    ?str_slice(fl, 3, 4)!="1"{ sql = str_concat(sql, " NOCREATEROLE") }
+    ?str_slice(fl, 4, 5)=="1"{ sql = str_concat(sql, " SUPERUSER") }
+    ?str_slice(fl, 4, 5)!="1"{ sql = str_concat(sql, " NOSUPERUSER") }
+    ?str_slice(fl, 5, 6)=="1"{ sql = str_concat(sql, " REPLICATION") }
+    ?str_slice(fl, 5, 6)!="1"{ sql = str_concat(sql, " NOREPLICATION") }
+    ?str_slice(fl, 6, 7)=="1"{ sql = str_concat(sql, " BYPASSRLS") }
+    ?str_slice(fl, 6, 7)!="1"{ sql = str_concat(sql, " NOBYPASSRLS") }
+    cl := conn_limit(lim)
+    ?str_slice(cl, 0, 4)=="ERR:"{ ^cl }
+    ?str_len(cl)>0{ sql = str_concat(sql, str_concat(" CONNECTION LIMIT ", cl)) }
+    ?str_len(until)>0{ sql = str_concat(sql, str_concat(" VALID UNTIL '", str_concat(sqs(until), "'"))) }
+    ?str_len(pw)>0{
+      ?str_slice(fl, 0, 1)=="1"{ sql = str_concat(sql, str_concat(" PASSWORD '", str_concat(sqs(pw), "'"))) }
+    }
+    sql = str_concat(sql, ";")
+    mm := names(member)
+    n := lattice.nlines(mm)
+    k := 0
+    m := ""
+    ?str_len(mm)>0{
+      @k<n{
+        m = lattice.nth(mm, k)
+        ?ident_ok(m)==0{ ^err(str_concat("member of: bad role ", m)) }
+        sql = str_concat(sql, tfill("\nGRANT {1} TO {2};", q(d, m), q(d, nm), "", "", ""))
+        k = k + 1
+      }
+    }
+    ^sql
+  }
+  ?d=="mysql"{
+    h := host
+    ?str_len(h)==0{ h = "%" }
+    usr := tfill("{1}@'{2}'", q(d, nm), sqs(h), "", "", "")
+    sql := tfill("CREATE USER {1}", usr, "", "", "", "")
+    ?str_len(pw)>0{ sql = str_concat(sql, str_concat(" IDENTIFIED BY '", str_concat(sqs(pw), "'"))) }
+    sql = str_concat(sql, ";")
+    ?str_slice(fl, 4, 5)=="1"{ sql = str_concat(sql, tfill("\nGRANT ALL PRIVILEGES ON *.* TO {1} WITH GRANT OPTION;", usr, "", "", "", "")) }
+    ?str_slice(fl, 4, 5)!="1"{
+      ?str_slice(fl, 2, 3)=="1"{ sql = str_concat(sql, tfill("\nGRANT CREATE ON *.* TO {1};", usr, "", "", "", "")) }
+    }
+    mm := names(member)
+    n := lattice.nlines(mm)
+    k := 0
+    m := ""
+    ?str_len(mm)>0{
+      @k<n{
+        m = lattice.nth(mm, k)
+        ?ident_ok(m)==0{ ^err(str_concat("member of: bad role ", m)) }
+        sql = str_concat(sql, tfill("\nGRANT {1} TO {2};", q(d, m), usr, "", "", ""))
+        k = k + 1
+      }
+    }
+    ^sql
+  }
+  ?d=="mssql"{
+    ?str_len(pw)==0{ ^err("password required for MSSQL login") }
+    sql := tfill("CREATE LOGIN {1} WITH PASSWORD = N'{2}';\nCREATE USER {1} FOR LOGIN {1};", q(d, nm), sqs(pw), "", "", "")
+    ?str_slice(fl, 4, 5)=="1"{ sql = str_concat(sql, tfill("\nALTER SERVER ROLE sysadmin ADD MEMBER {1};", q(d, nm), "", "", "", "")) }
+    ^sql
+  }
+  ?d=="clickhouse"{
+    sql := tfill("CREATE USER IF NOT EXISTS {1} IDENTIFIED WITH no_password;", q(d, nm), "", "", "", "")
+    ?str_len(pw)>0{ sql = tfill("CREATE USER IF NOT EXISTS {1} IDENTIFIED WITH sha256_password BY '{2}';", q(d, nm), sqs(pw), "", "", "") }
+    ?str_slice(fl, 4, 5)=="1"{ sql = str_concat(sql, tfill("\nGRANT ALL ON *.* TO {1} WITH GRANT OPTION;", q(d, nm), "", "", "", "")) }
+    ?str_slice(fl, 4, 5)!="1"{
+      ?str_slice(fl, 2, 3)=="1"{ sql = str_concat(sql, tfill("\nGRANT CREATE DATABASE ON *.* TO {1};", q(d, nm), "", "", "", "")) }
+    }
+    ^sql
+  }
+  ?d=="chhttp"{ ^emit_role("clickhouse", nm, pw, member, lim, until, host, fl) }
+  ^err(str_concat("CREATE ROLE/USER not supported on ", d))
+}
+
+/// footer warning for dangerous flags
+.f/warn(d: S, k: I, fl: S) > S {
+  ?k==8{
+    ?str_slice(fl, 4, 5)=="1"{
+      ?d=="postgres"{ ^"SUPERUSER on: full cluster power" }
+      ?d=="mysql"{ ^"ALL PRIVILEGES *.* WITH GRANT OPTION" }
+      ?d=="mssql"{ ^"sysadmin server role" }
+      ^"GRANT ALL ON *.* WITH GRANT OPTION"
+    }
+  }
+  ^""
+}
+
+.f/is_numeric(s: S) > I {
+  t := (s)
+  ?str_slice(t, 0, 1)=="-"{ t = str_slice(t, 1, str_len(t)) }
+  n := str_len(t)
+  i := 0
+  ?n==0{ ^0 }
+  @i<n{
+    ?lattice.index_of("0123456789", str_slice(t, i, i + 1))<0{ ^0 }
+    i = i + 1
+  }
+  ^1
+}
+
+/// replace field `k` (0..7) of a `|`-separated column line
+.f/set_field(line: S, k: I, v: S) > S {
+  out := ""
+  i := 0
+  e := ""
+  @i<8{
+    e = lattice.part(line, "|", i)
+    ?i==k{ e = (v) }
+    ?i>0{ out = str_concat(out, "|") }
+    out = str_concat(out, e)
+    i = i + 1
+  }
+  ^out
+}
+
+.f/flip(v: S) > S {
+  ?v=="1"{ ^"0" }
+  ^"1"
+}
+
+/// 1 when a column type / default clause has no statement break or comment opener
+.f/type_ok(t: S) > I {
+  ?lattice.index_of(t, ";")>=0{ ^0 }
+  ?lattice.index_of(t, "--")>=0{ ^0 }
+  ?lattice.index_of(t, "/*")>=0{ ^0 }
+  ^1
+}

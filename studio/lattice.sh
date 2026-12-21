@@ -87,8 +87,19 @@ mode = sys.argv[1]
 d = sys.stdin.read()
 if not d.strip():
     print("[]"); sys.exit(0)
-rd = csv.reader(io.StringIO(d), delimiter="," if mode == "csv" else "\t")
-rows = list(rd)
+def unesc(x):
+    # mysql -B escapes backslash, newline, tab and NUL inside values
+    if "\\" not in x: return x
+    m = {"n": "\n", "t": "\t", "0": "\0", "\\": "\\"}
+    o, i = [], 0
+    while i < len(x):
+        if x[i] == "\\" and i + 1 < len(x) and x[i + 1] in m: o.append(m[x[i + 1]]); i += 2
+        else: o.append(x[i]); i += 1
+    return "".join(o)
+if mode == "tsv":
+    rows = [[unesc(c) if c != "NULL" else c for c in ln.split("\t")] for ln in d.split("\n") if ln != ""]
+else:
+    rows = list(csv.reader(io.StringIO(d), delimiter=","))
 h = rows[0]
 def cv(x):
     if mode == "tsv" and x == "NULL": return None
@@ -102,11 +113,21 @@ print(json.dumps([{h[i]: cv(r[i]) if i < len(r) else None for i in range(len(h))
 TXF="${ZAP_STUDIO_TX:-$HOME/.config/zap-studio/tx.active}"
 BR="$(dirname "$0")/bridge.py"
 bcall() { python3 "$BR" call "$@"; }
+# engines without a CLI (HTTP / wire protocols) live in engines.py; the password goes through the environment
+EN="$(dirname "$0")/engines.py"
+is_eng() { case "$DRV" in chhttp|elasticsearch|trino|bigquery|snowflake|redis|mongo|mssql) return 0 ;; esac; return 1; }
+eng() { ZE_QUERY_ID="${ZAP_JOB_TAG:+zapjob-$ZAP_JOB_TAG}" ZE_HOST="$CH" ZE_PORT="$CP" ZE_DB="$CD" ZE_USER="$CU" ZE_PASS="$CW" ZE_TLS="$TLS" python3 "$EN" "$DRV" "$@"; }
+engq() { # engq QUERY -> Lattice JSON
+  f=$(mktemp); printf '%s\n' "$1" > "$f"
+  o=$(eng sql "$f" 2>"$f.err") && printf '%s' "$o" | wrapj || errj "$(cat "$f.err")"
+  rm -f "$f" "$f.err"
+}
+pingq() { case "$DRV" in redis) echo "PING" ;; mongo) echo "ping" ;; elasticsearch) echo "GET /" ;; *) echo "SELECT 1 AS ok" ;; esac; }
 # SSH tunnel for this connection: the bridge keeps `ssh -N -L` alive; the driver then talks to 127.0.0.1:LOCAL
 conn_prep() {
   [ -n "$SSH" ] || return 0
   case "$DRV" in sqlite|duckdb|lattice) return 0 ;; esac
-  rp="$SRP"; [ -n "$rp" ] || case "$DRV" in postgres) rp=5432 ;; mysql) rp=3306 ;; clickhouse) rp=9000 ;; esac
+  rp="$SRP"; [ -n "$rp" ] || case "$DRV" in postgres) rp=5432 ;; mysql) rp=3306 ;; clickhouse) rp=9000 ;; chhttp) rp=8123 ;; mssql) rp=1433 ;; redis) rp=6379 ;; mongo) rp=27017 ;; elasticsearch) rp=9200 ;; trino) rp=8080 ;; esac
   lp=$(( 20000 + $(printf '%s' "$SRH:$rp:$SSH" | cksum | cut -d' ' -f1) % 20000 ))
   case "$(bcall list 2>/dev/null)" in *"tun_$lp|"*) ;; *) bcall tunnel_open "tun_$lp" "$SSH $lp:${SRH:-127.0.0.1}:$rp" >/dev/null 2>&1 ;; esac
   CH=127.0.0.1; CP=$lp
@@ -132,9 +153,10 @@ sqlj() {
     postgres)
       o=$(PGPASSWORD="$CW" psql -h "${CH:-127.0.0.1}" -p "${CP:-5432}" -U "${CU:-postgres}" -d "${CD:-postgres}" -X -q --csv -c "$1" 2>&1) && printf '%s' "$o" | tabj csv | wrapj || errj "$o" ;;
     mysql)
-      o=$(MYSQL_PWD="$CW" mysql $MYSSL -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" ${CD:+"$CD"} -B --raw -e "$1" 2>&1) && printf '%s' "$o" | tabj tsv | wrapj || errj "$o" ;;
+      o=$(MYSQL_PWD="$CW" mysql --comments $MYSSL -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" ${CD:+"$CD"} -B -e "$1" 2>&1) && printf '%s' "$o" | tabj tsv | wrapj || errj "$o" ;;
     clickhouse)
       o=$(clickhouse-client $CHSEC --host "${CH:-127.0.0.1}" --port "${CP:-9000}" --user "${CU:-default}" --password "$CW" ${CD:+-d "$CD"} --output_format_json_quote_64bit_integers=0 --format JSONEachRow -q "$1" 2>&1) && { printf '%s' "$o" | jq -sc '.' | wrapj; } || errj "$o" ;;
+    chhttp|elasticsearch|trino|bigquery|snowflake|redis|mongo|mssql) engq "$1" ;;
     *) errj "unknown driver $DRV" ;;
   esac
 }
@@ -149,21 +171,28 @@ tparts() {
   SC=${r##*.}; r2=${r%.*}; [ "$r2" = "$r" ] && r2=""
   DBN=${r2##*.}
 }
+# show system objects (pg_catalog, information_schema, mysql, system, sqlite_*) in the explorer: ZAP_STUDIO_SYSF holds 1 when on
+SYSF="${ZAP_STUDIO_SYSF:-$HOME/.config/zap-studio/showsys}"
+sysobj_on() { [ "$(head -1 "$SYSF" 2>/dev/null)" = 1 ]; }
+nosys() { if sysobj_on; then cat; else grep -vixE "$1"; fi; }
 cat_dbs() {
   case "$DRV" in
     lattice) q "SHOW DATABASES;" | jq -r '.result.databases[]?' 2>/dev/null ;;
     sqlite|duckdb) echo main ;;
     postgres) col1 "SELECT current_database()" ;;
-    mysql|clickhouse) col1 "SHOW DATABASES" ;;
+    mysql) col1 "SHOW DATABASES" | nosys 'information_schema|mysql|performance_schema|sys' ;;
+    clickhouse) col1 "SHOW DATABASES" | nosys 'system|information_schema' ;;
+    chhttp|elasticsearch|trino|bigquery|snowflake|redis|mongo|mssql) eng dbs 2>/dev/null ;;
   esac
 }
 cat_schemas() {
   case "$DRV" in
     lattice) q "SHOW SCHEMAS FROM $1;" | jq -r '.result.schemas[]?' 2>/dev/null ;;
     sqlite) echo main ;;
-    duckdb) col1 "SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ('information_schema','pg_catalog') ORDER BY 1" ;;
-    postgres) col1 "SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ('pg_catalog','information_schema') AND schema_name NOT LIKE 'pg_toast%' ORDER BY 1" ;;
+    duckdb) col1 "SELECT schema_name FROM information_schema.schemata ORDER BY 1" | nosys 'information_schema|pg_catalog' ;;
+    postgres) col1 "SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT LIKE 'pg_toast%' ORDER BY 1" | nosys 'pg_catalog|information_schema' ;;
     mysql|clickhouse) echo "$1" ;;
+    chhttp|elasticsearch|trino|bigquery|snowflake|redis|mongo|mssql) eng schemas "$1" 2>/dev/null ;;
   esac
 }
 # object-type filter of the explorer (all | tables | views), written by tools.sh typef_set
@@ -174,6 +203,8 @@ cat_views() {
     sqlite) col1 "SELECT name FROM sqlite_master WHERE type = 'view' ORDER BY 1" ;;
     duckdb|postgres|mysql) col1 "SELECT table_name FROM information_schema.tables WHERE table_schema='$(sq "$SC")' AND table_type = 'VIEW' ORDER BY 1" ;;
     clickhouse) col1 "SELECT name FROM system.tables WHERE database='$(sq "$SC")' AND engine LIKE '%View' ORDER BY 1" ;;
+    chhttp) engq "SELECT name FROM system.tables WHERE database='$(sq "$SC")' AND engine LIKE '%View' ORDER BY 1" | jq -r '.result.result[]? | .name' ;;
+    trino|snowflake|bigquery|mssql) col1 "SELECT table_name FROM information_schema.tables WHERE table_schema='$(sq "$SC")' AND table_type = 'VIEW' ORDER BY 1" ;;
   esac
 }
 cat_tables_f() {
@@ -188,7 +219,7 @@ cat_tables_f() {
 CACHE="${ZAP_STUDIO_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/zap-studio/schema}"
 cached() { # cached KIND FN ARG
   ttl="${ZAP_STUDIO_CACHE_TTL:-300}"
-  an=$(head -1 "$ACTIVE" 2>/dev/null); tf=$(cat "$TYPEF" 2>/dev/null)
+  an=$(head -1 "$ACTIVE" 2>/dev/null); tf="$(cat "$TYPEF" 2>/dev/null)$(head -1 "$SYSF" 2>/dev/null)"
   key=$(printf '%s|%s|%s|%s|%s|%s' "$an" "$DRV" "$CF" "$CD" "$3" "$tf" | cksum | cut -d' ' -f1)
   f="$CACHE/$1.$key"
   if [ "$ttl" -ge 60 ] && [ -s "$f" ] && [ -z "$(find "$f" -mmin +$((ttl / 60)) 2>/dev/null)" ]; then cat "$f"; return; fi
@@ -201,10 +232,11 @@ cat_tables() {
   tparts "$1.x"
   case "$DRV" in
     lattice) q "SHOW TABLES FROM $1;" | jq -r '.result.tables[]?' 2>/dev/null ;;
-    sqlite) col1 "SELECT name FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY 1" ;;
+    sqlite) col1 "SELECT name FROM sqlite_master WHERE type IN ('table','view') ORDER BY 1" | nosys 'sqlite_.*' ;;
     duckdb|postgres) col1 "SELECT table_name FROM information_schema.tables WHERE table_schema='$(sq "$SC")' ORDER BY 1" ;;
     mysql) col1 "SELECT table_name FROM information_schema.tables WHERE table_schema='$(sq "$SC")' ORDER BY 1" ;;
     clickhouse) col1 "SELECT name FROM system.tables WHERE database='$(sq "$SC")' ORDER BY 1" ;;
+    chhttp|elasticsearch|trino|bigquery|snowflake|redis|mongo|mssql) eng tables "$1" 2>/dev/null ;;
   esac
 }
 cat_columns() {
@@ -215,6 +247,7 @@ cat_columns() {
     duckdb|postgres) nty "SELECT column_name AS name, data_type AS type FROM information_schema.columns WHERE table_schema='$(sq "${SC:-public}")' AND table_name='$(sq "$TB")' ORDER BY ordinal_position" ;;
     mysql) nty "SELECT column_name AS name, data_type AS type FROM information_schema.columns WHERE table_schema='$(sq "$SC")' AND table_name='$(sq "$TB")' ORDER BY ordinal_position" ;;
     clickhouse) nty "SELECT name AS name, type AS type FROM system.columns WHERE database='$(sq "$SC")' AND table='$(sq "$TB")'" ;;
+    chhttp|elasticsearch|trino|bigquery|snowflake|redis|mongo|mssql) eng columns "$1" 2>/dev/null ;;
   esac
 }
 
@@ -254,6 +287,15 @@ order_of() {
 # ---- ER model, snippets, audit, imports ------------------------------------------------------------------
 SNIPS="${ZAP_STUDIO_SNIPPETS:-$HOME/.config/zap-studio/snippets}"
 AUDIT="${ZAP_STUDIO_AUDIT:-$HOME/.local/share/zap-studio/audit.log}"
+# audit lines never keep credentials: url passwords, password = '..' assignments, IDENTIFIED BY / PASSWORD '..' (port of the Rust redact_audit_sql)
+redact() {
+  sed -E \
+    -e 's#(://[^:/@[:space:]]+:)[^@[:space:]]+@#\1[redacted]@#Ig' \
+    -e "s#\b(password|passwd|pwd|secret|token|api[_-]?key)\b([[:space:]]*=[[:space:]]*)(['\"])[^'\"]*['\"]?#\1\2\3[redacted]\3#Ig" \
+    -e "s#(IDENTIFIED[[:space:]]+BY[[:space:]]+)('[^']*'|\"[^\"]*\")#\1[redacted]#Ig" \
+    -e "s#\b(PASSWORD[[:space:]]+)('[^']*'|\"[^\"]*\")#\1[redacted]#Ig"
+}
+audit_rotate() { [ -f "$AUDIT" ] && [ "$(wc -c < "$AUDIT")" -gt 5242880 ] && mv -f "$AUDIT" "$AUDIT.1"; return 0; }
 safe_name() { printf '%s' "$1" | tr -c 'A-Za-z0-9_-' '_'; }
 ensure_snips() {
   [ -d "$SNIPS" ] && return 0
@@ -277,8 +319,63 @@ er_edges() {
 
 case "${1:-}" in
   ping)
-    if [ "$DRV" = lattice ]; then intent --kind chat.ping; else sqlj "SELECT 1 AS ok"; fi ;;
-  status) if [ "$DRV" = lattice ]; then intent --kind zap.status; else sqlj "SELECT 1 AS ok"; fi ;;
+    if [ "$DRV" = lattice ]; then intent --kind chat.ping; else sqlj "$(pingq)"; fi ;;
+  status) if [ "$DRV" = lattice ]; then intent --kind zap.status; else sqlj "$(pingq)"; fi ;;
+  structure) . "$(dirname "$0")/structure.sh"; structure_main "$2" ;;
+  ddl) . "$(dirname "$0")/structure.sh"; structure_main "$2" | awk '/^DDL$/ { on = 1; next } on' ;;
+  props) . "$(dirname "$0")/structure.sh"; structure_main "$2" | awk '/^INDEXES$/ { exit } { print }' ;;
+  oauth_url|oauth_open|oauth_set)
+    # browser OAuth (bigquery / snowflake): oauth_url prints the authorize URL, oauth_open opens it in the browser, oauth_set FILE stores the pasted token
+    OF="${ZAP_STUDIO_OAUTH:-${XDG_CONFIG_HOME:-$HOME/.config}/zap-studio/oauth}"
+    case "$DRV" in
+      bigquery) KEY=BIGQUERY_ACCESS_TOKEN
+        cid="${ZAP_GOOGLE_CLIENT_ID:-${GOOGLE_CLIENT_ID:-}}"; red="${ZAP_OAUTH_REDIRECT_URI:-http://localhost}"
+        pct() { python3 -c 'import sys,urllib.parse as u; print(u.quote(sys.argv[1], safe="-_.~"))' "$1"; }
+        URL=""; [ -n "$cid" ] && URL="https://accounts.google.com/o/oauth2/v2/auth?response_type=token&client_id=$(pct "$cid")&redirect_uri=$(pct "$red")&scope=$(pct https://www.googleapis.com/auth/bigquery)&prompt=consent" ;;
+      snowflake) KEY=SNOWFLAKE_TOKEN; URL="https://app.snowflake.com/" ;;
+      *) echo "OAuth is for BigQuery and Snowflake connections: activate one first"; exit 0 ;;
+    esac
+    case "$1" in
+      oauth_url) [ -n "$URL" ] && echo "$URL" || echo "BigQuery OAuth needs ZAP_GOOGLE_CLIENT_ID (installed-app client) and optionally ZAP_OAUTH_REDIRECT_URI" ;;
+      oauth_open)
+        [ -n "$URL" ] || { echo "BigQuery OAuth needs ZAP_GOOGLE_CLIENT_ID (installed-app client) and optionally ZAP_OAUTH_REDIRECT_URI"; exit 0; }
+        if [ -n "${ZAP_STUDIO_OPEN:-}" ]; then "$ZAP_STUDIO_OPEN" "$URL" >/dev/null 2>&1 &
+        else for b in firefox xdg-open gio sensible-browser; do command -v "$b" >/dev/null 2>&1 && { if [ "$b" = gio ]; then setsid gio open "$URL" >/dev/null 2>&1 & else setsid "$b" "$URL" >/dev/null 2>&1 & fi; break; }; done; fi
+        echo "opened OAuth ($DRV): $URL - then palette: OAuth: paste token" ;;
+      oauth_set)
+        T=$(head -1 "$2" | tr -d '\r\n '); [ -n "$T" ] || { echo "empty token"; exit 0; }
+        mkdir -p "$(dirname "$OF")"; { [ -f "$OF" ] && grep -v "^$KEY=" "$OF"; printf '%s=%s\n' "$KEY" "$T"; } > "$OF.new" && mv "$OF.new" "$OF"; chmod 600 "$OF"
+        echo "$KEY stored in $OF" ;;
+    esac ;;
+  data_compare)
+    # data_compare LEFT RIGHT (db.schema.table paths on the ACTIVE connection): <=500 rows per side keyed by primary key, rows diffed as - / + / ~
+    conn_prep
+    case "$DRV" in redis|mongo|elasticsearch|bigquery|snowflake|trino) echo '{"ok":false,"kind":"zap.error","error":"data compare is not available for this driver"}'; exit 0 ;; esac
+    qn() { tparts "$1"; case "$DRV" in
+      mysql|clickhouse|chhttp) if [ -n "$SC" ]; then printf '`%s`.`%s`' "$SC" "$TB"; else printf '`%s`' "$TB"; fi ;;
+      sqlite) printf '"%s"' "$TB" ;;
+      mssql) printf '[%s].[%s]' "$SC" "$TB" ;;
+      *) if [ -n "$SC" ] && [ "$SC" != main ]; then printf '"%s"."%s"' "$SC" "$TB"; else printf '"%s"' "$TB"; fi ;; esac; }
+    pks() { tparts "$1"; case "$DRV" in
+      sqlite) col1 "SELECT name FROM pragma_table_info('$(sq "$TB")') WHERE pk > 0 ORDER BY pk" ;;
+      postgres|mysql) col1 "SELECT kcu.column_name AS name FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON kcu.constraint_name = tc.constraint_name AND kcu.table_schema = tc.table_schema AND kcu.table_name = tc.table_name WHERE tc.constraint_type = 'PRIMARY KEY' AND tc.table_schema = '$(sq "${SC:-public}")' AND tc.table_name = '$(sq "$TB")' ORDER BY kcu.ordinal_position" ;;
+      duckdb) col1 "SELECT unnest(constraint_column_names) AS name FROM duckdb_constraints() WHERE constraint_type = 'PRIMARY KEY' AND schema_name = '$(sq "${SC:-main}")' AND table_name = '$(sq "$TB")'" ;;
+      clickhouse|chhttp) col1 "SELECT name FROM system.columns WHERE database = '$(sq "$SC")' AND table = '$(sq "$TB")' AND is_in_primary_key ORDER BY position" ;; esac; }
+    side() { # side PATH -> JSON array of up to 500 rows
+      P=$(pks "$1" | paste -sd, -); O=${P:-1}; Q=$(qn "$1")
+      case "$DRV" in mssql) sqlj "SELECT TOP 500 * FROM $Q ORDER BY $O" ;; *) sqlj "SELECT * FROM $Q ORDER BY $O LIMIT 500" ;; esac | jq -c '.result.result // []'; }
+    PL=$(pks "$2" | jq -R . | jq -sc .); L=$(side "$2"); R=$(side "$3")
+    [ "$(printf '%s' "$L" | jq 'length' 2>/dev/null)" ] 2>/dev/null || { errj "could not read $2"; exit 0; }
+    jq -n -c --argjson L "$L" --argjson R "$R" --argjson pk "${PL:-[]}" '
+      def key($r; $i): if ($pk | length) > 0 then [$pk[] as $c | ($r[$c] | tostring)] | join("|") else "#\($i + 1)" end;
+      def prev($r): [$r | to_entries[:6][] | "\(.key)=\(.value)"] | join(", ");
+      def idx($a): reduce range(0; $a | length) as $i ({}; . + {(key($a[$i]; $i)): {d: ($a[$i] | tojson), p: prev($a[$i])}});
+      (idx($L)) as $l | (idx($R)) as $r
+      | ([$l | keys[] | select($r[.] == null) | {change: "-", key: ., left: $l[.].p, right: ""}]
+       + [$r | keys[] | select($l[.] == null) | {change: "+", key: ., left: "", right: $r[.].p}]
+       + [$l | keys[] | select($r[.] != null and $r[.].d != $l[.].d) | {change: "~", key: ., left: $l[.].p, right: $r[.].p}])
+      | if length == 0 then [{change: "=", key: "identical in the compared sample", left: "\($L | length) rows", right: "\($R | length) rows"}] else . end' | wrapj ;;
+  browse) conn_prep; if is_eng; then eng browse "$2"; fi ;;
   dump_db|restore_db)
     # dump_db FILE [schema]  /  restore_db FILE: FILE holds the dump path on its first line
     P=$(head -1 "$2")
@@ -312,9 +409,11 @@ case "${1:-}" in
     fi ;;
   dba_list)
     # DBA views for the active driver (dba.sql sections "## driver view") as palette lines
-    awk -v d="$DRV" '/^## / { if ($2 == d) { v = $3; l = v; gsub("-", " ", l); print "DBA: " d " " l "|click:dba." v "|" } }' "$(dirname "$0")/dba.sql" ;;
+    d="$DRV"; [ "$d" = chhttp ] && d=clickhouse
+    awk -v d="$d" '/^## / { if ($2 == d) { v = $3; l = v; gsub("-", " ", l); print "DBA: " d " " l "|click:dba." v "|" } }' "$(dirname "$0")/dba.sql" ;;
   dba_sql)
-    awk -v d="$DRV" -v v="$2" '/^## / { on = ($2 == d && $3 == v); next } on { print }' "$(dirname "$0")/dba.sql" ;;
+    d="$DRV"; [ "$d" = chhttp ] && d=clickhouse
+    awk -v d="$d" -v v="$2" '/^## / { on = ($2 == d && $3 == v); next } on { print }' "$(dirname "$0")/dba.sql" ;;
   tx_state) [ -f "$TXF" ] && echo manual || echo auto ;;
   tx_begin)
     conn_prep
@@ -322,7 +421,7 @@ case "${1:-}" in
     case "$DRV" in
       sqlite) bcall sql_open tx sqlite3 -json "$CF" >/dev/null ;;
       postgres) bcall sql_open tx "PGPASSWORD=$CW" ${TLS:+"PGSSLMODE=$TLS"} psql -h "${CH:-127.0.0.1}" -p "${CP:-5432}" -U "${CU:-postgres}" -d "${CD:-postgres}" -X -q --csv >/dev/null ;;
-      mysql) bcall sql_open tx "MYSQL_PWD=$CW" mysql $MYSSL -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" ${CD:+"$CD"} -B --raw >/dev/null ;;
+      mysql) bcall sql_open tx "MYSQL_PWD=$CW" mysql --comments $MYSSL -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" ${CD:+"$CD"} -B >/dev/null ;;
       *) echo "manual transactions are not supported by the $DRV driver (sqlite, postgres, mysql only)"; exit 0 ;;
     esac
     o=$(bcall sql_run tx "BEGIN;")
@@ -332,14 +431,52 @@ case "${1:-}" in
     w=COMMIT; [ "$1" = tx_rollback ] && w=ROLLBACK
     o=$(bcall sql_run tx "$w;"); bcall sql_close tx >/dev/null; rm -f "$TXF"
     echo "$w done"; [ -n "$o" ] && echo "$o" ;;
+  job_start)
+    # job_start FILE [txn|rollback]: run `exec FILE` in the background (own process group) and wait up to ZAP_JOB_WAIT ms
+    # (default 150) so quick statements finish without a UI round trip; prints done | running
+    J="${ZAP_STUDIO_JOB:-${TMPDIR:-/tmp}/zap_studio_job}"
+    rm -rf "$J"; mkdir -p "$J"; cp "$2" "$J/q.sql"; id="$$"; : > "$J/id"; echo "$id" > "$J/id"
+    ( ZAP_JOB_TAG="$id" setsid sh -c 'sh "$0" exec "$1" ${2:-} > "$3/out.part" 2>&1; mv "$3/out.part" "$3/out"' "$0" "$J/q.sql" "${3:-}" "$J" >/dev/null 2>&1 & echo $! > "$J/pid" ) 
+    w="${ZAP_JOB_WAIT:-150}"; k=0
+    while [ "$k" -lt "$w" ]; do [ -f "$J/out" ] && break; sleep 0.02; k=$((k + 20)); done
+    [ -f "$J/out" ] && echo done || echo running ;;
+  job_poll)
+    J="${ZAP_STUDIO_JOB:-${TMPDIR:-/tmp}/zap_studio_job}"
+    [ -f "$J/out" ] && echo done || { [ -f "$J/q.sql" ] && echo running || echo none; } ;;
+  job_out)
+    J="${ZAP_STUDIO_JOB:-${TMPDIR:-/tmp}/zap_studio_job}"
+    cat "$J/out" 2>/dev/null ;;
+  job_cancel)
+    # stop the client (own process group) and, where the engine keeps running the statement, cancel it server side
+    J="${ZAP_STUDIO_JOB:-${TMPDIR:-/tmp}/zap_studio_job}"
+    [ -f "$J/q.sql" ] || { echo "nothing is running"; exit 0; }
+    [ -f "$J/out" ] && { echo "query already finished"; exit 0; }
+    pid=$(cat "$J/pid" 2>/dev/null); tag=$(cat "$J/id" 2>/dev/null)
+    conn_prep
+    case "$DRV" in
+      postgres) PGPASSWORD="$CW" psql -h "${CH:-127.0.0.1}" -p "${CP:-5432}" -U "${CU:-postgres}" -d "${CD:-postgres}" -X -q -At -c "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE query LIKE '%zap-job:$tag%' AND pid <> pg_backend_pid()" >/dev/null 2>&1 ;;
+      mysql) for i in $(MYSQL_PWD="$CW" mysql $MYSSL -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" -N -B -e "SELECT id FROM information_schema.processlist WHERE info LIKE '%zap-job:$tag%' AND id <> connection_id()" 2>/dev/null); do MYSQL_PWD="$CW" mysql $MYSSL -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" -e "KILL QUERY $i" >/dev/null 2>&1; done ;;
+      chhttp) printf "KILL QUERY WHERE query_id = 'zapjob-%s' ASYNC\n" "$tag" > "$J/kill.sql"; ZAP_JOB_TAG="" eng sql "$J/kill.sql" >/dev/null 2>&1 ;;
+      clickhouse) clickhouse-client $CHSEC --host "${CH:-127.0.0.1}" --port "${CP:-9000}" --user "${CU:-default}" --password "$CW" -q "KILL QUERY WHERE query LIKE '%zap-job:$tag%' AND query NOT LIKE 'KILL%' ASYNC" >/dev/null 2>&1 ;;
+    esac
+    [ -n "$pid" ] && kill -TERM -- "-$pid" 2>/dev/null
+    sleep 0.1
+    [ -f "$J/out" ] || { rm -f "$J/out.part"; printf '0\n{"ok":false,"error":"query cancelled"}\n' > "$J/out"; }
+    echo cancelled ;;
   exec)
     TXN=""; RB=""; [ "${3:-}" = txn ] && TXN=1; [ "${3:-}" = rollback ] && { TXN=1; RB=1; }
     t0=$(now)
-    { mkdir -p "$(dirname "$AUDIT")"; printf '%s\t%s\t%s\t%s\n' "$(date +%FT%T)" "$(cat "$ACTIVE" 2>/dev/null | head -1)" "$DRV" "$(grep -v '^[[:space:]]*--' "$2" | tr '\n\t' '  ' | sed 's/  */ /g')" >> "$AUDIT"; } 2>/dev/null
+    { mkdir -p "$(dirname "$AUDIT")"; audit_rotate; printf '%s\t%s\t%s\t%s\n' "$(date +%FT%T)" "$(cat "$ACTIVE" 2>/dev/null | head -1)" "$DRV" "$(grep -v '^[[:space:]]*--' "$2" | tr '\n\t' '  ' | sed 's/  */ /g' | redact)" >> "$AUDIT"; } 2>/dev/null
     sqltext=$(grep -v '^[[:space:]]*--' "$2")
     printf '%s' "$sqltext" | grep -qiE '^[[:space:]]*(create|alter|drop|rename)[[:space:]]' && rm -rf "$CACHE"
     [ -n "$TXN" ] && { [ "$DRV" = lattice ] && sqltext="BEGIN; $sqltext" || sqltext="BEGIN; $sqltext $([ -n "$RB" ] && echo ROLLBACK || echo COMMIT);"; }
-    out=$(sqlj "$sqltext")
+    # the marker lets job_cancel find the server-side query; only engines that take comments and have a kill path get it
+    case "$DRV" in postgres|mysql|clickhouse) [ -n "${ZAP_JOB_TAG:-}" ] && sqltext="/* zap-job:$ZAP_JOB_TAG */ $sqltext" ;; esac
+    case "$(printf '%s' "$sqltext" | sed 's#^/\* zap-job:[^*]* \*/ ##')" in
+      "@data_compare "*) a=$(printf '%s' "$sqltext" | sed 's#^.*@data_compare ##' | tr -d ';'); out=$(sh "$0" data_compare $a) ;;
+      "@fanout"*) ff=$(mktemp); grep -v '^@fanout' "$2" > "$ff"; out=$(sh "$0" fanout "$ff"); rm -f "$ff" ;;
+      *) out=$(sqlj "$sqltext") ;;
+    esac
     t1=$(now)
     echo $(( (t1 - t0) / 1000000 ))
     printf '%s\n' "$out"
@@ -376,6 +513,8 @@ case "${1:-}" in
   tables) cached tables cat_tables_f "$2" ;;
   columns) cached columns cat_columns "$2" ;;
   cache_clear) rm -rf "$CACHE"; echo cleared ;;
+  sysobj_get) if sysobj_on; then echo on; else echo off; fi ;;
+  sysobj_toggle) mkdir -p "$(dirname "$SYSF")"; if sysobj_on; then echo 0 > "$SYSF"; echo off; else echo 1 > "$SYSF"; echo on; fi; rm -rf "$CACHE" ;;
   er)
     # er DB.SCHEMA -> `T|table|col:type,...` per table (max 16) then `E|table|col|reftable|refcol`
     tparts "$2.x"; n=0
@@ -461,7 +600,32 @@ PYEOF
   conn_active) [ -f "$ACTIVE" ] && head -1 "$ACTIVE" || true ;;
   conn_list)
     an=""; [ -f "$ACTIVE" ] && an=$(head -1 "$ACTIVE")
-    [ -f "$CONNS" ] && awk -F'|' -v a="$an" '{ printf "%s|%s|%s|%s|%s|%s|%s|%d|%s\n", $1, $2, $3, $4, $5, $6, $8, ($1 == a), $9 }' "$CONNS" ;;
+    PINS="${ZAP_STUDIO_PINS:-$(dirname "$CONNS")/pins}"; [ -f "$PINS" ] || PINS=/dev/null
+    [ -f "$CONNS" ] && awk -F'|' -v a="$an" 'NR == FNR { p[$0] = 1; next } { printf "%s|%s|%s|%s|%s|%s|%s|%d|%s|%d\n", $1, $2, $3, $4, $5, $6, $8, ($1 == a), $9, ($1 in p) }' "$PINS" "$CONNS" ;;
+  conn_dup)
+    # conn_dup NAME: copy a saved connection (password included) as NAME_copy, NAME_copy2, ...
+    [ -f "$CONNS" ] || { echo "no saved connections"; exit 0; }
+    old=$(awk -F'|' -v n="$2" '$1 == n { print; exit }' "$CONNS"); [ -n "$old" ] || { echo "no such connection: $2"; exit 0; }
+    nn="$2_copy"; i=2; while grep -q "^$nn|" "$CONNS"; do nn="$2_copy$i"; i=$((i + 1)); done
+    printf '%s\n' "$old" | awk -F'|' -v OFS='|' -v n="$nn" '{ $1 = n; print }' >> "$CONNS"; chmod 600 "$CONNS"; echo "$nn" ;;
+  conn_pin)
+    # conn_pin NAME: toggle the pin (fan-out target); pins live next to the connections file
+    PINS="${ZAP_STUDIO_PINS:-$(dirname "$CONNS")/pins}"; touch "$PINS"
+    if grep -qxF -- "$2" "$PINS"; then grep -vxF -- "$2" "$PINS" > "$PINS.new"; mv "$PINS.new" "$PINS"; echo "unpinned $2"; else printf '%s\n' "$2" >> "$PINS"; echo "pinned $2"; fi ;;
+  fanout)
+    # fanout FILE: run the SQL in FILE on every pinned connection, one summary row per connection
+    PINS="${ZAP_STUDIO_PINS:-$(dirname "$CONNS")/pins}"
+    [ -s "$PINS" ] || { errj "pin at least one connection (Pin in the connection dialog) for fan-out"; exit 0; }
+    rows=""; af=$(mktemp)
+    while IFS= read -r nm; do
+      [ -n "$nm" ] || continue; printf '%s\n' "$nm" > "$af"
+      t0=$(date +%s%N); o=$(ZAP_STUDIO_ACTIVE="$af" sh "$0" exec "$2" 2>&1); ms=$(( ($(date +%s%N) - t0) / 1000000 ))
+      st=$(printf '%s' "$o" | jq -r 'if .ok == false then "error: " + ((.error // .message // "failed") | tostring | .[0:90]) else "ok" end' 2>/dev/null || echo "error: $(printf '%s' "$o" | head -c 80)")
+      n=$(printf '%s' "$o" | jq -r '(.result.result // []) | length' 2>/dev/null || echo 0)
+      dr=$(awk -F'|' -v n="$nm" '$1 == n { print $2; exit }' "$CONNS")
+      rows=$(printf '%s\n{"connection":"%s","driver":"%s","status":"%s","rows":"%s","ms":"%s"}' "$rows" "$nm" "${dr:-lattice}" "$(printf '%s' "$st" | sed 's/"/\\"/g')" "$n" "$ms")
+    done < "$PINS"
+    rm -f "$af"; printf '%s\n' "$rows" | jq -cs '.' | wrapj ;;
   conn_get) [ -f "$CONNS" ] && awk -F'|' -v n="$2" '$1 == n { printf "%s|%s|%s|%s|%s|%s|%s|%s\n", $1, $2, $3, $4, $5, $6, $8, $9; exit }' "$CONNS" ;;
   conn_role) [ -n "$ROLE" ] && echo "$ROLE" || echo admin ;;
   conn_save)
@@ -482,7 +646,7 @@ PYEOF
   conn_test)
     # FILE holds one record; run SELECT 1 with it (nothing is saved)
     apply_rec "$(head -1 "$2")"
-    if [ "$DRV" = lattice ]; then intent --kind chat.ping; else sqlj "SELECT 1 AS ok"; fi ;;
+    if [ "$DRV" = lattice ]; then intent --kind chat.ping; else sqlj "$(pingq)"; fi ;;
   conn_use)
     mkdir -p "$(dirname "$ACTIVE")"
     if [ "$2" = "-" ]; then rm -f "$ACTIVE"; else printf '%s\n' "$2" > "$ACTIVE"; fi ;;

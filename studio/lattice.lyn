@@ -60,6 +60,39 @@ m/lattice
   ^run(str_concat("exec ", p))
 }
 
+/// background run (`lattice.sh job_start`): "done" when the statement finished within the grace period, else "running"
+.f/job_start(q: S, txf: I) > S / io,fs {
+  p := str_concat(tmpdir(), "/zap_studio_q.sql")
+  w := write_file(p, q)
+  m := ""
+  ?txf==1{ m = " txn" }
+  ^trim_nl(run(str_concat("job_start ", str_concat(p, m))))
+}
+.f/job_poll() > S / io { ^trim_nl(run("job_poll")) }
+/// same shape as `exec`: "<elapsed ms>\n<raw JSON line>"
+.f/job_out() > S / io { ^run("job_out") }
+.f/job_cancel() > S / io { ^trim_nl(run("job_cancel")) }
+
+/// what a double-click on a table shows: SELECT for SQL engines, the engine's own command otherwise
+.f/browse_sql(d: S, path: S) > S / io {
+  ?is_eng_drv(d)==1{
+    ?d!="mssql"{
+      ?d!="trino"{
+        ?d!="chhttp"{
+          ?d!="bigquery"{
+            ?d!="snowflake"{ ^str_concat(trim_nl(run(str_concat("browse ", path))), "\n") }
+          }
+        }
+      }
+    }
+    ?d=="bigquery"{ ^str_concat(trim_nl(run(str_concat("browse ", path))), ";\n") }
+    ?d=="snowflake"{ ^str_concat(trim_nl(run(str_concat("browse ", path))), ";\n") }
+    ?d=="trino"{ ^str_concat(trim_nl(run(str_concat("browse ", path))), ";\n") }
+    ?d=="mssql"{ ^str_concat(trim_nl(run(str_concat("browse ", path))), "\n") }
+  }
+  ^str_concat("SELECT * FROM ", str_concat(qname(d, path), " LIMIT 200;\n"))
+}
+
 .f/ms_of(out: S) > S { ^nth(out, 0) }
 
 .f/raw_of(out: S) > S {
@@ -108,16 +141,56 @@ m/lattice
 }
 .f/hist_list() > S / io { ^trim_nl(run("hist_list")) }
 
-/// persisted theme: 0 dark, 1 light
+/// persisted theme: 0 dark, 1 light, 2 a user theme file (see theme_name)
 .f/theme_get() > I / io {
-  ?trim_nl(run("theme_get"))=="1"{ ^1 }
-  ^0
+  t := trim_nl(run("theme_get"))
+  ?t=="1"{ ^1 }
+  ?t=="0"{ ^0 }
+  ?str_len(t)==0{ ^0 }
+  ^2
+}
+.f/theme_name() > S / io {
+  t := trim_nl(run("theme_get"))
+  ?t=="1"{ ^"" }
+  ?t=="0"{ ^"" }
+  ^t
 }
 .f/theme_set(t: I) > S / io { ^run(str_concat("theme_set ", str_int(t))) }
+.f/theme_set_name(n: S) > S / io { ^run(str_concat("theme_set ", n)) }
+/// `from to` colour pairs of a user theme file (themes/NAME.toml); "#extends light" marks a light base
+.f/theme_pairs(n: S) > S / io { ^trim_nl(tool(str_concat("theme_pairs ", n))) }
+
+/// ---- structure, properties, system objects, OAuth, persona, recent tables, sync, brain ------------------------------
+
+.f/structure(path: S) > S / io { ^trim_nl(run(str_concat("structure ", path))) }
+.f/props(path: S) > S / io { ^trim_nl(run(str_concat("props ", path))) }
+.f/ddl_text(path: S) > S / io { ^trim_nl(run(str_concat("ddl ", path))) }
+.f/sysobj_toggle() > S / io { ^trim_nl(run("sysobj_toggle")) }
+.f/sysobj_get() > S / io { ^trim_nl(run("sysobj_get")) }
+.f/conn_dup(n: S) > S / io { ^trim_nl(run(str_concat("conn_dup ", n))) }
+.f/conn_pin(n: S) > S / io { ^trim_nl(run(str_concat("conn_pin ", n))) }
+.f/oauth(c: S) > S / io { ^trim_nl(run(c)) }
+.f/persona() > S / io { ^trim_nl(tool("persona_get")) }
+.f/kv(text: S, key: S) > S {
+  n := nlines(text)
+  k := 0
+  ln := ""
+  pre := str_concat(key, "=")
+  @k<n{
+    ln = nth(text, k)
+    ?str_slice(ln, 0, str_len(pre))==pre{ ^str_slice(ln, str_len(pre), str_len(ln)) }
+    k = k + 1
+  }
+  ^""
+}
+.f/recent_tables() > S / io { ^trim_nl(tool("rt_list")) }
+.f/rt_add(path: S) > S / io,fs { ^trim_nl(tools_text("rt_add", path)) }
+.f/sync(c: S) > S / io { ^trim_nl(tool(c)) }
+.f/brain_ask(q: S) > S / io,fs { ^trim_nl(tools_text("brain_ask", q)) }
 
 /// command palette entries: `label|event|hint` per line (built-in ones; snippets are appended by `cmd_list`)
 .f/cmd_base() > S {
-  ^"Run query|click:run|Ctrl R\nRun all statements|click:script|Ctrl Shift Enter\nExplain query|click:explain|\nFormat SQL|click:fmt|Ctrl Alt L\nNew console|click:tabnew|Ctrl T\nOpen SQL file|click:open|Ctrl O\nSave SQL file|click:save|Ctrl S\nConnections|click:connect|\nConnect or refresh|click:refresh|\nToggle explorer|click:tool.explorer|\nToggle light / dark theme|click:theme|\nCopy results as TSV|click:copy|\nShow raw JSON|click:rtab.1|\nShow query history|click:rtab.2|\nChart results|click:rtab.3|\nShow ER diagram|click:er|\nExport CSV|click:xcsv|\nExport JSON|click:xjson|\nCopy as CSV|click:ccsv|\nCopy as JSON|click:cjson|\nCopy as INSERT statements|click:cins|\nNext page|click:pgnext|\nPrevious page|click:pgprev|\nPage size|click:pgsize|\nMask PII in results|click:mask|\nSave query as snippet|click:snipsave|\nImport CSV as SQL|click:impcsv|\nImport DataGrip connections|click:dgimport|\nExport audit log (CSV)|click:auditx|\nGit: status|click:gitst|\nGit: diff|click:gitdiff|\nGit: log|click:gitlog|\nGit: blame current file|click:gitblame|\nGit: stage all|click:gitadd|\nGit: unstage all|click:gitreset|\nGit: commit|click:gitcommit|\nGit: pull|click:gitpull|\nGit: push|click:gitpush|\nSearch in project|click:search|\nRun shell command|click:shcmd|\nOpen terminal here|click:termhere|\nBookmark current query|click:bmadd|\nRun all in a transaction|click:txn|\nShow output panel|click:rtab.5|\nTerminal: start|click:b.tstart|\nTerminal: type a line|click:bp.tsend|\nTerminal: show screen|click:b.tscreen|\nLSP: start a language server|click:bp.lspstart|\nLSP: diagnostics for the current file|click:b.lspdiag|\nLSP: hover at line:col|click:bp.lsphover|\nLSP: completions at line:col|click:bp.lspcomp|\nDebugger: start an adapter|click:bp.dapstart|\nDebugger: send a DAP request|click:bp.dapreq|\nDebugger: show events|click:b.dapev|\nNeovim: start on the current file|click:b.nvstart|\nNeovim: send keys|click:bp.nvkeys|\nNeovim: evaluate an expression|click:bp.nveval|\nNeovim: buffer into the editor|click:b.nvbuf|\nBridge: list sessions|click:b.blist|\nCopy as Markdown|click:cmd|\nRead-only mode (toggle)|click:rotoggle|\nHelp|click:help|\nCreate object (table, index, view, schema)|click:bp.mkobj|\nQuery: save to a file|click:bp.qsave|\nMigration: save the current query|click:bp.msave|\nMigration: status|click:mig.status|\nMigration: dry run of the latest (rolled back)|click:mig.dry|\nMigration: apply the latest (transaction)|click:mig.apply|\nConnections: export pack (no passwords)|click:bp.packx|\nConnections: import pack|click:bp.packi|\nCopy as SQL dump|click:dump|\nCollapse the navigator|click:collapse|\nTable: filter rows (WHERE)|click:bp.twhere|\nTable: order by|click:bp.torder|\nChart: switch bars / line / share|click:chartk|\nTransaction: begin (manual commit)|click:tx.begin|\nTransaction: commit|click:tx.commit|\nTransaction: rollback|click:tx.rollback|\nEdits: stage cell edits (toggle)|click:stg|\nEdits: show pending|click:pend.show|\nEdits: apply pending (transaction)|click:pend.apply|\nEdits: discard pending|click:pend.discard|\nEdits: undo the last pending change|click:pend.undo|\nEdits: paste clipboard rows as INSERTs|click:pend.paste|\nDBA: Quality strip (nulls, distinct, min / max)|click:dba.quality|\nDBA: Cost / bytes hints from the explain output|click:dba.cost|\nDBA: Replication lag (CDC) SQL|click:dba.cdc|\nDBA: Privilege audit for a role|click:bp.audit|\nDBA: Kill a session by id|click:bp.kill|\nDBA: Cancel a running query by id|click:bp.cancel|\nDBA: Kill the session in the selected row|click:dba.killrow|\nDBA: Maintenance - vacuum / optimize the table|click:dba.m.vacuum|\nDBA: Maintenance - vacuum full|click:dba.m.vacuumfull|\nDBA: Maintenance - analyze the table|click:dba.m.analyze|\nDBA: Maintenance - reindex the table|click:dba.m.reindex|\nDBA: Lineage of the selected table|click:dba.lineage|\nDBA: Naming hint (logical to physical)|click:bp.naming|\nDBA: Generate a Rust struct for the table|click:dba.rust|\nDBA: Generate a TypeScript interface for the table|click:dba.ts|\nQA: Compare the result with a golden CSV|click:bp.golden|\nQA: Pin this result|click:dba.pin|\nQA: Fan-out rowcount assert on the pins|click:dba.fan|\nQA: Clear the pins|click:dba.unpin|\nSupport: diagnose pack (explain + table)|click:dba.diag|\nExport result pack (folder with csv, json, sql, README)|click:bp.packdir|\nSSH tunnel: open|click:bp.tunnel|\nSSH tunnel: close|click:dba.tclose|\nSSH tunnel: list|click:dba.tlist|\nDBA: Explain as a tree (run Explain first)|click:dba.tree|\nDBA: Query timing histogram (this session)|click:dba.timing|\nTable: time range (7d, 24h, today, yesterday, a..b)|click:bp.trange|\nBackup: dump the database to a file|click:bp.dump|\nBackup: dump the schema only|click:bp.dumps|\nBackup: restore a dump into the active database|click:bp.restore|\nTab: rename the current tab|click:bp.tabname|\nTab: pin / unpin the current tab|click:tabpin|\nExplorer: show all / tables only / views only|click:tfcycle|\nHealth: auto-refresh the last DBA view (toggle)|click:hauto|\nSchema cache: clear|click:cacheclear|"
+  ^"Run query|click:run|Ctrl R\nRun all statements|click:script|Ctrl Shift Enter\nExplain query|click:explain|\nFormat SQL|click:fmt|Ctrl Alt L\nNew console|click:tabnew|Ctrl T\nOpen SQL file|click:open|Ctrl O\nSave SQL file|click:save|Ctrl S\nConnections|click:connect|\nConnect or refresh|click:refresh|\nToggle explorer|click:tool.explorer|\nToggle light / dark theme|click:theme|\nCopy results as TSV|click:copy|\nShow raw JSON|click:rtab.1|\nShow query history|click:rtab.2|\nChart results|click:rtab.3|\nShow ER diagram|click:er|\nExport CSV|click:xcsv|\nExport JSON|click:xjson|\nCopy as CSV|click:ccsv|\nCopy as JSON|click:cjson|\nCopy as INSERT statements|click:cins|\nNext page|click:pgnext|\nPrevious page|click:pgprev|\nPage size|click:pgsize|\nMask PII in results|click:mask|\nSave query as snippet|click:snipsave|\nImport CSV as SQL|click:impcsv|\nImport DataGrip connections|click:dgimport|\nExport audit log (CSV)|click:auditx|\nGit: status|click:gitst|\nGit: diff|click:gitdiff|\nGit: log|click:gitlog|\nGit: blame current file|click:gitblame|\nGit: stage all|click:gitadd|\nGit: unstage all|click:gitreset|\nGit: commit|click:gitcommit|\nGit: pull|click:gitpull|\nGit: push|click:gitpush|\nSearch in project|click:search|\nRun shell command|click:shcmd|\nOpen terminal here|click:termhere|\nBookmark current query|click:bmadd|\nRun all in a transaction|click:txn|\nShow output panel|click:rtab.5|\nTerminal: start|click:b.tstart|\nTerminal: type a line|click:bp.tsend|\nTerminal: show screen|click:b.tscreen|\nLSP: start a language server|click:bp.lspstart|\nLSP: diagnostics for the current file|click:b.lspdiag|\nLSP: hover at line:col|click:bp.lsphover|\nLSP: completions at line:col|click:bp.lspcomp|\nDebugger: start an adapter|click:bp.dapstart|\nDebugger: send a DAP request|click:bp.dapreq|\nDebugger: show events|click:b.dapev|\nNeovim: start on the current file|click:b.nvstart|\nNeovim: send keys|click:bp.nvkeys|\nNeovim: evaluate an expression|click:bp.nveval|\nNeovim: buffer into the editor|click:b.nvbuf|\nBridge: list sessions|click:b.blist|\nCopy as Markdown|click:cmd|\nRead-only mode (toggle)|click:rotoggle|\nHelp|click:help|\nCreate object (table, index, view, schema)|click:bp.mkobj|\nQuery: save to a file|click:bp.qsave|\nMigration: save the current query|click:bp.msave|\nMigration: status|click:mig.status|\nMigration: dry run of the latest (rolled back)|click:mig.dry|\nMigration: apply the latest (transaction)|click:mig.apply|\nConnections: export pack (no passwords)|click:bp.packx|\nConnections: import pack|click:bp.packi|\nCopy as SQL dump|click:dump|\nCollapse the navigator|click:collapse|\nTable: filter rows (WHERE)|click:bp.twhere|\nTable: order by|click:bp.torder|\nChart: switch bars / line / share|click:chartk|\nTransaction: begin (manual commit)|click:tx.begin|\nTransaction: commit|click:tx.commit|\nTransaction: rollback|click:tx.rollback|\nEdits: stage cell edits (toggle)|click:stg|\nEdits: show pending|click:pend.show|\nEdits: apply pending (transaction)|click:pend.apply|\nEdits: discard pending|click:pend.discard|\nEdits: undo the last pending change|click:pend.undo|\nEdits: paste clipboard rows as INSERTs|click:pend.paste|\nDBA: Quality strip (nulls, distinct, min / max)|click:dba.quality|\nDBA: Cost / bytes hints from the explain output|click:dba.cost|\nDBA: Replication lag (CDC) SQL|click:dba.cdc|\nDBA: Privilege audit for a role|click:bp.audit|\nDBA: Kill a session by id|click:bp.kill|\nDBA: Cancel a running query by id|click:bp.cancel|\nDBA: Kill the session in the selected row|click:dba.killrow|\nDBA: Maintenance - vacuum / optimize the table|click:dba.m.vacuum|\nDBA: Maintenance - vacuum full|click:dba.m.vacuumfull|\nDBA: Maintenance - analyze the table|click:dba.m.analyze|\nDBA: Maintenance - reindex the table|click:dba.m.reindex|\nDBA: Lineage of the selected table|click:dba.lineage|\nDBA: Naming hint (logical to physical)|click:bp.naming|\nDBA: Generate a Rust struct for the table|click:dba.rust|\nDBA: Generate a TypeScript interface for the table|click:dba.ts|\nQA: Compare the result with a golden CSV|click:bp.golden|\nQA: Pin this result|click:dba.pin|\nQA: Fan-out rowcount assert on the pins|click:dba.fan|\nQA: Clear the pins|click:dba.unpin|\nSupport: diagnose pack (explain + table)|click:dba.diag|\nExport result pack (folder with csv, json, sql, README)|click:bp.packdir|\nSSH tunnel: open|click:bp.tunnel|\nSSH tunnel: close|click:dba.tclose|\nSSH tunnel: list|click:dba.tlist|\nDBA: Explain as a tree (run Explain first)|click:dba.tree|\nDBA: Query timing histogram (this session)|click:dba.timing|\nTable: time range (7d, 24h, today, yesterday, a..b)|click:bp.trange|\nBackup: dump the database to a file|click:bp.dump|\nBackup: dump the schema only|click:bp.dumps|\nBackup: restore a dump into the active database|click:bp.restore|\nTab: rename the current tab|click:bp.tabname|\nTab: pin / unpin the current tab|click:tabpin|\nExplorer: show all / tables only / views only|click:tfcycle|\nHealth: auto-refresh the last DBA view (toggle)|click:hauto|\nSchema cache: clear|click:cacheclear|\nCreate object (form with constraints, defaults, FKs)|click:createobj|\nCancel the running query|click:qcancel|Esc\nExplorer: show / hide system objects|click:sysobj|\nExplorer: collapse everything but the selection|click:collapseo|\nExplorer: jump to a table|click:bp.jump|\nTable: structure (columns, indexes, FKs, triggers, grants, DDL)|click:xs.struct|\nTable: properties|click:xs.props|\nTable: show DDL|click:xs.ddl|\nTable: add a column|click:xs.addcol|\nTable: drop a column|click:xs.dropcol|\nTable: rename a column|click:xs.rencol|\nTable: truncate (asks first)|click:xs.trunc|\nTable: drop (asks first)|click:xs.droptbl|\nTable: compare rows with the marked table|click:xs.cmpdata|\nTable: compare rows of two tables (type both)|click:bp.cmpdata|\nTable: open in the BI tool (persona)|click:xs.bi|\nConnections: duplicate the active one|click:cdup|\nConnections: pin / unpin the active one|click:cpin|\nConnections: run the editor SQL on all pinned|click:fanout|\nCell: view the full value|click:viewcell|\nQueries: sync push (git)|click:sync.push|\nQueries: sync pull (git)|click:sync.pull|\nExport explore pack (BI folder)|click:xpack|\nPersona: reload persona.toml|click:persona.reload|\nPersona: open the Airflow DAG list|click:persona.airflow|\nPersona: open the model registry|click:persona.registry|\nPersona: test the health webhook|click:persona.webhook|\nPersona: onboarding tips|click:persona.tips|\nOAuth: open the browser (BigQuery / Snowflake)|click:oauth.open|\nOAuth: paste the token|click:bp.oauthtok|\nDBA: Explain as boxes, timeline and funnel (run Explain first)|click:dba.boxes|\nBrain: ask the knowledge vault|click:bp.brain|\nKeymap: show every shortcut and chord|click:keymap.show|\nChart: choose the value column|click:chartv|\nChart: choose the category column|click:chartc|"
 }
 
 /// built-in commands plus snippets, git branches, files, plugins, agents, sessions and bookmarks
@@ -303,6 +376,158 @@ m/lattice
     k = (k + 1)
   }
   ^out
+}
+
+/// ---- explorer navigation helpers: jump to a table, collapse the rest ---------------------------------------------------
+
+/// row index of the node whose path is `path` (databases, schemas, tables), -1 when absent
+.f/row_of(tree: S, path: S) > I {
+  n := nlines(tree)
+  k := 0
+  ln := ""
+  @k<n{
+    ln = nth(tree, k)
+    ?part(ln, "|", 3)==path{
+      ?part(ln, "|", 1)!="k"{ ^k }
+    }
+    k = k + 1
+  }
+  ^0 - 1
+}
+
+/// first `lvl` dotted parts of `path`
+.f/path_prefix(path: S, lvl: I) > S {
+  out := part(path, ".", 0)
+  k := 1
+  @k<lvl{
+    out = str_concat(out, str_concat(".", part(path, ".", k)))
+    k = k + 1
+  }
+  ^out
+}
+
+/// expand every ancestor of `path` so its row exists in the tree (loads children on demand)
+.f/reveal(tree: S, path: S) > S {
+  np := nparts(path, ".")
+  lvl := 1
+  t := (tree)
+  pre := ""
+  idx := 0
+  ln := ""
+  d := 0
+  kd := ""
+  kids := ""
+  nl := ""
+  ?part(nth(t, 0), "|", 1)=="c"{
+    ?part(nth(t, 0), "|", 4)!="1"{
+      ln = nth(t, 0)
+      kids = children("c", "root", 1)
+      nl = str_concat("0|c|", str_concat(part(ln, "|", 2), "|root|1|"))
+      t = joinl(nl, kids)
+    }
+  }
+  @lvl<np{
+    pre = path_prefix(path, lvl)
+    idx = row_of(t, pre)
+    ?idx>=0{
+      ln = nth(t, idx)
+      ?part(ln, "|", 4)!="1"{
+        d = json_parse(part(ln, "|", 0))
+        kd = part(ln, "|", 1)
+        kids = children(kd, part(ln, "|", 3), d + 1)
+        nl = str_concat(str_int(d), str_concat("|", str_concat(kd, str_concat("|", str_concat(part(ln, "|", 2), str_concat("|", str_concat(part(ln, "|", 3), "|1|")))))))
+        t = splice(t, idx, 1, joinl(nl, kids))
+      }
+    }
+    lvl = lvl + 1
+  }
+  ^t
+}
+
+/// first table row whose name contains `pat` (case-insensitive); -1 when none
+.f/find_table(tree: S, pat: S) > I {
+  n := nlines(tree)
+  k := 0
+  ln := ""
+  p := lower(pat)
+  @k<n{
+    ln = nth(tree, k)
+    ?part(ln, "|", 1)=="t"{
+      ?index_of(lower(part(ln, "|", 2)), p)>=0{ ^k }
+    }
+    k = k + 1
+  }
+  ^0 - 1
+}
+
+/// indices (`|i|j|`) of the rows on the chain from the root to row `sel`, `sel` included
+.f/chain_of(tree: S, sel: I) > S {
+  out := str_concat("|", str_concat(str_int(sel), "|"))
+  d := json_parse(part(nth(tree, sel), "|", 0))
+  k := sel
+  @k>0{
+    k = k - 1
+    ?json_parse(part(nth(tree, k), "|", 0))<d{
+      out = str_concat(out, str_concat(str_int(k), "|"))
+      d = json_parse(part(nth(tree, k), "|", 0))
+    }
+  }
+  ^out
+}
+
+/// collapse every expanded node that is not on the chain of the selection (DataGrip "collapse others")
+.f/collapse_others(tree: S, sel: I) > S {
+  chain := chain_of(tree, sel)
+  n := nlines(tree)
+  k := 0
+  out := ""
+  ln := ""
+  skip := 0 - 1
+  d := 0
+  @k<n{
+    ln = nth(tree, k)
+    d = json_parse(part(ln, "|", 0))
+    ?skip>=0{
+      ?d<=skip{ skip = 0 - 1 }
+    }
+    ?skip<0{
+      ?part(ln, "|", 4)=="1"{
+        ?index_of(chain, str_concat("|", str_concat(str_int(k), "|")))<0{
+          out = joinl(out, str_concat(str_int(d), str_concat("|", str_concat(part(ln, "|", 1), str_concat("|", str_concat(part(ln, "|", 2), str_concat("|", str_concat(part(ln, "|", 3), "|0|"))))))))
+          skip = (d)
+        }
+        ?index_of(chain, str_concat("|", str_concat(str_int(k), "|")))>=0{ out = joinl(out, ln) }
+      }
+      ?part(ln, "|", 4)!="1"{ out = joinl(out, ln) }
+    }
+    k = k + 1
+  }
+  ^out
+}
+
+/// index the selected row has after `collapse_others`
+.f/collapse_sel(tree: S, sel: I) > I {
+  chain := chain_of(tree, sel)
+  k := 0
+  cnt := 0
+  skip := 0 - 1
+  d := 0
+  ln := ""
+  @k<sel{
+    ln = nth(tree, k)
+    d = json_parse(part(ln, "|", 0))
+    ?skip>=0{
+      ?d<=skip{ skip = 0 - 1 }
+    }
+    ?skip<0{
+      cnt = cnt + 1
+      ?part(ln, "|", 4)=="1"{
+        ?index_of(chain, str_concat("|", str_concat(str_int(k), "|")))<0{ skip = (d) }
+      }
+    }
+    k = k + 1
+  }
+  ^cnt
 }
 
 /// ---- statement under the caret (DataGrip "run current statement") ----------------------------
@@ -730,7 +955,37 @@ m/lattice
 
 /// ---- saved connections + drivers (the OS part is in lattice.sh) --------------------------------------
 
-.f/drivers() > S { ^"lattice\nsqlite\npostgres\nmysql\nclickhouse\nduckdb" }
+.f/drivers() > S { ^"lattice\nsqlite\npostgres\nmysql\nclickhouse\nduckdb\nchhttp\nmssql\nredis\nmongo\nelasticsearch\ntrino\nbigquery\nsnowflake" }
+
+/// 1 for engines served by studio/engines.py (HTTP / wire protocols)
+.f/is_eng_drv(d: S) > I {
+  ?d=="chhttp"{ ^1 }
+  ?d=="mssql"{ ^1 }
+  ?d=="redis"{ ^1 }
+  ?d=="mongo"{ ^1 }
+  ?d=="elasticsearch"{ ^1 }
+  ?d=="trino"{ ^1 }
+  ?d=="bigquery"{ ^1 }
+  ?d=="snowflake"{ ^1 }
+  ^0
+}
+
+/// short label for the driver buttons
+.f/drv_label(d: S) > S {
+  ?d=="elasticsearch"{ ^"elastic" }
+  ?d=="chhttp"{ ^"ch-http" }
+  ^d
+}
+
+/// caption of the host field
+.f/host_label(d: S) > S {
+  ?d=="bigquery"{ ^"API host (empty = Google; Database = project id)" }
+  ?d=="snowflake"{ ^"Account host (xy12345.eu-west-1)" }
+  ?d=="trino"{ ^"Host  (Database = catalog or catalog.schema)" }
+  ?d=="elasticsearch"{ ^"Host  (user + password = basic auth, password alone = API key)" }
+  ?d=="redis"{ ^"Host  (Database = db number)" }
+  ^"Host"
+}
 
 /// 1 for drivers that open a file instead of a server
 .f/is_file_drv(d: S) > I {
@@ -744,6 +999,13 @@ m/lattice
   ?d=="postgres"{ ^"5432" }
   ?d=="mysql"{ ^"3306" }
   ?d=="clickhouse"{ ^"9000" }
+  ?d=="chhttp"{ ^"8123" }
+  ?d=="mssql"{ ^"1433" }
+  ?d=="redis"{ ^"6379" }
+  ?d=="mongo"{ ^"27017" }
+  ?d=="elasticsearch"{ ^"9200" }
+  ?d=="trino"{ ^"8080" }
+  ?d=="snowflake"{ ^"443" }
   ^""
 }
 
@@ -774,6 +1036,12 @@ m/lattice
   n := nparts(path, ".")
   last := part(path, ".", n - 1)
   ?d=="sqlite"{ ^last }
+  ?d=="elasticsearch"{ ^last }
+  ?d=="redis"{ ^last }
+  ?d=="mongo"{ ^last }
+  ?d=="trino"{ ^path }
+  ?d=="snowflake"{ ^path }
+  ?d=="bigquery"{ ^str_concat("`", str_concat(path, "`")) }
   ?n<2{ ^last }
   ^str_concat(part(path, ".", n - 2), str_concat(".", last))
 }
@@ -785,6 +1053,12 @@ m/lattice
   ?d=="sqlite"{ ^str_concat("SELECT name, type, \"notnull\", pk FROM pragma_table_info('", str_concat(q, "');")) }
   ?d=="mysql"{ ^str_concat("DESCRIBE ", str_concat(q, ";")) }
   ?d=="clickhouse"{ ^str_concat("DESCRIBE TABLE ", str_concat(q, ";")) }
+  ?d=="chhttp"{ ^str_concat("DESCRIBE TABLE ", str_concat(q, ";")) }
+  ?d=="trino"{ ^str_concat("SHOW COLUMNS FROM ", q) }
+  ?d=="snowflake"{ ^str_concat("DESCRIBE TABLE ", q) }
+  ?d=="redis"{ ^str_concat("TYPE ", q) }
+  ?d=="mongo"{ ^str_concat("indexes ", q) }
+  ?d=="elasticsearch"{ ^str_concat("GET ", str_concat(q, "/_mapping")) }
   ?nparts(q, ".")<2{ ^str_concat("SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name='", str_concat(q, "';")) }
   ^str_concat("SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema='", str_concat(part(q, ".", 0), str_concat("' AND table_name='", str_concat(part(q, ".", 1), "';"))))
 }
@@ -792,7 +1066,7 @@ m/lattice
 /// position of a driver name in `drivers()` (0 when unknown)
 .f/drv_index(d: S) > I {
   k := 0
-  @k<6{
+  @k<14{
     ?nth(drivers(), k)==d{ ^k }
     k = k + 1
   }
@@ -826,6 +1100,11 @@ m/lattice
 /// EXPLAIN statement for `q` on driver `d`
 .f/explain_sql(d: S, q: S) > S {
   ?d=="sqlite"{ ^str_concat("EXPLAIN QUERY PLAN ", q) }
+  ?d=="redis"{ ^q }
+  ?d=="mongo"{ ^q }
+  ?d=="elasticsearch"{ ^q }
+  ?d=="bigquery"{ ^q }
+  ?d=="snowflake"{ ^str_concat("EXPLAIN USING TEXT ", q) }
   ^str_concat("EXPLAIN ", q)
 }
 
@@ -924,6 +1203,14 @@ m/lattice
   ?kind=="dumps"{ ^30 }
   ?kind=="restore"{ ^31 }
   ?kind=="tabname"{ ^32 }
+  ?kind=="oauthtok"{ ^33 }
+  ?kind=="altadd"{ ^34 }
+  ?kind=="altdrop"{ ^35 }
+  ?kind=="altren"{ ^36 }
+  ?kind=="cmpdata"{ ^37 }
+  ?kind=="jump"{ ^38 }
+  ?kind=="bmren"{ ^39 }
+  ?kind=="brain"{ ^40 }
   ^0
 }
 
@@ -955,6 +1242,14 @@ m/lattice
   ?pm==30{ ^"dumps" }
   ?pm==31{ ^"restore" }
   ?pm==32{ ^"tabname" }
+  ?pm==33{ ^"oauthtok" }
+  ?pm==34{ ^"altadd" }
+  ?pm==35{ ^"altdrop" }
+  ?pm==36{ ^"altren" }
+  ?pm==37{ ^"cmpdata" }
+  ?pm==38{ ^"jump" }
+  ?pm==39{ ^"bmren" }
+  ?pm==40{ ^"brain" }
   ^""
 }
 
@@ -983,6 +1278,14 @@ m/lattice
   ?kind=="dumps"{ ^"Dump the schema only to|Dump|File path" }
   ?kind=="restore"{ ^"Restore this dump file into the ACTIVE database|Restore|File path; blocked in read-only mode" }
   ?kind=="tabname"{ ^"Tab name|Rename|Up to 14 letters, digits, space, dash (empty restores the default)" }
+  ?kind=="oauthtok"{ ^"OAuth token (BigQuery access token / Snowflake token)|Store|Paste the token: it is saved with mode 0600 for the active connection's driver" }
+  ?kind=="altadd"{ ^"Add column|Add|name TYPE, e.g. note TEXT NOT NULL DEFAULT ''" }
+  ?kind=="altdrop"{ ^"Drop column|Drop|column name (asks for confirmation)" }
+  ?kind=="altren"{ ^"Rename column|Rename|old=new" }
+  ?kind=="cmpdata"{ ^"Compare the rows of two tables|Compare|left..right, e.g. app.public.users..app.public.users_copy" }
+  ?kind=="jump"{ ^"Jump to table|Go|part of a table name; the explorer expands to it and opens it" }
+  ?kind=="bmren"{ ^"Edit bookmark|Save|The bookmark is the SQL text itself (comments are stripped)" }
+  ?kind=="brain"{ ^"Ask the Brain|Ask|a question; the answer comes from the knowledge vault (brain CLI or BRAIN_DSN)" }
   ?kind=="qsave"{ ^"Save query as|Save|Name under ~/.config/zap-studio/queries; use folder/name to group queries" }
   ?kind=="packi"{ ^"Import connections from|Import|File path; existing names are kept" }
   ^"Neovim expression|Eval|e.g. line('$') or expand('%')"
@@ -1065,4 +1368,83 @@ m/lattice
   p := str_concat(tmpdir(), "/zap_studio_dump_path.txt")
   w := write_file(p, path)
   ^trim_nl(run(str_concat(cmd, str_concat(" ", str_concat(p, str_concat(" ", mode))))))
+}
+
+/// ---- keymap: defaults + chords (leader alt+g, then alt+<letter>) ---------------------------------------------
+
+/// default bindings (`key:NAME=event`; a space inside NAME makes a chord). The user's keymap file is consulted first.
+.f/keymap_defaults() > S {
+  ^"key:ctrl+r=click:run\nkey:ctrl+t=click:tabnew\nkey:ctrl+k=click:palette\nkey:ctrl+e=click:explain\nkey:alt+g alt+c=click:createobj\nkey:alt+g alt+s=click:xs.struct\nkey:alt+g alt+d=click:xs.ddl\nkey:alt+g alt+p=click:xs.props\nkey:alt+g alt+j=click:bp.jump\nkey:alt+g alt+o=click:collapseo\nkey:alt+g alt+u=click:sysobj\nkey:alt+g alt+x=click:qcancel\nkey:alt+g alt+b=click:bmadd\nkey:alt+g alt+y=click:sync.push\nkey:alt+g alt+w=click:viewcell\nkey:alt+g alt+k=click:keymap.show\nkey:alt+g alt+f=click:fanout\nkey:alt+g alt+e=click:dba.boxes\nkey:alt+g alt+t=click:theme\nkey:alt+g alt+m=click:mask"
+}
+
+/// 1 when some binding is a chord that starts with key `k`
+.f/km_prefix(km: S, k: S) > I {
+  n := nlines(km)
+  i := 0
+  pre := str_concat("key:", str_concat(k, " "))
+  ln := ""
+  @i<n{
+    ln = nth(km, i)
+    ?str_slice(ln, 0, str_len(pre))==pre{ ^1 }
+    i = i + 1
+  }
+  ^0
+}
+
+.f/keymap_help(km: S) > S {
+  n := nlines(km)
+  i := 0
+  out := "Keymap (your file ~/.config/zap-studio/keymap wins over the defaults; leader chords: press alt+g, then the second key)\n"
+  ln := ""
+  @i<n{
+    ln = nth(km, i)
+    out = joinl(out, str_concat("  ", str_concat(str_slice(part(ln, "=", 0), 4, str_len(part(ln, "=", 0))), str_concat("   ->   ", part(ln, "=", 1)))))
+    i = i + 1
+  }
+  ^out
+}
+
+/// first table whose name contains `pat`, searching every database / schema (cached lists); `db.schema.table` or ""
+.f/jump(pat: S) > S / io {
+  p := lower(pat)
+  dl := dbs()
+  nd := nlines(dl)
+  i := 0
+  j := 0
+  k := 0
+  sl := ""
+  tl := ""
+  sp := ""
+  tn := ""
+  @i<nd{
+    sl = schemas(nth(dl, i))
+    j = 0
+    @j<nlines(sl){
+      sp = str_concat(nth(dl, i), str_concat(".", nth(sl, j)))
+      tl = tables(sp)
+      k = 0
+      @k<nlines(tl){
+        tn = nth(tl, k)
+        ?index_of(lower(tn), p)>=0{ ^str_concat(sp, str_concat(".", tn)) }
+        k = k + 1
+      }
+      j = j + 1
+    }
+    i = i + 1
+  }
+  ^""
+}
+
+.f/oauth_set(t: S) > S / io,fs {
+  p := str_concat(tmpdir(), "/zap_studio_oauth.txt")
+  w := write_file(p, t)
+  o := trim_nl(run(str_concat("oauth_set ", p)))
+  w = write_file(p, "")
+  ^o
+}
+
+.f/bm_set(n: S, t: S) > S / io,fs {
+  p := str_concat(tmpdir(), "/zap_studio_bm.txt")
+  w := write_file(p, t)
+  ^trim_nl(tool(str_concat("bm_set ", str_concat(n, str_concat(" ", p)))))
 }
