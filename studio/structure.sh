@@ -86,6 +86,22 @@ struct_duckdb() {
   sqlj "SELECT sql FROM duckdb_tables() WHERE schema_name = '$s' AND table_name = '$t'" | jq -r '.result.result[0].sql // "-- DDL unavailable"'
 }
 
+struct_mssql() {
+  d=$(sq "${DBN:-$CD}"); s=$(sq "${SC:-dbo}"); t=$(sq "$TB")
+  dq="[$d]."; oid="OBJECT_ID(N'[$d].[$s].[$t]')"
+  sec STATS
+  sqlj "SELECT SUM(CASE WHEN index_id IN (0,1) THEN row_count ELSE 0 END) AS r, SUM(reserved_page_count) * 8 AS kb FROM ${dq}sys.dm_db_partition_stats WHERE object_id = $oid" | jq -r '.result.result[0]? | "  rows        \(.r)\n  reserved KB \(.kb)"'
+  sec "COLUMNS"
+  rows "SELECT c.name AS c, ty.name AS t, c.max_length AS ml, c.precision AS p, c.scale AS sc, c.is_nullable AS n, c.is_identity AS idn, ISNULL(dc.definition, '') AS d, ISNULL((SELECT 1 FROM ${dq}sys.index_columns ic JOIN ${dq}sys.indexes i ON i.object_id = ic.object_id AND i.index_id = ic.index_id WHERE i.is_primary_key = 1 AND ic.object_id = c.object_id AND ic.column_id = c.column_id), 0) AS pk FROM ${dq}sys.columns c JOIN ${dq}sys.types ty ON ty.user_type_id = c.user_type_id LEFT JOIN ${dq}sys.default_constraints dc ON dc.parent_object_id = c.object_id AND dc.parent_column_id = c.column_id WHERE c.object_id = $oid ORDER BY c.column_id" '"  \(.c)  \(.t)\(if (.t | test("char|binary")) then "(\(if .ml == -1 then "max" elif (.t | test("^n")) then (.ml / 2 | floor) else .ml end))" elif (.t | test("^(decimal|numeric)$")) then "(\(.p),\(.sc))" else "" end)\(if .n == 0 then "  NOT NULL" else "" end)\(if .idn == 1 then "  IDENTITY" else "" end)\(if (.d // "") != "" then "  DEFAULT \(.d)" else "" end)\(if .pk == 1 then "  PK" else "" end)"'
+  sec_rows "INDEXES" "SELECT i.name AS n, i.is_unique AS u, i.is_primary_key AS pk, i.type_desc AS ty, STUFF((SELECT ', ' + c.name FROM ${dq}sys.index_columns ic JOIN ${dq}sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.is_included_column = 0 ORDER BY ic.key_ordinal FOR XML PATH('')), 1, 2, '') AS cols FROM ${dq}sys.indexes i WHERE i.object_id = $oid AND i.name IS NOT NULL ORDER BY i.index_id" '"  \(if .pk == 1 then "PRIMARY KEY " elif .u == 1 then "UNIQUE " else "" end)\(.n) \(.ty) (\(.cols))"'
+  sec_rows "FOREIGN KEYS" "SELECT f.name AS n, pc.name AS c, OBJECT_NAME(f.referenced_object_id, DB_ID(N'$d')) AS rt, rc.name AS rc FROM ${dq}sys.foreign_keys f JOIN ${dq}sys.foreign_key_columns k ON k.constraint_object_id = f.object_id JOIN ${dq}sys.columns pc ON pc.object_id = k.parent_object_id AND pc.column_id = k.parent_column_id JOIN ${dq}sys.columns rc ON rc.object_id = k.referenced_object_id AND rc.column_id = k.referenced_column_id WHERE f.parent_object_id = $oid" '"  \(.c) -> \(.rt)(\(.rc))  [\(.n)]"'
+  sec_rows "TRIGGERS" "SELECT name AS n, CASE WHEN is_instead_of_trigger = 1 THEN 'INSTEAD OF' ELSE 'AFTER' END AS a FROM ${dq}sys.triggers WHERE parent_id = $oid" '"  \(.n)  \(.a)"'
+  sec_rows "ROUTINES" "SELECT TOP 40 name AS n, type_desc AS k FROM ${dq}sys.objects WHERE type IN ('P','FN','IF','TF') AND is_ms_shipped = 0 AND schema_id = SCHEMA_ID(N'$s') ORDER BY 1" '"  \(.k | ascii_downcase) \(.n)"'
+  sec_rows "GRANTS" "SELECT pr.name AS g, dp.permission_name AS p, dp.state_desc AS st FROM ${dq}sys.database_permissions dp JOIN ${dq}sys.database_principals pr ON pr.principal_id = dp.grantee_principal_id WHERE dp.major_id = $oid ORDER BY 1,2" '"  \(.st) \(.p) ON \($tb) TO \(.g);"'
+  sec DDL
+  sqlj "SELECT * FROM (SELECT 0 AS k, 'CREATE TABLE [$s].[$t] (' AS l UNION ALL SELECT c.column_id, '  [' + c.name + '] ' + ty.name + CASE WHEN ty.name LIKE '%char' OR ty.name LIKE '%binary' THEN '(' + CASE WHEN c.max_length = -1 THEN 'max' WHEN ty.name LIKE 'n%' THEN CAST(c.max_length / 2 AS varchar(10)) ELSE CAST(c.max_length AS varchar(10)) END + ')' WHEN ty.name IN ('decimal','numeric') THEN '(' + CAST(c.precision AS varchar(10)) + ',' + CAST(c.scale AS varchar(10)) + ')' WHEN ty.name IN ('datetime2','time','datetimeoffset') THEN '(' + CAST(c.scale AS varchar(10)) + ')' ELSE '' END + CASE WHEN c.is_identity = 1 THEN ' IDENTITY' ELSE '' END + CASE WHEN c.is_nullable = 1 THEN ' NULL' ELSE ' NOT NULL' END + ISNULL(' DEFAULT ' + dc.definition, '') + ',' FROM ${dq}sys.columns c JOIN ${dq}sys.types ty ON ty.user_type_id = c.user_type_id LEFT JOIN ${dq}sys.default_constraints dc ON dc.parent_object_id = c.object_id AND dc.parent_column_id = c.column_id WHERE c.object_id = $oid UNION ALL SELECT 100000, '  PRIMARY KEY (' + STUFF((SELECT ', ' + c2.name FROM ${dq}sys.indexes i2 JOIN ${dq}sys.index_columns ic2 ON ic2.object_id = i2.object_id AND ic2.index_id = i2.index_id JOIN ${dq}sys.columns c2 ON c2.object_id = ic2.object_id AND c2.column_id = ic2.column_id WHERE i2.object_id = $oid AND i2.is_primary_key = 1 ORDER BY ic2.key_ordinal FOR XML PATH('')), 1, 2, '') + '),' WHERE EXISTS (SELECT 1 FROM ${dq}sys.indexes WHERE object_id = $oid AND is_primary_key = 1) UNION ALL SELECT 200000, ');') x ORDER BY k" | jq -r '[.result.result[]?.l] | join("\n") | gsub(",\n\\);"; "\n);")'
+}
+
 struct_generic() {
   sec "COLUMNS"
   cat_columns "$1" | awk -F'|' '{ printf "  %s  %s\n", $1, $2 }'
@@ -102,6 +118,7 @@ structure_main() {
     mysql) struct_mysql ;;
     clickhouse|chhttp) struct_clickhouse ;;
     duckdb) struct_duckdb ;;
+    mssql) struct_mssql ;;
     *) struct_generic "$1" ;;
   esac
 }

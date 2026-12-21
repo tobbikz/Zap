@@ -332,6 +332,11 @@ class Bq:
                 elif x is not None and f.get("type") in ("FLOAT", "FLOAT64"):
                     try: x = float(x)
                     except ValueError: pass
+                elif x is not None and f.get("type") in ("BOOLEAN", "BOOL"):
+                    x = (str(x).lower() == "true")
+                elif x is not None and f.get("type") == "TIMESTAMP":
+                    try: x = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(float(x))) + " UTC"
+                    except (ValueError, OverflowError): pass
                 o[f["name"]] = jcell(x)
             out.append(o)
         return out
@@ -861,38 +866,75 @@ class Mongo:
 
 # ---- SQL Server (sqlcmd) --------------------------------------------------------------------------------------
 class Mssql:
-    def run(self, q, db=None):
+    def base_args(self, db=None):
         exe = E("ZE_SQLCMD") or "sqlcmd"
         port = PORT or "1433"
-        args = [exe, "-S", "%s,%s" % (HOST or "127.0.0.1", port), "-W", "-s", "\t", "-w", "65535", "-b", "-Q", q]
+        args = [exe, "-S", "%s,%s" % (HOST or "127.0.0.1", port), "-W", "-s", "\t", "-w", "65535", "-y", "8000", "-b"]
         if USER:
             args += ["-U", USER]
         else:
             args += ["-E"]
         if db or DB:
             args += ["-d", db or DB]
-        if TLS in ("require", "verify-ca", "verify-full", ""):
-            args += ["-C"] if TLS in ("require", "") else []
+        # tls: require = encrypted, certificate not verified; verify-ca / verify-full = encrypted + verified against the
+        # system CA store; disable = no encryption requested; unset = driver default (trust the server certificate)
+        if TLS == "require":
+            args += ["-Nm", "-C"]
+        elif TLS in ("verify-ca", "verify-full"):
+            args += ["-Nm"]
+        elif TLS == "disable":
+            args += ["-Ndisable"]
+        else:
+            args += ["-C"]
         env = dict(os.environ)
         if PASS:
             env["SQLCMDPASSWORD"] = PASS
+        return args, env
+
+    def exec_raw(self, q, db=None):
+        if E("ZE_QUERY_ID"):
+            q = "/* %s */ %s" % (E("ZE_QUERY_ID"), q)  # lets job_cancel find the session in sys.dm_exec_sql_text
+        args, env = self.base_args(db)
+        args += ["-Q", q]
         try:
             r = subprocess.run(args, capture_output=True, text=True, env=env, timeout=120)
         except FileNotFoundError:
             raise Fail("sqlcmd not found: install mssql-tools18 (or go-sqlcmd) and put it on PATH")
         if r.returncode != 0:
-            raise Fail((r.stdout + r.stderr).strip()[:500])
-        lines = r.stdout.splitlines()
-        if not lines or not lines[0].strip():
-            return [{"status": "OK"}] if not lines or all(not x.strip() or x.startswith("(") for x in lines) else []
-        hdr = lines[0].split("\t")
+            msg = (r.stdout + r.stderr).strip()
+            i = msg.find("Msg ")
+            raise Fail((msg[i:] if i >= 0 else msg)[:500])
+        return r.stdout.splitlines()
+
+    def run(self, q, db=None):
+        lines = self.exec_raw(q, db)
+        grid = len(lines) > 1 and lines[1].strip() != "" and set(lines[1].strip()) <= set("-\t")
+        if not grid and (not lines or not lines[0].strip() or lines[0].startswith("(")):
+            return [{"status": "OK"}] if all(not x.strip() or x.startswith("(") for x in lines) else []
+        hdr = [h.strip() or "col%d" % (i + 1) for i, h in enumerate(lines[0].split("\t"))]
         rows = []
         for ln in lines[2:]:
-            if not ln.strip():
+            if not ln.strip() or re.fullmatch(r"\(\d+ rows? affected\)", ln.strip()):
                 break
             cells = ln.split("\t")
             rows.append({h: (None if c == "NULL" else self.num(c)) for h, c in zip(hdr, cells)})
         return rows
+
+    def run_json(self, q):
+        """SELECT through FOR JSON: typed values and real NULLs (go-sqlcmd prints NULL cut to the column width)."""
+        w = ("SET NOCOUNT ON; DECLARE @j nvarchar(max) = ISNULL((%s FOR JSON PATH, INCLUDE_NULL_VALUES), N''); "
+             "WITH n AS (SELECT 0 AS i UNION ALL SELECT i + 1 FROM n WHERE i < (LEN(@j) - 1) / 1900) "
+             "SELECT i, CONVERT(varchar(max), CAST(SUBSTRING(@j, i * 1900 + 1, 1900) AS varbinary(max)), 2) AS c FROM n ORDER BY i OPTION (MAXRECURSION 0)") % q
+        lines = self.exec_raw(w)
+        hexs = []
+        for ln in lines[2:]:
+            if not ln.strip() or re.fullmatch(r"\(\d+ rows? affected\)", ln.strip()):
+                break
+            cells = ln.split("\t")
+            if len(cells) > 1:
+                hexs.append(cells[1])
+        txt = bytes.fromhex("".join(hexs)).decode("utf-16-le")
+        return json.loads(txt) if txt.strip() else []
 
     @staticmethod
     def num(c):
@@ -903,6 +945,11 @@ class Mssql:
         return c
 
     def sql(self, q):
+        if re.match(r"(?is)^\s*(select|with)\b", q) and ";" not in q and "--" not in q:
+            try:
+                return self.run_json(q)
+            except (Fail, ValueError):
+                pass  # unnamed / duplicate columns, SELECT INTO, ...: plain text output
         return self.run(q)
 
     def col1(self, q, db=None):
@@ -925,6 +972,130 @@ class Mssql:
     def browse(self, p):
         return "SELECT TOP 200 * FROM %s;" % ".".join(p.split(".")[-2:])
 
+    # ---- dump / restore (T-SQL script with GO batches; tables, data, indexes, foreign keys, views) -------------
+    NUMERIC = {"int", "bigint", "smallint", "tinyint", "decimal", "numeric", "bit"}
+    BINARY = {"binary", "varbinary", "image", "timestamp", "rowversion"}
+    WHEN = {"datetime": 126, "smalldatetime": 126, "datetime2": 126, "date": 126, "time": 126, "datetimeoffset": 121}
+
+    @staticmethod
+    def qi(n):
+        return "[" + str(n).replace("]", "]]") + "]"
+
+    def ty(self, r):
+        t, ml, pr, sc = r["tname"], r["max_length"], r["prec"], r["scale"]
+        if t in ("char", "varchar", "binary", "varbinary"):
+            return "%s(%s)" % (t, "max" if ml == -1 else ml)
+        if t in ("nchar", "nvarchar"):
+            return "%s(%s)" % (t, "max" if ml == -1 else ml // 2)
+        if t in ("decimal", "numeric"):
+            return "%s(%s,%s)" % (t, pr, sc)
+        if t in ("datetime2", "time", "datetimeoffset"):
+            return "%s(%s)" % (t, sc)
+        if t == "timestamp":
+            return "rowversion"
+        return t
+
+    def lit(self, r):
+        c, t = self.qi(r["name"]), r["tname"]
+        if t in self.NUMERIC:
+            e = "CONVERT(varchar(64), %s)" % c
+        elif t == "float":
+            e = "CONVERT(varchar(64), %s, 3)" % c
+        elif t == "real":
+            e = "CONVERT(varchar(64), %s, 1)" % c
+        elif t in ("money", "smallmoney"):
+            e = "CONVERT(varchar(64), %s, 2)" % c
+        elif t in self.BINARY:
+            e = "CONVERT(varchar(max), %s, 1)" % c
+        elif t in self.WHEN:
+            e = "'''' + CONVERT(varchar(40), %s, %d) + ''''" % (c, self.WHEN[t])
+        else:
+            x = "REPLACE(CONVERT(nvarchar(max), %s), '''', '''''')" % c
+            for n in (13, 10, 9):
+                x = "REPLACE(%s, NCHAR(%d), N''' + NCHAR(%d) + N''')" % (x, n, n)
+            e = "N'N''' + %s + N''''" % x
+        return "ISNULL(%s, 'NULL')" % e
+
+    def dump(self, path, schema_only):
+        out = ["-- zap studio SQL Server dump of database %s" % (DB or "?"), "SET NOCOUNT ON", "GO"]
+        tabs = self.run("SELECT s.name AS sch, t.name AS tab, t.object_id AS oid FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id WHERE t.is_ms_shipped = 0 ORDER BY t.object_id")
+        if tabs == [{"status": "OK"}]:
+            tabs = []
+        for sch in sorted({t["sch"] for t in tabs if t["sch"] != "dbo"}):
+            out += ["IF SCHEMA_ID(N'%s') IS NULL EXEC(N'CREATE SCHEMA %s')" % (sch, self.qi(sch)), "GO"]
+        for t in tabs:
+            full = "%s.%s" % (self.qi(t["sch"]), self.qi(t["tab"]))
+            cols = self.run("SELECT c.name AS name, ty.name AS tname, c.max_length AS max_length, c.precision AS prec, c.scale AS scale, c.is_nullable AS nullable, c.is_identity AS ident, c.is_computed AS comp, ISNULL(CAST(ic.seed_value AS varchar(40)), '') AS seed, ISNULL(CAST(ic.increment_value AS varchar(40)), '') AS inc, ISNULL(dc.definition, '') AS dflt FROM sys.columns c JOIN sys.types ty ON ty.user_type_id = c.user_type_id LEFT JOIN sys.identity_columns ic ON ic.object_id = c.object_id AND ic.column_id = c.column_id LEFT JOIN sys.default_constraints dc ON dc.parent_object_id = c.object_id AND dc.parent_column_id = c.column_id WHERE c.object_id = %d ORDER BY c.column_id" % t["oid"])
+            cols = [c for c in cols if not c["comp"]]
+            defs = []
+            for c in cols:
+                d = "  %s %s" % (self.qi(c["name"]), self.ty(c))
+                if c["ident"]:
+                    d += " IDENTITY(%s,%s)" % (c["seed"] or 1, c["inc"] or 1)
+                d += " NULL" if c["nullable"] else " NOT NULL"
+                if c["dflt"]:
+                    d += " DEFAULT " + c["dflt"]
+                defs.append(d)
+            pk = self.run("SELECT i.name AS iname, c.name AS cname, i.type_desc AS tdesc, ic.is_descending_key AS d FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE i.object_id = %d AND i.is_primary_key = 1 ORDER BY ic.key_ordinal" % t["oid"])
+            if pk and "iname" in pk[0]:
+                defs.append("  CONSTRAINT %s PRIMARY KEY %s (%s)" % (self.qi(pk[0]["iname"]), pk[0]["tdesc"], ", ".join(self.qi(k["cname"]) + (" DESC" if k["d"] else "") for k in pk)))
+            out += ["CREATE TABLE %s (\n%s\n)" % (full, ",\n".join(defs)), "GO"]
+            if schema_only or not cols:
+                continue
+            ins = [c for c in cols if c["tname"] not in ("timestamp", "rowversion")]
+            if not ins:
+                continue
+            head = "INSERT INTO %s (%s) VALUES (" % (full, ", ".join(self.qi(c["name"]) for c in ins))
+            expr = "CAST(N'%s' AS nvarchar(max)) + %s + N');'" % (head.replace("'", "''"), " + N', ' + ".join(self.lit(c) for c in ins))
+            rows = self.run("SELECT %s AS stmt FROM %s" % (expr, full))
+            ident = any(c["ident"] for c in ins)
+            if ident:
+                out += ["SET IDENTITY_INSERT %s ON" % full, "GO"]
+            for r in rows:
+                if "stmt" in r:
+                    if not str(r["stmt"]).endswith(");") or len(str(r["stmt"])) >= 8000:
+                        raise Fail("dump stopped: a row of %s is longer than 8000 characters (sqlcmd display limit); use BACKUP DATABASE for such tables" % full)
+                    out.append(r["stmt"])
+            if ident:
+                out += ["GO", "SET IDENTITY_INSERT %s OFF" % full]
+            out += ["GO"]
+        for ix in self.run("SELECT s.name AS sch, t.name AS tab, i.name AS iname, i.is_unique AS u, i.type_desc AS tdesc, i.object_id AS oid, i.index_id AS xid, ISNULL(i.filter_definition, '') AS filt FROM sys.indexes i JOIN sys.tables t ON t.object_id = i.object_id JOIN sys.schemas s ON s.schema_id = t.schema_id WHERE t.is_ms_shipped = 0 AND i.is_primary_key = 0 AND i.is_unique_constraint = 0 AND i.type IN (1, 2) ORDER BY i.object_id, i.index_id"):
+            if "iname" not in ix:
+                break
+            kc = self.run("SELECT c.name AS cname, ic.is_descending_key AS d, ic.is_included_column AS inc FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = %d AND ic.index_id = %d ORDER BY ic.is_included_column, ic.key_ordinal" % (ix["oid"], ix["xid"]))
+            keys = ", ".join(self.qi(k["cname"]) + (" DESC" if k["d"] else "") for k in kc if not k["inc"])
+            inc = ", ".join(self.qi(k["cname"]) for k in kc if k["inc"])
+            out += ["CREATE %s%s INDEX %s ON %s.%s (%s)%s%s" % ("UNIQUE " if ix["u"] else "", ix["tdesc"], self.qi(ix["iname"]), self.qi(ix["sch"]), self.qi(ix["tab"]), keys, " INCLUDE (%s)" % inc if inc else "", " WHERE " + ix["filt"] if ix["filt"] else ""), "GO"]
+        for fk in self.run("SELECT f.name AS fname, f.object_id AS fid, ps.name AS psch, pt.name AS ptab, rs.name AS rsch, rt.name AS rtab, f.delete_referential_action_desc AS dact, f.update_referential_action_desc AS uact FROM sys.foreign_keys f JOIN sys.tables pt ON pt.object_id = f.parent_object_id JOIN sys.schemas ps ON ps.schema_id = pt.schema_id JOIN sys.tables rt ON rt.object_id = f.referenced_object_id JOIN sys.schemas rs ON rs.schema_id = rt.schema_id ORDER BY f.object_id"):
+            if "fname" not in fk:
+                break
+            kc = self.run("SELECT pc.name AS pcol, rc.name AS rcol FROM sys.foreign_key_columns k JOIN sys.columns pc ON pc.object_id = k.parent_object_id AND pc.column_id = k.parent_column_id JOIN sys.columns rc ON rc.object_id = k.referenced_object_id AND rc.column_id = k.referenced_column_id WHERE k.constraint_object_id = %d ORDER BY k.constraint_column_id" % fk["fid"])
+            act = ""
+            if fk["dact"] != "NO_ACTION":
+                act += " ON DELETE " + fk["dact"].replace("_", " ")
+            if fk["uact"] != "NO_ACTION":
+                act += " ON UPDATE " + fk["uact"].replace("_", " ")
+            out += ["ALTER TABLE %s.%s ADD CONSTRAINT %s FOREIGN KEY (%s) REFERENCES %s.%s (%s)%s" % (self.qi(fk["psch"]), self.qi(fk["ptab"]), self.qi(fk["fname"]), ", ".join(self.qi(k["pcol"]) for k in kc), self.qi(fk["rsch"]), self.qi(fk["rtab"]), ", ".join(self.qi(k["rcol"]) for k in kc), act), "GO"]
+        for v in self.run("SELECT v.object_id AS oid FROM sys.views v WHERE v.is_ms_shipped = 0 ORDER BY v.object_id"):
+            if "oid" not in v:
+                break
+            h = self.run("SELECT CONVERT(varchar(max), CAST(m.definition AS varbinary(max)), 2) AS h FROM sys.sql_modules m WHERE m.object_id = %d" % v["oid"])
+            if h and h[0].get("h"):
+                out += [bytes.fromhex(str(h[0]["h"])).decode("utf-16-le").strip(), "GO"]
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(out) + "\n")
+        return "dumped mssql database %s to %s (%d bytes)" % (DB, path, os.path.getsize(path))
+
+    def restore(self, path):
+        args, env = self.base_args()
+        try:
+            r = subprocess.run(args + ["-i", path], capture_output=True, text=True, env=env, timeout=600)
+        except FileNotFoundError:
+            raise Fail("sqlcmd not found: install mssql-tools18 (or go-sqlcmd) and put it on PATH")
+        if r.returncode != 0:
+            raise Fail("restore failed: " + (r.stdout + r.stderr).strip()[:400])
+        return "restored %s into the active mssql database" % path
+
 
 DRIVERS = {"chhttp": ChHttp, "elasticsearch": Es, "trino": Trino, "bigquery": Bq, "snowflake": Snow, "redis": Redis, "mongo": Mongo, "mssql": Mssql}
 
@@ -945,6 +1116,10 @@ def main(argv):
             print(json.dumps(e.sql(q), ensure_ascii=False))
         elif cmd == "browse":
             print(e.browse(arg))
+        elif cmd == "dump" and hasattr(e, "dump"):
+            print(e.dump(arg, len(argv) > 4 and argv[4] == "schema"))
+        elif cmd == "restore" and hasattr(e, "restore"):
+            print(e.restore(arg))
         elif cmd in ("dbs", "schemas", "tables", "columns"):
             out = getattr(e, cmd)(*([arg] if cmd != "dbs" else []))
             print("\n".join(out))

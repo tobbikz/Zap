@@ -1315,6 +1315,12 @@ i/createform
   }
   ?d=="mysql"{ ^str_concat("SHOW GRANTS FOR '", str_concat(esc(u), str_concat("'@'", str_concat(esc(h), "';\n")))) }
   ?d=="clickhouse"{ ^str_concat("SELECT * FROM system.grants WHERE user_name = '", str_concat(r, str_concat("' OR role_name = '", str_concat(r, "';\n")))) }
+  ?d=="mssql"{
+    a := str_concat("-- Privilege audit for '", str_concat(r, "' (database permissions + role memberships + principal)\n"))
+    a = str_concat(a, str_concat("SELECT pr.name AS grantee, dp.class_desc, dp.permission_name, dp.state_desc, OBJECT_SCHEMA_NAME(dp.major_id) AS schema_name, OBJECT_NAME(dp.major_id) AS object_name\nFROM sys.database_permissions dp\nJOIN sys.database_principals pr ON pr.principal_id = dp.grantee_principal_id\nWHERE pr.name IN ('", str_concat(r, "', 'public')\nORDER BY 1,2,3;\n\n")))
+    a = str_concat(a, str_concat("SELECT rl.name AS role_name, m.name AS member_name\nFROM sys.database_role_members rm\nJOIN sys.database_principals rl ON rl.principal_id = rm.role_principal_id\nJOIN sys.database_principals m ON m.principal_id = rm.member_principal_id\nWHERE m.name = '", str_concat(r, str_concat("' OR rl.name = '", str_concat(r, "'\nORDER BY 1,2;\n\n")))))
+    ^str_concat(a, str_concat("SELECT name, type_desc, is_disabled, default_database_name\nFROM sys.server_principals WHERE name = '", str_concat(r, "';\n")))
+  }
   ^str_concat("-- privilege audit SQL is not defined for ", str_concat(d, "\n"))
 }
 
@@ -1554,6 +1560,11 @@ i/createform
     ?op=="analyze"{ ^"-- clickhouse has no ANALYZE: statistics are maintained by merges\n" }
     ^str_concat("OPTIMIZE TABLE ", str_concat(q, " FINAL;\n"))
   }
+  ?d=="mssql"{
+    ?op=="analyze"{ ^str_concat("UPDATE STATISTICS ", str_concat(q, ";\n")) }
+    ?op=="vacuum"{ ^str_concat("ALTER INDEX ALL ON ", str_concat(q, " REORGANIZE;\n")) }
+    ^str_concat("ALTER INDEX ALL ON ", str_concat(q, " REBUILD;\n"))
+  }
   ^"-- maintenance statements are not defined for this driver\n"
 }
 
@@ -1589,6 +1600,7 @@ i/createform
     ^str_concat("KILL ", str_concat(id, ";\n"))
   }
   ?d=="clickhouse"{ ^str_concat("KILL QUERY WHERE query_id = '", str_concat(esc(id), "';\n")) }
+  ?d=="mssql"{ ^str_concat("KILL ", str_concat(id, ";\n")) }
   ^str_concat("-- ", str_concat(d, " has no server sessions to kill\n"))
 }
 
@@ -1622,6 +1634,10 @@ i/createform
     ^str_concat("`", str_concat(t, "`"))
   }
   ?d=="sqlite"{ ^str_concat("\"", str_concat(t, "\"")) }
+  ?d=="mssql"{
+    ?str_len(s)>0{ ^str_concat("[", str_concat(s, str_concat("].[", str_concat(t, "]")))) }
+    ^str_concat("[", str_concat(t, "]"))
+  }
   ?str_len(s)>0{ ^str_concat("\"", str_concat(s, str_concat("\".\"", str_concat(t, "\"")))) }
   ^str_concat("\"", str_concat(t, "\""))
 }
@@ -1904,6 +1920,7 @@ i/createform
 }
 
 .f/tr_col(d: S, c: S) > S {
+  ?d=="mssql"{ ^str_concat("[", str_concat(c, "]")) }
   ?d=="mysql"{ ^str_concat("`", str_concat(c, "`")) }
   ?d=="clickhouse"{ ^str_concat("`", str_concat(c, "`")) }
   ^str_concat("\"", str_concat(c, "\""))
@@ -1912,6 +1929,7 @@ i/createform
 .f/tr_ago(d: S, col: S, n: S, unit: S) > S {
   u := "DAY"
   ?unit=="hour"{ u = "HOUR" }
+  ?d=="mssql"{ ^str_concat(col, str_concat(" >= DATEADD(", str_concat(unit, str_concat(", -", str_concat(n, ", SYSDATETIME())"))))) }
   ?d=="mysql"{ ^str_concat(col, str_concat(" >= NOW() - INTERVAL ", str_concat(n, str_concat(" ", u)))) }
   ?d=="clickhouse"{ ^str_concat(col, str_concat(" >= now() - INTERVAL ", str_concat(n, str_concat(" ", u)))) }
   ?d=="duckdb"{ ^str_concat(col, str_concat(" >= now() - INTERVAL ", str_concat(n, str_concat(" ", u)))) }
@@ -1943,6 +1961,7 @@ i/createform
     ?d=="sqlite"{ ^str_concat(lo, str_concat(hi, str_concat("date('", str_concat(b, "', '+1 day')")))) }
     ?d=="duckdb"{ ^str_concat(lo, str_concat(hi, str_concat("(DATE '", str_concat(b, "' + 1)")))) }
     ?d=="clickhouse"{ ^str_concat(lo, str_concat(hi, str_concat("toDate('", str_concat(b, "') + 1")))) }
+    ?d=="mssql"{ ^str_concat(lo, str_concat(hi, str_concat("DATEADD(day, 1, CAST('", str_concat(b, "' AS date))")))) }
     ^str_concat(c, str_concat(" >= '", str_concat(a, str_concat("'::timestamptz", str_concat(hi, str_concat("('", str_concat(b, "'::date + 1)")))))))
   }
   ?rg=="today"{
@@ -1950,6 +1969,7 @@ i/createform
     ?d=="sqlite"{ ^str_concat(c, " >= date('now')") }
     ?d=="duckdb"{ ^str_concat(c, " >= current_date") }
     ?d=="clickhouse"{ ^str_concat(c, " >= today()") }
+    ?d=="mssql"{ ^str_concat(c, " >= CAST(SYSDATETIME() AS date)") }
     ^str_concat(c, " >= date_trunc('day', NOW())")
   }
   ?rg=="yesterday"{
@@ -1957,6 +1977,7 @@ i/createform
     ?d=="sqlite"{ ^str_concat(c, str_concat(" >= date('now', '-1 day') AND ", str_concat(c, " < date('now')"))) }
     ?d=="duckdb"{ ^str_concat(c, str_concat(" >= current_date - 1 AND ", str_concat(c, " < current_date"))) }
     ?d=="clickhouse"{ ^str_concat(c, str_concat(" >= yesterday() AND ", str_concat(c, " < today()"))) }
+    ?d=="mssql"{ ^str_concat(c, str_concat(" >= DATEADD(day, -1, CAST(SYSDATETIME() AS date)) AND ", str_concat(c, " < CAST(SYSDATETIME() AS date)"))) }
     ^str_concat(c, str_concat(" >= date_trunc('day', NOW() - INTERVAL '1 day') AND ", str_concat(c, " < date_trunc('day', NOW())")))
   }
   m := str_len(rg)

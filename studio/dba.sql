@@ -283,3 +283,82 @@ SELECT * FROM pragma_foreign_key_check();
 SELECT m.name AS tbl, il.name AS idx, il."unique" AS is_unique, il.origin FROM sqlite_master m, pragma_index_list(m.name) il WHERE m.type = 'table' ORDER BY 1, 2;
 ## sqlite tables
 SELECT name, type FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name;
+
+## mssql health-overview
+SELECT 'version' AS metric, CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(40)) AS value
+UNION ALL SELECT 'edition', CAST(SERVERPROPERTY('Edition') AS nvarchar(80))
+UNION ALL SELECT 'sessions (user)', CAST(COUNT(*) AS nvarchar(20)) FROM sys.dm_exec_sessions WHERE is_user_process = 1
+UNION ALL SELECT 'requests running', CAST(COUNT(*) AS nvarchar(20)) FROM sys.dm_exec_requests WHERE session_id > 50
+UNION ALL SELECT 'uptime (min)', CAST(DATEDIFF(minute, sqlserver_start_time, SYSDATETIME()) AS nvarchar(20)) FROM sys.dm_os_sys_info
+UNION ALL SELECT 'memory used (MB)', CAST(physical_memory_in_use_kb / 1024 AS nvarchar(20)) FROM sys.dm_os_process_memory
+UNION ALL SELECT 'databases', CAST(COUNT(*) AS nvarchar(20)) FROM sys.databases;
+
+## mssql health-activity
+SELECT s.session_id, s.login_name, s.host_name, DB_NAME(r.database_id) AS db, r.status, r.command,
+  r.wait_type, r.total_elapsed_time AS ms, LEFT(t.text, 160) AS query
+FROM sys.dm_exec_sessions s
+LEFT JOIN sys.dm_exec_requests r ON r.session_id = s.session_id
+OUTER APPLY sys.dm_exec_sql_text(r.sql_handle) t
+WHERE s.is_user_process = 1
+ORDER BY r.total_elapsed_time DESC;
+
+## mssql health-blocking
+SELECT r.session_id, r.blocking_session_id AS blocked_by, r.wait_type, r.wait_time AS wait_ms,
+  DB_NAME(r.database_id) AS db, LEFT(t.text, 160) AS query
+FROM sys.dm_exec_requests r
+OUTER APPLY sys.dm_exec_sql_text(r.sql_handle) t
+WHERE r.blocking_session_id <> 0
+ORDER BY r.wait_time DESC;
+
+## mssql health-locks
+SELECT request_session_id AS session_id, resource_type, DB_NAME(resource_database_id) AS db,
+  request_mode, request_status, resource_description
+FROM sys.dm_tran_locks
+WHERE request_session_id > 50
+ORDER BY request_status DESC, request_session_id;
+
+## mssql health-waits
+SELECT TOP 30 wait_type, waiting_tasks_count AS waits, wait_time_ms, signal_wait_time_ms
+FROM sys.dm_os_wait_stats
+WHERE wait_type NOT LIKE '%SLEEP%' AND wait_type NOT LIKE 'BROKER%' AND wait_type NOT IN ('LAZYWRITER_SLEEP','XE_TIMER_EVENT','XE_DISPATCHER_WAIT','REQUEST_FOR_DEADLOCK_SEARCH','CHECKPOINT_QUEUE','SQLTRACE_BUFFER_FLUSH','DIRTY_PAGE_POLL','HADR_FILESTREAM_IOMGR_IOCOMPLETION')
+  AND wait_time_ms > 0
+ORDER BY wait_time_ms DESC;
+
+## mssql health-expensive
+SELECT TOP 30 qs.execution_count AS calls, qs.total_elapsed_time / 1000 AS total_ms,
+  qs.total_elapsed_time / qs.execution_count / 1000 AS avg_ms, qs.total_logical_reads AS reads,
+  LEFT(t.text, 200) AS query
+FROM sys.dm_exec_query_stats qs
+CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) t
+ORDER BY qs.total_elapsed_time DESC;
+
+## mssql health-indexes
+SELECT TOP 100 OBJECT_SCHEMA_NAME(i.object_id) AS schema_name, OBJECT_NAME(i.object_id) AS table_name, i.name AS index_name,
+  ISNULL(u.user_seeks, 0) AS seeks, ISNULL(u.user_scans, 0) AS scans, ISNULL(u.user_lookups, 0) AS lookups, ISNULL(u.user_updates, 0) AS updates
+FROM sys.indexes i
+LEFT JOIN sys.dm_db_index_usage_stats u ON u.object_id = i.object_id AND u.index_id = i.index_id AND u.database_id = DB_ID()
+WHERE OBJECTPROPERTY(i.object_id, 'IsUserTable') = 1 AND i.name IS NOT NULL
+ORDER BY ISNULL(u.user_seeks, 0) + ISNULL(u.user_scans, 0) + ISNULL(u.user_lookups, 0), ISNULL(u.user_updates, 0) DESC;
+
+## mssql database-sizes
+SELECT DB_NAME(database_id) AS db, type_desc AS kind, name AS file_name, size * 8 / 1024 AS size_mb, physical_name
+FROM sys.master_files
+ORDER BY DB_NAME(database_id), type_desc;
+
+## mssql backup-history
+SELECT TOP 100 database_name, type AS kind, backup_start_date, backup_finish_date, backup_size / 1048576 AS size_mb, user_name
+FROM msdb.dbo.backupset
+ORDER BY backup_finish_date DESC;
+
+## mssql roles-logins
+SELECT name, type_desc, is_disabled, default_database_name, create_date
+FROM sys.server_principals
+WHERE type IN ('S', 'U', 'G') AND name NOT LIKE '##%'
+ORDER BY name;
+
+## mssql roles-memberships
+SELECT r.name AS role_name, m.name AS member_name
+FROM sys.database_role_members rm
+JOIN sys.database_principals r ON r.principal_id = rm.role_principal_id
+JOIN sys.database_principals m ON m.principal_id = rm.member_principal_id
+ORDER BY 1, 2;

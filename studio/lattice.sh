@@ -51,7 +51,7 @@ apply_rec() {
   case "$TLS" in
     ""|prefer) ;;
     *) export PGSSLMODE="$TLS"
-       case "$TLS" in disable) MYSSL="--ssl-mode=DISABLED" ;; allow) MYSSL="--ssl-mode=PREFERRED" ;; require) MYSSL="--ssl-mode=REQUIRED"; CHSEC="--secure" ;; verify-ca) MYSSL="--ssl-mode=VERIFY_CA"; CHSEC="--secure" ;; verify-full) MYSSL="--ssl-mode=VERIFY_IDENTITY"; CHSEC="--secure" ;; esac ;;
+       case "$TLS" in disable) MYSSL="--ssl-mode=DISABLED" ;; allow) MYSSL="--ssl-mode=PREFERRED" ;; require) MYSSL="--ssl-mode=REQUIRED"; CHSEC="--secure --accept-invalid-certificate" ;; verify-ca) MYSSL="--ssl-mode=VERIFY_CA"; CHSEC="--secure" ;; verify-full) MYSSL="--ssl-mode=VERIFY_IDENTITY"; CHSEC="--secure" ;; esac ;;
   esac
   if [ "$DRV" = lattice ]; then [ -n "$CH" ] && HOST="$CH"; [ -n "$CP" ] && PORT="$CP"; fi
 }
@@ -360,7 +360,8 @@ case "${1:-}" in
       sqlite) col1 "SELECT name FROM pragma_table_info('$(sq "$TB")') WHERE pk > 0 ORDER BY pk" ;;
       postgres|mysql) col1 "SELECT kcu.column_name AS name FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON kcu.constraint_name = tc.constraint_name AND kcu.table_schema = tc.table_schema AND kcu.table_name = tc.table_name WHERE tc.constraint_type = 'PRIMARY KEY' AND tc.table_schema = '$(sq "${SC:-public}")' AND tc.table_name = '$(sq "$TB")' ORDER BY kcu.ordinal_position" ;;
       duckdb) col1 "SELECT unnest(constraint_column_names) AS name FROM duckdb_constraints() WHERE constraint_type = 'PRIMARY KEY' AND schema_name = '$(sq "${SC:-main}")' AND table_name = '$(sq "$TB")'" ;;
-      clickhouse|chhttp) col1 "SELECT name FROM system.columns WHERE database = '$(sq "$SC")' AND table = '$(sq "$TB")' AND is_in_primary_key ORDER BY position" ;; esac; }
+      clickhouse|chhttp) col1 "SELECT name FROM system.columns WHERE database = '$(sq "$SC")' AND table = '$(sq "$TB")' AND is_in_primary_key ORDER BY position" ;;
+      mssql) col1 "SELECT c.name AS name FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE i.is_primary_key = 1 AND i.object_id = OBJECT_ID(N'[$(sq "${SC:-dbo}")].[$(sq "$TB")]') ORDER BY ic.key_ordinal" ;; esac; }
     side() { # side PATH -> JSON array of up to 500 rows
       P=$(pks "$1" | paste -sd, -); O=${P:-1}; Q=$(qn "$1")
       case "$DRV" in mssql) sqlj "SELECT TOP 500 * FROM $Q ORDER BY $O" ;; *) sqlj "SELECT * FROM $Q ORDER BY $O LIMIT 500" ;; esac | jq -c '.result.result // []'; }
@@ -391,7 +392,8 @@ case "${1:-}" in
         sqlite) need sqlite3; if [ -n "$SO" ]; then "$B" "$CF" .schema > "$P" 2> "$P.err"; else "$B" "$CF" .dump > "$P" 2> "$P.err"; fi ;;
         postgres) need pg_dump; PGPASSWORD="$CW" "$B" -h "${CH:-127.0.0.1}" -p "${CP:-5432}" -U "${CU:-postgres}" -d "${CD:-postgres}" --no-owner --no-acl ${SO:+--schema-only} -f "$P" 2> "$P.err" ;;
         mysql) need mysqldump; GP=""; "$B" --help 2>&1 | grep -q set-gtid-purged && GP=--set-gtid-purged=OFF; [ -n "$CD" ] || { echo "select a database first (connection database field)"; exit 0; }; MYSQL_PWD="$CW" "$B" $MYSSL -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" ${SO:+--no-data} $GP "$CD" > "$P" 2> "$P.err";;
-        *) echo "dump is available for sqlite, postgres and mysql (driver: $DRV)"; exit 0 ;;
+        mssql) [ -n "$CD" ] || { echo "select a database first (connection database field)"; exit 0; }; eng dump "$P" ${SO:+schema} > "$P.msg" 2> "$P.err"; rc=$?; [ $rc -eq 0 ] && { cat "$P.msg"; rm -f "$P.msg" "$P.err"; exit 0; } || { echo "dump failed (exit $rc): $(head -c 400 "$P.err")"; rm -f "$P.msg" "$P.err"; exit 0; } ;;
+        *) echo "dump is available for sqlite, postgres, mysql and mssql (driver: $DRV)"; exit 0 ;;
       esac
       rc=$?
       [ $rc -eq 0 ] && echo "dumped ${SO:+schema of }$DRV database to $P ($(wc -c < "$P" | tr -d ' ') bytes)" || echo "dump failed (exit $rc): $(head -c 400 "$P.err")"
@@ -402,7 +404,8 @@ case "${1:-}" in
         sqlite) need sqlite3; o=$("$B" "$CF" < "$P" 2>&1) ;;
         postgres) need psql; o=$(PGPASSWORD="$CW" "$B" -h "${CH:-127.0.0.1}" -p "${CP:-5432}" -U "${CU:-postgres}" -d "${CD:-postgres}" -v ON_ERROR_STOP=1 -q -f "$P" 2>&1) ;;
         mysql) need mysql; [ -n "$CD" ] || { echo "select a database first (connection database field)"; exit 0; }; o=$(MYSQL_PWD="$CW" "$B" $MYSSL -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" "$CD" < "$P" 2>&1) ;;
-        *) echo "restore is available for sqlite, postgres and mysql (driver: $DRV)"; exit 0 ;;
+        mssql) o=$(eng restore "$P" 2>&1) ;;
+        *) echo "restore is available for sqlite, postgres, mysql and mssql (driver: $DRV)"; exit 0 ;;
       esac
       rc=$?
       [ $rc -eq 0 ] && echo "restored $P into the active $DRV database" || echo "restore failed (exit $rc): $(printf '%s' "$o" | head -c 400)"
@@ -456,6 +459,7 @@ case "${1:-}" in
     case "$DRV" in
       postgres) PGPASSWORD="$CW" psql -h "${CH:-127.0.0.1}" -p "${CP:-5432}" -U "${CU:-postgres}" -d "${CD:-postgres}" -X -q -At -c "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE query LIKE '%zap-job:$tag%' AND pid <> pg_backend_pid()" >/dev/null 2>&1 ;;
       mysql) for i in $(MYSQL_PWD="$CW" mysql $MYSSL -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" -N -B -e "SELECT id FROM information_schema.processlist WHERE info LIKE '%zap-job:$tag%' AND id <> connection_id()" 2>/dev/null); do MYSQL_PWD="$CW" mysql $MYSSL -h "${CH:-127.0.0.1}" -P "${CP:-3306}" -u "${CU:-root}" -e "KILL QUERY $i" >/dev/null 2>&1; done ;;
+      mssql) printf "SET NOCOUNT ON; DECLARE @s nvarchar(max) = N''; SELECT @s = @s + N'KILL ' + CAST(r.session_id AS nvarchar(10)) + N'; ' FROM sys.dm_exec_requests r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t WHERE t.text LIKE N'%%zapjob-%s%%' AND r.session_id <> @@SPID; EXEC(@s)\n" "$tag" > "$J/kill.sql"; ZAP_JOB_TAG="" eng sql "$J/kill.sql" >/dev/null 2>&1 ;;
       chhttp) printf "KILL QUERY WHERE query_id = 'zapjob-%s' ASYNC\n" "$tag" > "$J/kill.sql"; ZAP_JOB_TAG="" eng sql "$J/kill.sql" >/dev/null 2>&1 ;;
       clickhouse) clickhouse-client $CHSEC --host "${CH:-127.0.0.1}" --port "${CP:-9000}" --user "${CU:-default}" --password "$CW" -q "KILL QUERY WHERE query LIKE '%zap-job:$tag%' AND query NOT LIKE 'KILL%' ASYNC" >/dev/null 2>&1 ;;
     esac

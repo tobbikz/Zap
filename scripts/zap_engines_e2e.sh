@@ -6,12 +6,12 @@
 set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 E="${ZAP_ENGINES:-$HOME/.local/zap-engines}"
-export PATH="$E/env/bin:$E/duck:$E/ch:$PATH" CURSOR_AGENT=
+export PATH="$E/env/bin:$E/duck:$E/ch:$E/mssql/cli:$PATH" CURSOR_AGENT=
 T="$(mktemp -d /tmp/zap_e2e.XXXXXX)"; trap 'rm -rf "$T"' EXIT
 export ZAP_STUDIO_CONNS="$T/conns" ZAP_STUDIO_ACTIVE="$T/active" ZAP_STUDIO_CACHE="$T/cache" ZAP_STUDIO_CACHE_TTL=0 \
   ZAP_STUDIO_TYPEF="$T/typef" ZAP_STUDIO_BRIDGE="$T/br.sock" ZAP_STUDIO_AUDIT="$T/audit" ZAP_STUDIO_TX="$T/tx" ZAP_STUDIO_HIST="$T/hist" ZAP_STUDIO_JOB="$T/job" ZAP_STUDIO_SYSF="$T/sysf" ZAP_STUDIO_PINS="$T/pins"
 LS="$HERE/studio/lattice.sh"
-PGP=${ZAP_PG_PORT:-55432}; MYP=${ZAP_MY_PORT:-53306}; CHP=${ZAP_CH_PORT:-59000}
+PGP=${ZAP_PG_PORT:-55432}; MYP=${ZAP_MY_PORT:-53306}; CHP=${ZAP_CH_PORT:-59000}; CHS=${ZAP_CH_SECURE_PORT:-59440}; CERTS=${ZAP_CERTS:-$E/certs}; MSP=${ZAP_MSSQL_PORT:-51433}; MSPW=${ZAP_MSSQL_PASS:-Zap_Str0ng!pw}
 FAILS=0; PASS=0
 ck() { # ck engine name condition-status
   if [ "$3" = 0 ]; then echo "E2E $1 $2=ok"; PASS=$((PASS+1)); else echo "E2E $1 $2=FAIL"; FAILS=$((FAILS+1)); fi
@@ -28,6 +28,10 @@ pgnotls|postgres|127.0.0.1|$PGP|e2e|zap|||tls=disable
 my|mysql|127.0.0.1|$MYP|e2e|root||
 mytls|mysql|127.0.0.1|$MYP|e2e|root|||tls=require
 ch|clickhouse|127.0.0.1|$CHP|e2e|default||
+chtls|clickhouse|127.0.0.1|$CHS|e2e|default|||tls=require
+chplain|clickhouse|127.0.0.1|$CHS|e2e|default|||tls=disable
+chvca|clickhouse|localhost|$CHS|e2e|default|||tls=verify-ca
+ms|mssql|127.0.0.1|$MSP|e2e|sa|$MSPW||tls=require
 dk|duckdb||||||$T/e2e.duckdb|
 sl|sqlite||||||$T/e2e.sqlite|
 EOF
@@ -38,6 +42,7 @@ admin() {
     pg) psql -h 127.0.0.1 -p $PGP -U zap -d postgres -Atc "DROP DATABASE IF EXISTS e2e" -c "CREATE DATABASE e2e" >/dev/null 2>&1 ;;
     my) mysql -h 127.0.0.1 -P $MYP -u root -e "DROP DATABASE IF EXISTS e2e; CREATE DATABASE e2e" >/dev/null 2>&1 ;;
     ch) clickhouse-client --port $CHP -q "DROP DATABASE IF EXISTS e2e" && clickhouse-client --port $CHP -q "CREATE DATABASE e2e" ;;
+    ms) SQLCMDPASSWORD="$MSPW" sqlcmd -S 127.0.0.1,$MSP -U sa -C -b -Q "IF DB_ID('e2e') IS NOT NULL BEGIN ALTER DATABASE e2e SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE e2e END; CREATE DATABASE e2e" >/dev/null 2>&1 ;;
     *) return 0 ;;
   esac
 }
@@ -59,6 +64,9 @@ CREATE VIEW e2e_recent AS SELECT * FROM e2e_orders WHERE amount > 6;" ;;
     clickhouse) setup="CREATE TABLE e2e_orders (id UInt32, customer String, amount Decimal(10,2), created_at DateTime) ENGINE = MergeTree ORDER BY id;
 INSERT INTO e2e_orders VALUES (1,'ana',10.5,now()),(2,'bob',20,now() - INTERVAL 3 DAY),(3,'cy',5,now() - INTERVAL 40 DAY),(4,'ana',7.25,now() - INTERVAL 30 HOUR);
 CREATE VIEW e2e_recent AS SELECT * FROM e2e_orders WHERE amount > 6;" ;;
+    mssql) setup="CREATE TABLE e2e_orders (id int PRIMARY KEY, customer nvarchar(40), amount decimal(10,2), created_at datetime2, note nvarchar(100) NULL);
+INSERT INTO e2e_orders (id, customer, amount, created_at) VALUES (1,'ana',10.5,SYSDATETIME()),(2,'bob',20,DATEADD(day,-3,SYSDATETIME())),(3,'cy',5,DATEADD(day,-40,SYSDATETIME())),(4,'ana',7.25,DATEADD(hour,-30,SYSDATETIME()));
+CREATE VIEW e2e_recent AS SELECT * FROM e2e_orders WHERE amount > 6;" ;;
     duckdb) setup="CREATE TABLE e2e_orders (id integer PRIMARY KEY, customer varchar, amount decimal(10,2), created_at timestamp);
 INSERT INTO e2e_orders VALUES (1,'ana',10.5,now()),(2,'bob',20,now() - interval 3 day),(3,'cy',5,now() - interval 40 day),(4,'ana',7.25,now() - interval 30 hour);
 CREATE VIEW e2e_recent AS SELECT * FROM e2e_orders WHERE amount > 6;" ;;
@@ -66,7 +74,8 @@ CREATE VIEW e2e_recent AS SELECT * FROM e2e_orders WHERE amount > 6;" ;;
 INSERT INTO e2e_orders VALUES (1,'ana',10.5,datetime('now')),(2,'bob',20,datetime('now','-3 days')),(3,'cy',5,datetime('now','-40 days')),(4,'ana',7.25,datetime('now','-30 hours'));
 CREATE VIEW e2e_recent AS SELECT * FROM e2e_orders WHERE amount > 6;" ;;
   esac
-  if [ "$drv" = clickhouse ]; then
+  onebyone=0; [ "$drv" = clickhouse ] && onebyone=1; [ "$drv" = mssql ] && onebyone=1   # CREATE VIEW must be alone in a T-SQL batch
+  if [ "$onebyone" = 1 ]; then
     # clickhouse-client takes one statement per call: run them separately
     printf '%s\n' "$setup" | awk 'BEGIN{RS=";\n"} NF { print $0 ";" }' | while IFS= read -r st; do :; done
     for st in "$(printf '%s' "$setup" | sed -n 1p)" "$(printf '%s' "$setup" | sed -n 2p)" "$(printf '%s' "$setup" | sed -n 3p)"; do o=$(sqlf "$st"); done
@@ -77,7 +86,7 @@ CREATE VIEW e2e_recent AS SELECT * FROM e2e_orders WHERE amount > 6;" ;;
 
   # --- explorer catalog
   d=$(ls_ dbs); [ -n "$d" ]; ck "$c" dbs $?
-  case "$drv" in postgres) path="$db.public" ;; mysql|clickhouse) path="$db" ;; *) path="main.main" ;; esac
+  case "$drv" in postgres) path="$db.public" ;; mysql|clickhouse) path="$db" ;; mssql) path="$db.dbo" ;; *) path="main.main" ;; esac
   case "$drv" in duckdb) sc=$(ls_ schemas main | head -1); path="main.${sc:-main}" ;; esac
   ls_ schemas "$db" | grep -q . ; ck "$c" schemas $?
   ls_ tables "$path" | grep -qx e2e_orders; ck "$c" tables $?
@@ -116,7 +125,7 @@ CREATE VIEW e2e_recent AS SELECT * FROM e2e_orders WHERE amount > 6;" ;;
     o=$(sqlf "$s"); okj "$o"; r=$?; ck "$c" "maint_$m" $r
     [ $r -ne 0 ] && printf '   %s -> %s\n' "$s" "$(printf '%s' "$o" | jq -r .error | head -2)" >&2
   done
-  s=$(cat "$T/gen_kill"); case "$s" in --*) ;; *) o=$(sqlf "$s"); okj "$o" || printf '%s' "$o" | jq -r .error | grep -qi "unknown thread id\|no such query\|no query to kill"; r=$?; [ $r -ne 0 ] && printf '   %s -> %s\n' "$s" "$(printf '%s' "$o" | jq -r .error | head -2)" >&2; ck "$c" kill_sql $r ;; esac
+  s=$(cat "$T/gen_kill"); case "$s" in --*) ;; *) o=$(sqlf "$s"); okj "$o" || printf '%s' "$o" | jq -r .error | grep -qi "unknown thread id\|no such query\|no query to kill\|not a valid session\|Session ID [0-9]* is not valid"; r=$?; [ $r -ne 0 ] && printf '   %s -> %s\n' "$s" "$(printf '%s' "$o" | jq -r .error | head -2)" >&2; ck "$c" kill_sql $r ;; esac
   s=$(grep -v '^--' "$T/gen_audit"); case "$s" in "") ;; *) o=$(sqlf "$s"); okj "$o"; r=$?; [ $r -ne 0 ] && printf '   %s -> %s\n' "$s" "$(printf '%s' "$o" | jq -r .error | head -2)" >&2; ck "$c" audit_sql $r ;; esac
   s=$(cat "$T/gen_cdc"); case "$s" in --*) ;; *) o=$(sqlf "$s"); okj "$o"; r=$?; [ $r -ne 0 ] && printf '   %s -> %s\n' "$s" "$(printf '%s' "$o" | jq -r .error | head -2)" >&2; ck "$c" cdc_sql $r ;; esac
 
@@ -139,6 +148,7 @@ CREATE VIEW e2e_recent AS SELECT * FROM e2e_orders WHERE amount > 6;" ;;
     clickhouse) sqlf "CREATE TABLE e2e_copy (id UInt32, customer String, amount Decimal(10,2), created_at DateTime) ENGINE = MergeTree ORDER BY id" >/dev/null
                 sqlf "INSERT INTO e2e_copy SELECT * FROM e2e_orders WHERE id <> 3" >/dev/null; sqlf "INSERT INTO e2e_copy VALUES (9,'zed',1,now())" >/dev/null
                 sqlf "INSERT INTO e2e_copy VALUES (2,'bobby',20,now())" >/dev/null ;;
+    mssql) sqlf "SELECT * INTO e2e_copy FROM e2e_orders WHERE id <> 3" >/dev/null; sqlf "INSERT INTO e2e_copy (id, customer, amount) VALUES (9,'zed',1)" >/dev/null ;;
     *) sqlf "CREATE TABLE e2e_copy AS SELECT * FROM e2e_orders WHERE id <> 3" >/dev/null; sqlf "INSERT INTO e2e_copy (id, customer, amount) VALUES (9,'zed',1)" >/dev/null ;;
   esac
   [ "$drv" = clickhouse ] || sqlf "UPDATE e2e_copy SET customer = 'bobby' WHERE id = 2" >/dev/null
@@ -155,14 +165,14 @@ CREATE VIEW e2e_recent AS SELECT * FROM e2e_orders WHERE amount > 6;" ;;
   esac
 
   # --- generated ALTER / TRUNCATE / DROP / create-object form SQL on the real engine
-  case "$drv" in postgres) sc=public ;; mysql|clickhouse) sc=$db ;; duckdb) sc=main ;; *) sc=main ;; esac
+  case "$drv" in postgres) sc=public ;; mysql|clickhouse) sc=$db ;; duckdb) sc=main ;; mssql) sc=dbo ;; *) sc=main ;; esac
   # one lyn process per block: keeps the call chain shallow (see studio/MIGRATION.md, "Lyn limits found")
   for b_ in alt_add alt_ren alt_drop trunc droptbl cf_parent cf_child cf_view; do
     E2E_BLOCK=$b_ E2E_DRV=$drv E2E_TABLE=e2e_orders E2E_TCOL=$tcol E2E_USER=${5:-zap} E2E_SCHEMA=$sc E2E_PATH="$path.e2e_orders" lyn --eval "$HERE/studio/e2e_gen.lyn" > "$T/gen_$b_" 2>&1
   done
   run_gen() { # run_gen block label: executes the block (one statement per call on clickhouse)
     g=$(cat "$T/gen_$1" 2>/dev/null); case "$g" in ERR:*) printf '   %s: %s\n' "$1" "$g" >&2; return 1 ;; esac
-    if [ "$drv" = clickhouse ]; then
+    if [ "$onebyone" = 1 ]; then
       printf '%s' "$g" | tr '\n' ' ' | awk -F';' '{ for (i = 1; i <= NF; i++) if ($i ~ /[^ ]/) print $i }' | while IFS= read -r one; do o=$(sqlf "$one"); okj "$o" || { printf '   %s -> %s\n' "$one" "$(printf '%s' "$o" | jq -r .error | head -1)" >&2; exit 1; }; done
       return $?
     fi
@@ -191,7 +201,7 @@ CREATE VIEW e2e_recent AS SELECT * FROM e2e_orders WHERE amount > 6;" ;;
   for t_ in e2e_v2 e2e_child e2e_parent; do sqlf "DROP VIEW IF EXISTS $t_" >/dev/null 2>&1; sqlf "DROP TABLE IF EXISTS $t_" >/dev/null 2>&1; done
   # recreate the fixtures the dump / restore round trip below expects
   sqlf "DROP VIEW IF EXISTS e2e_recent" >/dev/null 2>&1
-  if [ "$drv" = clickhouse ]; then for st_ in "$(printf '%s' "$setup" | sed -n 1p)" "$(printf '%s' "$setup" | sed -n 2p)" "$(printf '%s' "$setup" | sed -n 3p)"; do sqlf "$st_" >/dev/null; done; else sqlf "$setup" >/dev/null; fi
+  if [ "$onebyone" = 1 ]; then for st_ in "$(printf '%s' "$setup" | sed -n 1p)" "$(printf '%s' "$setup" | sed -n 2p)" "$(printf '%s' "$setup" | sed -n 3p)"; do sqlf "$st_" >/dev/null; done; else sqlf "$setup" >/dev/null; fi
   n=$(sqlf "SELECT count(*) AS n FROM e2e_orders" | jq -r '.result.result[0].n'); [ "$n" = 4 ]; ck "$c" fixtures_back $?
 
   # --- cancel a running query: client process group and (where the engine keeps running it) the server side statement
@@ -200,6 +210,7 @@ CREATE VIEW e2e_recent AS SELECT * FROM e2e_orders WHERE amount > 6;" ;;
     postgres) lq="SELECT pg_sleep(40) /* $mk */" ;;
     mysql) lq="SELECT SLEEP(40) /* $mk */" ;;
     clickhouse) lq="SELECT count() FROM numbers(100000000000) WHERE number % 7 = 999999999 /* $mk */" ;;
+    mssql) lq="WAITFOR DELAY '00:00:40' /* $mk */" ;;
     duckdb) lq="SELECT count(*) FROM range(100000000000) /* $mk */" ;;
     sqlite) lq="WITH RECURSIVE r(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM r LIMIT 100000000000) SELECT count(*) FROM r /* $mk */" ;;
   esac
@@ -211,6 +222,7 @@ CREATE VIEW e2e_recent AS SELECT * FROM e2e_orders WHERE amount > 6;" ;;
       postgres) psql -h 127.0.0.1 -p $PGP -U zap -d postgres -Atc "SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%$mk%' AND query NOT LIKE '%pg_stat_activity%' AND state = 'active'" ;;
       mysql) mysql -h 127.0.0.1 -P $MYP -u root -N -e "SELECT count(*) FROM information_schema.processlist WHERE info LIKE '%$mk%' AND info NOT LIKE '%processlist%'" ;;
       clickhouse) clickhouse-client --port $CHP -q "SELECT count() FROM system.processes WHERE query LIKE '%$mk%' AND query NOT LIKE '%system.processes%'" ;;
+      mssql) SQLCMDPASSWORD="$MSPW" sqlcmd -S 127.0.0.1,$MSP -U sa -C -h -1 -W -Q "SET NOCOUNT ON; SELECT count(*) FROM sys.dm_exec_requests r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t WHERE t.text LIKE '%$mk%' AND t.text NOT LIKE '%dm_exec_requests%'" ;;
       *) pgrep -fc "$mk" || true ;;
     esac
   }
@@ -221,7 +233,7 @@ CREATE VIEW e2e_recent AS SELECT * FROM e2e_orders WHERE amount > 6;" ;;
   [ "$(pgrep -fc "$mk" || true)" = 0 ] || [ "$(pgrep -f "$mk" | wc -l)" = 0 ]; ck "$c" cancel_client_gone $?
 
   # --- dump / restore round trip
-  case "$drv" in postgres|mysql|sqlite)
+  case "$drv" in postgres|mysql|sqlite|mssql)
     printf '%s\n' "$T/dump.sql" > "$T/dp"; o=$(ls_ dump_db "$T/dp"); [ -s "$T/dump.sql" ] && grep -q e2e_orders "$T/dump.sql"; ck "$c" dump $?
     printf '%s\n' "$T/dump_s.sql" > "$T/dps"; ls_ dump_db "$T/dps" schema >/dev/null; [ -s "$T/dump_s.sql" ] && ! grep -qi "INSERT INTO\|COPY public.e2e_orders" "$T/dump_s.sql"; ck "$c" dump_schema_only $?
     sqlf "DROP VIEW e2e_recent" >/dev/null; sqlf "DROP TABLE e2e_orders" >/dev/null
@@ -239,8 +251,42 @@ for w in $want; do
     ch) run_engine ch clickhouse e2e e2e_orders default ;;
     dk) run_engine dk duckdb main e2e_orders zap ;;
     sl) run_engine sl sqlite main e2e_orders zap ;;
+    ms) if SQLCMDPASSWORD="$MSPW" sqlcmd -S 127.0.0.1,$MSP -U sa -C -b -Q "SELECT 1" >/dev/null 2>&1; then run_engine ms mssql e2e e2e_orders sa; else echo "E2E ms SKIPPED (no SQL Server on $MSP; see scripts/zap_engines.sh install_mssql)"; fi ;;
   esac
 done
+
+# --- SQL Server extras: typed NULLs, TLS, wrong password, dump / restore fidelity with awkward data
+ms_extra() {
+  SQLCMDPASSWORD="$MSPW" sqlcmd -S 127.0.0.1,$MSP -U sa -C -b -Q "SELECT 1" >/dev/null 2>&1 || return 0
+  adm() { SQLCMDPASSWORD="$MSPW" sqlcmd -S 127.0.0.1,$MSP -U sa -C -b -d "${2:-master}" -Q "$1" >/dev/null 2>&1; }
+  adm "IF DB_ID('zrt') IS NOT NULL BEGIN ALTER DATABASE zrt SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE zrt END; CREATE DATABASE zrt"
+  adm "IF DB_ID('zrt2') IS NOT NULL BEGIN ALTER DATABASE zrt2 SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE zrt2 END; CREATE DATABASE zrt2"
+  adm "CREATE SCHEMA ops" zrt
+  adm "CREATE TABLE ops.parent (id int IDENTITY(5,2) PRIMARY KEY, name nvarchar(50) NOT NULL DEFAULT 'x')" zrt
+  adm "CREATE TABLE dbo.wide (id bigint NOT NULL, pid int NULL, txt nvarchar(max), vc varchar(30), f float, r real, m money, b bit, bin varbinary(20), g uniqueidentifier, d date, t time(3), dt datetime, dto datetimeoffset(2), dec decimal(18,4), CONSTRAINT pk_w PRIMARY KEY (id), CONSTRAINT fk_w FOREIGN KEY (pid) REFERENCES ops.parent(id) ON DELETE CASCADE)" zrt
+  adm "CREATE INDEX ix_w_vc ON dbo.wide (vc DESC) INCLUDE (f)" zrt
+  adm "CREATE VIEW dbo.v_w AS SELECT id, vc FROM dbo.wide WHERE b = 1" zrt
+  adm "INSERT INTO ops.parent (name) VALUES (N'ünï'),(DEFAULT)" zrt
+  adm "INSERT INTO dbo.wide VALUES (1,5,N'it''s a'+CHAR(13)+CHAR(10)+N'tab'+CHAR(9)+N'x 日本','plain',3.14159265358979,2.5,12.3456,1,0xDEADBEEF,'D72FCB68-C553-49B2-8904-7AAFC30A6782','2026-02-03','12:34:56.789','2026-02-03 04:05:06.123','2026-02-03 04:05:06.12 +05:30',-12.3456),(2,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL),(3,7,N'',N'NULL',-1e20,0,-5,0,0x,'5D2F511A-85F5-46E4-A2FA-ADD830FDC9C7','0001-01-01','00:00:00','1753-01-01','9999-12-31 23:59:59.99 +00:00',0)" zrt
+  printf 'zrt|mssql|127.0.0.1|%s|zrt|sa|%s||tls=require\nzrt2|mssql|127.0.0.1|%s|zrt2|sa|%s||tls=require\nmsbad|mssql|127.0.0.1|%s|e2e|sa|wrong||tls=require\nmsplain|mssql|127.0.0.1|%s|e2e|sa|%s||tls=disable\nmsvca|mssql|localhost|%s|e2e|sa|%s||tls=verify-ca\n' $MSP "$MSPW" $MSP "$MSPW" $MSP $MSP "$MSPW" $MSP "$MSPW" >> "$T/conns"
+  echo zrt > "$ZAP_STUDIO_ACTIVE"; rm -rf "$ZAP_STUDIO_CACHE"
+  o=$(sqlf "SELECT * FROM dbo.wide ORDER BY id"); r2=$(printf '%s' "$o" | jq -c '.result.result[1]')
+  [ "$r2" = '{"id":2,"pid":null,"txt":null,"vc":null,"f":null,"r":null,"m":null,"b":null,"bin":null,"g":null,"d":null,"t":null,"dt":null,"dto":null,"dec":null}' ]; ck ms null_columns_typed $?
+  [ "$(printf '%s' "$o" | jq -r '.result.result[0] | "\(.b)|\(.dec)|\(.txt | length)"')" = "true|-12.3456|16" ]; ck ms typed_values_and_text $?
+  printf '%s\n' "$T/ms_dump.sql" > "$T/mdp"; ls_ dump_db "$T/mdp" | grep -q '^dumped'; ck ms dump_awkward_data $?
+  echo zrt2 > "$ZAP_STUDIO_ACTIVE"; rm -rf "$ZAP_STUDIO_CACHE"
+  ls_ restore_db "$T/mdp" | grep -q '^restored'; ck ms restore_awkward_data $?
+  o2=$(sqlf "SELECT * FROM dbo.wide ORDER BY id")
+  [ "$(printf '%s' "$o" | jq -cS '.result.result')" = "$(printf '%s' "$o2" | jq -cS '.result.result')" ]; ck ms roundtrip_identical_rows $?
+  [ "$(sqlf "SELECT name FROM ops.parent ORDER BY id" | jq -r '[.result.result[].name] | join(",")')" = "ünï,x" ]; ck ms roundtrip_identity_and_defaults $?
+  [ "$(sqlf "SELECT count(*) AS n FROM sys.foreign_keys WHERE name = 'fk_w'" | jq -r '.result.result[0].n')" = 1 ] && [ "$(sqlf "SELECT count(*) AS n FROM sys.indexes WHERE name = 'ix_w_vc'" | jq -r '.result.result[0].n')" = 1 ] && [ "$(sqlf "SELECT count(*) AS n FROM sys.views WHERE name = 'v_w'" | jq -r '.result.result[0].n')" = 1 ]; ck ms roundtrip_fk_index_view $?
+  echo msbad > "$ZAP_STUDIO_ACTIVE"; o=$(sqlf "SELECT 1 AS ok"); printf '%s' "$o" | jq -e '.ok == false' >/dev/null; ck ms wrong_password_refused $?
+  echo msplain > "$ZAP_STUDIO_ACTIVE"; o=$(sqlf "SELECT encrypt_option AS e FROM sys.dm_exec_connections WHERE session_id = @@SPID"); printf '%s' "$o" | jq -e '.ok == true' >/dev/null; ck ms tls_disable_connects $?
+  echo ms > "$ZAP_STUDIO_ACTIVE"; o=$(sqlf "SELECT encrypt_option AS e FROM sys.dm_exec_connections WHERE session_id = @@SPID"); [ "$(printf '%s' "$o" | jq -r '.result.result[0].e')" = TRUE ]; ck ms tls_require_encrypted $?
+  echo msvca > "$ZAP_STUDIO_ACTIVE"; o=$(sqlf "SELECT 1 AS ok"); printf '%s' "$o" | jq -e '.ok == false' >/dev/null; ck ms tls_verify_ca_rejects_self_signed $?
+  adm "ALTER DATABASE zrt SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE zrt"; adm "ALTER DATABASE zrt2 SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE zrt2"
+}
+case " $want " in *" ms "*) ms_extra ;; esac
 
 # --- audit log keeps no credentials
 audit_redact() {
@@ -266,7 +312,18 @@ tls_my() {
   echo my > "$ZAP_STUDIO_ACTIVE"
   o=$(sqlf "SHOW SESSION STATUS LIKE 'Ssl_cipher'"); [ -z "$(printf '%s' "$o" | jq -r '.result.result[0].Value // empty')" ] || true; okj "$o"; ck my plain_session $?
 }
+tls_ch() {
+  [ -f "$CERTS/ca.pem" ] || { echo "E2E ch tls SKIPPED (no certs; run scripts/zap_engines.sh up)"; return; }
+  echo chtls > "$ZAP_STUDIO_ACTIVE"
+  o=$(sqlf "SELECT 'tls' AS v"); [ "$(printf '%s' "$o" | jq -r '.result.result[0].v')" = tls ]; ck ch tls_require_encrypted_port $?
+  echo chplain > "$ZAP_STUDIO_ACTIVE"
+  o=$(sqlf "SELECT 1"); printf '%s' "$o" | jq -e '.ok == false' >/dev/null; ck ch tls_disable_refused_by_secure_port $?
+  echo chvca > "$ZAP_STUDIO_ACTIVE"
+  o=$(sqlf "SELECT 1"); printf '%s' "$o" | jq -e '.ok == false' >/dev/null; ck ch tls_verify_ca_rejects_unknown_ca $?
+  o=$(SSL_CERT_FILE="$CERTS/ca.pem" sqlf "SELECT 'verified' AS v"); [ "$(printf '%s' "$o" | jq -r '.result.result[0].v')" = verified ]; ck ch tls_verify_ca_with_ca $?
+}
 case " $want " in *" pg "*) tls_pg ;; esac
+case " $want " in *" ch "*) tls_ch ;; esac
 case " $want " in *" my "*) tls_my ;; esac
 
 echo "E2E total pass=$PASS fail=$FAILS"
