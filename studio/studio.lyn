@@ -281,14 +281,20 @@ i/createform
   a = zui.tab(a, cv, "rtab.5", tx + 332, y, 72, 32, "Output", ia(rtab, 5))
   a = zui.tab(a, cv, "rtab.6", tx + 408, y, 72, 32, "Record", ia(rtab, 6))
   a = zui.slider(a, cv, x, y + 29, 60, "rtab")
-  a = zui.tbtn(a, cv, "copy", x + w - 70, y + 4, 62, 24, "Copy")
+  ?(x + w - 70)>(tx + 484){ a = zui.tbtn(a, cv, "copy", x + w - 70, y + 4, 62, 24, "Copy") }
   fw := 0
+  room := (x + w - 76 - (tx + 496) - 56)
   ?rtab==0{
     fw = 190
-    a = zui.input(a, cv, "flt", x + w - 76 - fw, y + 4, fw, 24, "Filter rows…")
+    ?room<fw{ fw = room }
+    ?fw<80{ fw = 0 }
+    ?fw>0{ a = zui.input(a, cv, "flt", x + w - 76 - fw, y + 4, fw, 24, "Filter rows…") }
   }
   pw2 := 0
   ?rtab==0{
+    ?str_len(pgs)>0{
+      ?(room - fw)<158{ pgs = "" }
+    }
     ?str_len(pgs)>0{
       pw2 = 150
       px2 := (x + w - 76 - fw - 8 - pw2)
