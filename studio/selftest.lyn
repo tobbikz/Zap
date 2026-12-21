@@ -1,6 +1,7 @@
 m/selftest
 i/lattice
 i/zcore
+i/createform
 
 /// pure checks for the statement splitter (no window, no server): `lyn --eval studio/selftest.lyn`
 f/main()>U/io{
@@ -17,8 +18,8 @@ f/main()>U/io{
   ?lattice.word_start("select us", 9)==7{ print("SELFTEST wstart=ok") }
   ?lattice.suggest("us", "users\norders\nuser_id")=="users\nuser_id"{ print("SELFTEST suggest=ok") }
   ?str_contains(lattice.fmt("select id,name from t where id>1;"), "\nFROM t\nWHERE id>1;"){ print("SELFTEST fmt=ok") }
-  ?lattice.cmd_filter2("form", lattice.cmd_base())=="Format SQL|click:fmt|Ctrl Alt L"{ print("SELFTEST cmdk=ok") }
-  ?lattice.nlines(lattice.cmd_filter2("", lattice.cmd_base()))==119{ print("SELFTEST cmdall=ok") }
+  ?lattice.cmd_filter2("format sql", lattice.cmd_base())=="Format SQL|click:fmt|Ctrl Alt L"{ print("SELFTEST cmdk=ok") }
+  ?lattice.nlines(lattice.cmd_filter2("", lattice.cmd_base()))==154{ print("SELFTEST cmdall=ok") }
   tt := "id\tname\tscore\nn\ts\tn\n1\tAna\t10\n2\tO'Neil, J\tNULL\n"
   ?zcore.sql_lit("O'Neil")=="'O''Neil'"{ print("SELFTEST lit=ok") }
   ?zcore.sql_lit("42")=="42"{ print("SELFTEST litnum=ok") }
@@ -89,7 +90,7 @@ f/main()>U/io{
   ?zcore.time_range("mysql", "36h", "c")=="`c` >= NOW() - INTERVAL 36 HOUR"{ print("SELFTEST tr3=ok") }
   ?zcore.time_range("sqlite", "bogus", "c")==""{ print("SELFTEST tr4=ok") }
   ?zcore.pick_time_col("id\tcreated_at\nn\ts")=="created_at"{ print("SELFTEST ptc=ok") }
-  ?zcore.trim("  a b  ")=="a b"{ print("SELFTEST trim=ok") }
+  ?zcore.ztrim("  a b  ")=="a b"{ print("SELFTEST trim=ok") }
   ?zcore.explain_tree("sqlite", "id\tparent\tnotused\tdetail\nn\tn\tn\ts\n3\t0\t0\tSEARCH items\n7\t3\t0\tSCAN o")=="== Plan tree ==\n|- SEARCH items\n   |- SCAN o"{ print("SELFTEST xt1=ok") }
   ?zcore.explain_tree("postgres", "QUERY PLAN\ns\nSeq Scan on a  (cost=0.00..5.00 rows=10 width=4) (actual time=0.010..0.500 rows=10 loops=1)")=="== Plan tree ==\n|- Seq Scan on a                ######################## 0.500\nbars: relative actual time (or estimated cost when there is no ANALYZE)"{ print("SELFTEST xt2=ok") }
   ?zcore.timing_histogram("3\n12\n600")=="query timing - last 3 runs (ms)\n       <=10 |######################## 1\n      11-50 |######################## 1\n     51-100 |                         0\n    101-250 |                         0\n    251-500 |                         0\n   501-1000 |######################## 1\n  1001-2500 |                         0\n  2501-5000 |                         0\n 5001-10000 |                         0\n     >10000 |                         0\navg 205 ms, max 600 ms"{ print("SELFTEST hist=ok") }
@@ -102,4 +103,42 @@ f/main()>U/io{
   ?zcore.slot_set(";;;;;", ";", 2, "x")==";;x;;;"{ print("SELFTEST slot1=ok") }
   ?zcore.slot_del("a;b;c;d;e;f", ";", 1, "")=="a;c;d;e;f;"{ print("SELFTEST slot2=ok") }
   ?zcore.safe_label("a|b;c d")=="abc d"{ print("SELFTEST label=ok") }
+  /// ---- migrated DBA surface: ALTER / DROP, create form, explorer tree helpers, explain boxes, keymap chords ----
+  ?zcore.alter_sql("postgres", "db.public.users", "add", "note TEXT")=="ALTER TABLE \"public\".\"users\" ADD COLUMN \"note\" TEXT;"{ print("SELFTEST alt1=ok") }
+  ?zcore.alter_sql("postgres", "db.public.users", "drop", "note")=="ALTER TABLE \"public\".\"users\" DROP COLUMN \"note\";"{ print("SELFTEST alt2=ok") }
+  ?zcore.alter_sql("postgres", "db.public.users", "rename", "a=b")=="ALTER TABLE \"public\".\"users\" RENAME COLUMN \"a\" TO \"b\";"{ print("SELFTEST alt3=ok") }
+  ?zcore.alter_sql("mysql", "db.db.users", "drop", "note")=="ALTER TABLE `db`.`users` DROP COLUMN `note`;"{ print("SELFTEST alt4=ok") }
+  ?str_slice(zcore.alter_sql("postgres", "db.public.users", "add", "x; DROP TABLE y"), 0, 4)=="ERR:"{ print("SELFTEST alt5=ok") }
+  ?zcore.alter_sql("redis", "db.k", "add", "a b")=="ERR:ALTER is not available on this driver"{ print("SELFTEST alt6=ok") }
+  ?zcore.destructive_sql("postgres", "db.public.users", 0)=="DROP TABLE IF EXISTS \"public\".\"users\" CASCADE;"{ print("SELFTEST des1=ok") }
+  ?zcore.destructive_sql("postgres", "db.public.users", 1)=="TRUNCATE TABLE \"public\".\"users\";"{ print("SELFTEST des2=ok") }
+  ?zcore.destructive_sql("sqlite", "main.main.t", 1)=="BEGIN;\nDELETE FROM \"t\";\nCOMMIT;"{ print("SELFTEST des3=ok") }
+  ?zcore.table_of_row("k", "db.public.users.id")=="db.public.users"{ print("SELFTEST tor=ok") }
+  ?zcore.sel_strip("postgres", "t", "users", "db.public.users")==" table | db.public.users | right-click: structure, DDL, ALTER"{ print("SELFTEST strip=ok") }
+  ?zcore.sin_deg(90)==1000{ print("SELFTEST sin1=ok") }
+  ?zcore.sin_deg(30)==500{ print("SELFTEST sin2=ok") }
+  ?createform.emit("postgres", 0, "\npublic\n\n", "", "0000000", 0, "id|bigint|1|1|1|0||")=="ERR:name is required"{ print("SELFTEST cf4=ok") }
+  ?str_contains(createform.emit("mysql", 1, "v\n\n\n", "SELECT 1", "0000000", 0, ""), "CREATE VIEW")==1{ print("SELFTEST cf5=ok") }
+  ?createform.supports("redis", 0)==0{ print("SELFTEST cf6=ok") }
+  ?createform.set_field("a|b|c|d|e|f|g|h", 2, "X")=="a|b|X|d|e|f|g|h"{ print("SELFTEST cf7=ok") }
+  ?lattice.nth("a\n\nc", 1)==""{ print("SELFTEST nthe=ok") }
+  ?lattice.nth("a\nb", 5)==""{ print("SELFTEST nthoor=ok") }
+  tr := "0|d|app|app|1|\n1|s|public|app.public|1|\n2|t|users|app.public.users|0|\n2|t|orders|app.public.orders|0|\n1|s|other|app.other|0|\n0|d|zed|zed|0|"
+  ?lattice.row_of(tr, "app.public.orders")==3{ print("SELFTEST row1=ok") }
+  ?lattice.row_of(tr, "nope")==0 - 1{ print("SELFTEST row2=ok") }
+  ?lattice.path_prefix("a.b.c", 2)=="a.b"{ print("SELFTEST pp=ok") }
+  ?lattice.find_table(tr, "ORD")==3{ print("SELFTEST find=ok") }
+  ?lattice.chain_of(tr, 3)=="|3|1|0|"{ print("SELFTEST chain=ok") }
+  tc := lattice.collapse_others(tr, 3)
+  ?lattice.nlines(tc)==6{ print("SELFTEST col1=ok") }
+  ?lattice.collapse_sel(tr, 3)==3{ print("SELFTEST col2=ok") }
+  tr2 := "0|d|app|app|1|\n1|s|public|app.public|1|\n2|t|users|app.public.users|0|\n1|s|other|app.other|1|\n2|t|logs|app.other.logs|0|"
+  ?lattice.nlines(lattice.collapse_others(tr2, 2))==4{ print("SELFTEST col3=ok") }
+  ?lattice.collapse_sel(tr2, 2)==2{ print("SELFTEST col4=ok") }
+  ?lattice.km_prefix("key:alt+g alt+c=click:createobj", "alt+g")==1{ print("SELFTEST km1=ok") }
+  ?lattice.km_prefix("key:alt+g alt+c=click:createobj", "alt+x")==0{ print("SELFTEST km2=ok") }
+  ?lattice.km_get(lattice.keymap_defaults(), "key:alt+g alt+c")=="click:createobj"{ print("SELFTEST km3=ok") }
+  ?lattice.kv("a=1\nb=two", "b")=="two"{ print("SELFTEST kv=ok") }
+  ?str_contains(zcore.explain_boxes("QUERY PLAN\ns\nSeq Scan on a  (cost=0.00..5.00 rows=10 width=4) (actual time=0.010..0.500 rows=10 loops=1)"), "Seq Scan")==1{ print("SELFTEST box1=ok") }
+  ?zcore.explain_boxes("x")=="run Explain first: the grid is empty"{ print("SELFTEST box2=ok") }
 }

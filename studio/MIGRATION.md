@@ -94,46 +94,51 @@ palette, results, tree). The remaining glue belongs to the **todo** rows (create
 
 | Feature | Status | Notes |
 |---|---|---|
-| Engine health / admin views (`dba.sql`: postgres 13 views incl. activity, blocking, waits, bloat, indexes, roles, extensions, backup history; mysql 5; clickhouse 4; sqlite 5) | done | palette `DBA: <driver> <view>` inserts the SQL and runs it. **Only sqlite executed**; the postgres / mysql / clickhouse SQL is copied from the Rust constants and untested here |
+| Engine health / admin views (`dba.sql`: postgres 13 views incl. activity, blocking, waits, bloat, indexes, roles, extensions, backup history; mysql 5; clickhouse 4; sqlite 5) | done | palette `DBA: <driver> <view>` inserts the SQL and runs it. **Executed against real servers** (postgres, mysql, clickhouse, duckdb, sqlite; `scripts/zap_engines_e2e.sh`) |
 | `quality_strip`, `explain_cost_hint`, `cdc_lag_sql`, `privilege_audit_sql`, `lineage_from_er`, `naming_hint`, `codegen_struct` (Rust / TypeScript), `golden_diff`, `fanout_rowcount_assert`, `diagnose_pack`, `maintenance_sql`, `kill_sql`, `peek_kill_session_pid` | done | `zcore.*`, selftested; sqlite end-to-end in the smoke (maintenance, kill message, cdc message, lineage, codegen, pins, golden, quality, pack) |
 | Kill / cancel session | done | generates the statement into the editor, never runs it; from a typed id or the selected row |
 | Result pack export | done | folder with csv, json, sql, README |
 | `time_range_predicate` | done | palette "Table: time range" (`7d`, `36h`, `today`, `yesterday`, `a..b`, `column - range`); picks the first timestamp-like column of the result; combined with the table WHERE filter. Selftested for postgres / sqlite / mysql; only sqlite executed |
 | `timing_histogram_ascii` | done | per-session durations (not persisted across restarts, unlike the Rust history) |
 | Formatted explain (`explain_format.rs`) | partial | "DBA: Explain as a tree": sqlite plan tree (verified end to end) and postgres-style text plans with relative time bars (selftest only). The boxes / funnel views are not ported. Note: sqlite 3.4x prints EXPLAIN QUERY PLAN as text even with `-json`; `lattice.sh` converts it |
-| `cli_tools` dump / restore | partial | palette "Backup: dump / dump schema / restore": sqlite (`.dump`, verified), postgres (`pg_dump` / `psql`) and mysql (`mysqldump` / `mysql`) **untested**; tool lookup = PATH + `/usr/lib/postgresql/*/bin` etc., no per-tool path override; restore is refused in read-only mode |
-| Connection options: TLS, role, SSH tunnel | done | 9th connection field `opts` (`tls=..;role=..;ssh=..`), editable in the connection dialog. TLS maps to `PGSSLMODE` / `--ssl-mode` / `--secure`; the tunnel (`ssh -N -L`, bridge-managed, deterministic local port) is opened lazily by `lattice.sh` before the first query / transaction / dump. **Verified with fake `psql`, `mysql` and `ssh` on PATH** (arguments, env, tunnel list) and earlier with a real local sshd; no real postgres / mysql server was reached. `tls=verify-*` needs the CA configured on the client side; there is no CA path field |
+| `cli_tools` dump / restore | partial | palette "Backup: dump / dump schema / restore": sqlite (`.dump`, verified), postgres (`pg_dump` / `psql`) and mysql (`mysqldump` / `mysql`) **round trip verified on real servers**; mssql dump not implemented; tool lookup = PATH + `/usr/lib/postgresql/*/bin` etc., no per-tool path override; restore is refused in read-only mode |
+| Connection options: TLS, role, SSH tunnel | done | 9th connection field `opts` (`tls=..;role=..;ssh=..`), editable in the connection dialog. TLS maps to `PGSSLMODE` / `--ssl-mode` / `--secure`; the tunnel (`ssh -N -L`, bridge-managed, deterministic local port) is opened lazily by `lattice.sh` before the first query / transaction / dump. **Verified with a real postgres and mysql over TLS (`require`) and a real local sshd tunnel**, plus fake `psql` / `mysql` / `ssh` for the argument shape. ClickHouse TLS is untested. `tls=verify-*` needs the CA configured on the client side; there is no CA path field |
 | Roles (viewer / editor / admin) | done | `viewer` forces read-only mode (toggle refused), `editor` blocks DDL / privilege statements (`zcore.is_ddl`), `admin` is unrestricted. Enforced in the editor run path only; statements arriving through the pending-edit / migration / restore paths are not checked against `editor` (viewer is covered by read-only mode in the run path and restore) |
-| Pie chart | partial | "Share" chart: 100% stacked bar with a legend and percentages (no real pie: the host has no arc primitive) |
+| Pie / histogram | done | Share (100% stacked bar), a drawn pie (radial lines) and a 12-bin histogram; value / category column chooser. Pixel output checked in the headless smoke (PNG snapshots), not by eye on a real display |
 | Tab rename / pin | done | palette; names (14 chars) and pins persist in the session; pinned tabs cannot be closed |
-| Explorer type filter | done | all / tables / views (sqlite, postgres, duckdb, mysql, clickhouse queries; **only sqlite executed**); "show system objects" not ported |
+| Explorer type filter | done | all / tables / views (sqlite, postgres, duckdb, mysql, clickhouse queries; executed against sqlite, postgres, mysql, clickhouse and duckdb); "show system objects" toggle done (batch 5) |
 | Saved-query folders | done | `folder/name` when saving (one level); palette lists `Query: folder/name` |
 | Health auto-refresh | done | toggle re-runs the last DBA view every `ZAP_STUDIO_HEALTH_TICKS` loop ticks (default 150) |
 | `schema_cache` | partial | file cache of schemas / tables / columns per connection (TTL `ZAP_STUDIO_CACHE_TTL`, default 300 s), cleared on refresh and after DDL run through the editor. It speeds up the explorer; it is not the Rust in-memory structure used by completion |
-| Still todo | todo | http engines / oauth (the Rust talked to ClickHouse over HTTP; Studio uses `clickhouse-client`), explorer "show system objects", CA path / client certificates for TLS |
+| Still todo | todo | CA path / client certificates for TLS (needs the CA configured on the client side); ClickHouse TLS; Trino and mssql against a real server; mssql dump (`mssql-scripter`); real Elasticsearch / BigQuery / Snowflake (only protocol mocks) |
 
-## IDE crates (out of scope since the user decision: database only)
+## Batch 5: the 16-item DBA gap list (all in `studio/`, verified as stated)
 
-| Crate | Status | Lyn |
-|-------|--------|-----|
-| `ide-git` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. palette: status / diff / log / blame / stage all / unstage all / commit / checkout branch / pull / push -> Output tab. No inline gutter blame, no per-hunk staging |
-| `ide-search` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. "Search in project" (rg, grep fallback) -> Output tab. Results are text, not clickable |
-| `ide-fs` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. file list (`git ls-files` / rg), recent files, open into editor, save. No tree view of the filesystem |
-| `ide-sessions` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. `sessions.toml` (ssh / rdp) listed in the palette and launched in an external terminal. No integrated PTY session |
-| `ide-plugins` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. TOML manifests, listed in the palette, run with file / root / line env. No plugin UI surface |
-| `ide-agents` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. `agents.toml` launches (cursor, claude, opencode, python, dbt) in a terminal. No agent chat pane |
-| `ide-term` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. `bridge.py` pty terminal with a 30x110 screen emulation (cursor moves, erase, scroll; colors ignored), driven from palette commands, screen shown in Output. Not an interactive widget: no live keystrokes, no resize, no colors. Not verified with zsh + a heavy user rc (the screen stayed empty) |
-| `ide-lsp` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. `bridge.py` speaks LSP over stdio (initialize, didOpen, diagnostics, hover, completion, definition, raw requests). **Tested with clangd.** The editor does not show squiggles / hover popups / completion popups yet; results go to Output |
-| `ide-dap` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. `bridge.py` speaks DAP over stdio (generic request / events). **Tested with `gdb -i dap`** (initialize, launch, breakpoints, stopped event, stack trace; the smoke covers initialize only). No breakpoint gutter, no variables / stack panels |
-| `ide-nvim` | out of scope | user decision: only database work is migrated (no editor / Neovim / IDE tooling). Code that already exists stays in the repo but is not extended. headless Neovim with a listen socket: start on the current file, send keys, evaluate expressions, pull the buffer into the editor. **Not the embedded UI** (`--embed` + grid rendering is todo) |
-| `ide-config` | partial | connections / snippets / keymap / session / theme files done; the Rust config schema is not read |
-| `ide-buffer` | done | text editing lives in the host (`draw_edit`): caret, selection, undo, IME, clipboard |
-| `ide-syntax` | partial | SQL highlighting in the host; other languages todo |
-| `ide-core` | done | shared types replaced by Lyn records / pipe-delimited rows |
+| Item | Status | How it was checked |
+|---|---|---|
+| ClickHouse HTTP, Elasticsearch, Trino, BigQuery, Snowflake, Redis, MongoDB, SQL Server drivers (`engines.py`) + OAuth token store / browser flow | done | **real**: ClickHouse HTTP, Redis, MongoDB (no auth). **protocol mocks** (`scripts/mock_engines.py`): Elasticsearch, BigQuery, Snowflake: they prove Studio's HTTP code, not the services. **fake `sqlcmd`**: SQL Server (arguments and parsing only). **not run**: Trino (needs a JVM), Mongo with auth / TLS, the OAuth browser round trip beyond opening the URL and storing a pasted token |
+| Cancel a running query | done | background job + `Esc` / button; server-side kill by `/* zap-job:TAG */` marker (postgres, mysql, clickhouse) or `query_id` (ClickHouse HTTP); **proved on real servers** (the server really stops the query). The marker is not added for Lattice / sqlite |
+| ALTER / DROP / TRUNCATE from the explorer selection, confirm dialog | done | generated SQL executed on real postgres / mysql / clickhouse / duckdb / sqlite |
+| Structure / properties / DDL panels | done | real servers (e2e `structure`, `props`, `ddl`) |
+| Create-object form (columns, PK, NOT NULL, defaults, unique, FKs, views) | done | real servers incl. FK tables (duckdb via sequences, sqlite FK after columns) |
+| Data compare that executes | done | real servers (same table = one `=` row; differing rows) |
+| Explorer: system objects toggle, collapse others, jump to table, recent | done | smoke (`jump_sel=main.main.orders` after collapsing everything) |
+| Connections: duplicate, pin, search, fan-out on pinned | done | smoke + e2e |
+| Bookmarks rename / delete, wide-cell viewer, saved-query sync (git push / pull) | done | smoke (against a local bare git remote) |
+| `export_explore_pack`, selection strip, unsaved-changes warning, persona reload | done | smoke |
+| Real pie, histogram, chart value / category chooser, explain boxes / timeline / funnel | done | smoke (PNG snapshots + state); explain boxes from sqlite / text plans |
+| User themes (`themes/*.toml`), full keymap chords, `brain_ask` | done | smoke (a `Brain` stub CLI answers; the real Brain MCP is not called from Studio) |
+| Health views, maintenance (vacuum / optimize / reindex), pg_dump / mysqldump round trip, view filter, time-range filter, TLS | done | **real postgres, mysql, clickhouse, duckdb** (`scripts/zap_engines_e2e.sh`: 281 checks, 0 failed). Dump / restore round trip: postgres, mysql, sqlite. mssql dump: not implemented |
+| GTK window on a real display | **user test** | everything above is headless (own-drawn host + PNG snapshot); the live window was not driven by an automated test |
 
-## Known limits (not a plan to leave them)
+### How to re-run the evidence
 
-- Lattice has no `OFFSET`; `UPDATE` / `DELETE` take integer predicates only.
-- CLI drivers run one process per statement, so there are no pooled sessions or open transactions across statements.
-- The bridge runs one session per kind (`term`, `lsp`, `dap`, `nvim`).
-- The Lyn evaluator crashes when a user function call is nested in `sh_eval(str_concat(...))` ([Lyn#544](https://github.com/tobbikz/Lyn/issues/544)); helpers bind it to a local first.
+- `scripts/zap_engines.sh up` starts real postgres 55432, mysql 53306, clickhouse 59000 / 58123, redis 56379 and (if installed) mongod 57018 under `~/.local/zap-engines`.
+- `scripts/zap_engines_e2e.sh` (postgres / mysql / clickhouse / duckdb / sqlite), `scripts/zap_engines_http_e2e.sh` (chhttp, redis, mongo real; es / bq / sf mocks; mssql fake), `scripts/zap_studio_smoke.sh` (headless Studio).
+
+### Lyn limits found while doing this
+
+- Arena segfault after ~1 GiB of cumulative allocations: [Lyn#545](https://github.com/tobbikz/Lyn/issues/545), fixed on Lyn `main` (non-moving `mmap` arena, 8 GiB cap). Memory is still never reclaimed: [Lyn#546](https://github.com/tobbikz/Lyn/issues/546). The Studio smoke needs the fixed binary (`target/debug/lyn` built from current Lyn).
+- All imported modules share one flat function namespace: a local or parameter named like any function (`fill`, `seed`, `row`, `pnl`...) gives an opaque `lyn: check: type`; two modules defining the same function name collide (`trim` -> `ztrim` / `cftrim`).
+- No negative literals, no `%`, no `||`; variables must be declared outside loops.
+- **Unexplained**: `createform.emit` with a foreign key returns an empty FK target when called from inside the large `selftest.lyn` process but works in a small program and inside the running Studio process (smoke `cf_fk=1`). The FK selftest therefore runs in `selftest_cf.lyn` (own process). No minimal repro yet, so no Lyn issue was filed.

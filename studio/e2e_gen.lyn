@@ -1,35 +1,65 @@
 m/e2e_gen
 i/lattice
 i/zcore
+i/createform
 
 /// prints the SQL Studio generates for the driver in $E2E_DRV, one `@@name` block each
 /// (used by scripts/zap_engines_e2e.sh to run it against real engines)
 f/main()>U/io{
+  blk := env_get("E2E_BLOCK")
+  ?blk=="alt_add"{ print(zcore.alter_sql(env_get("E2E_DRV"), env_get("E2E_PATH"), "add", "extra_c TEXT")) }
+  ?blk=="alt_ren"{ print(zcore.alter_sql(env_get("E2E_DRV"), env_get("E2E_PATH"), "rename", "extra_c=extra_d")) }
+  ?blk=="alt_drop"{ print(zcore.alter_sql(env_get("E2E_DRV"), env_get("E2E_PATH"), "drop", "extra_d")) }
+  ?blk=="trunc"{ print(zcore.destructive_sql(env_get("E2E_DRV"), env_get("E2E_PATH"), 1)) }
+  ?blk=="droptbl"{ print(zcore.destructive_sql(env_get("E2E_DRV"), env_get("E2E_PATH"), 0)) }
+  ?blk=="cf_parent"{ print(createform.emit(env_get("E2E_DRV"), 0, str_concat("e2e_parent\n", str_concat(env_get("E2E_SCHEMA"), "\n\n")), "", "0000000", 0, createform.seed_cols(env_get("E2E_DRV")))) }
+  ?blk=="cf_child"{ print(createform.emit(env_get("E2E_DRV"), 0, str_concat("e2e_child\n", str_concat(env_get("E2E_SCHEMA"), "\n\n")), "", "0000000", 0, child_cols(env_get("E2E_DRV"), env_get("E2E_SCHEMA")))) }
+  ?blk=="cf_view"{ print(createform.emit(env_get("E2E_DRV"), 1, str_concat("e2e_v2\n", str_concat(env_get("E2E_SCHEMA"), "\n\n")), "SELECT id FROM e2e_parent", "0000000", 0, "")) }
+  ?str_len(blk)==0{ gen1() }
+}
+
+.f/gen1() > U / io {
   d := env_get("E2E_DRV")
-  t := env_get("E2E_TABLE")
-  c := env_get("E2E_TCOL")
+  tbn := env_get("E2E_TABLE")
+  tcn := env_get("E2E_TCOL")
   print("@@tr7d")
-  print(zcore.time_range(d, "7d", c))
+  print(zcore.time_range(d, "7d", tcn))
   print("@@trtoday")
-  print(zcore.time_range(d, "today", c))
+  print(zcore.time_range(d, "today", tcn))
   print("@@tryest")
-  print(zcore.time_range(d, "yesterday", c))
+  print(zcore.time_range(d, "yesterday", tcn))
   print("@@trdates")
-  print(zcore.time_range(d, "2026-01-01..2026-12-31", c))
+  print(zcore.time_range(d, "2026-01-01..2026-12-31", tcn))
   print("@@tr24h")
-  print(zcore.time_range(d, "24h", c))
+  print(zcore.time_range(d, "24h", tcn))
   print("@@mvac")
-  print(zcore.maintenance_sql(d, "vacuum", t))
+  print(zcore.maintenance_sql(d, "vacuum", tbn))
   print("@@mana")
-  print(zcore.maintenance_sql(d, "analyze", t))
+  print(zcore.maintenance_sql(d, "analyze", tbn))
   print("@@mrei")
-  print(zcore.maintenance_sql(d, "reindex", t))
+  print(zcore.maintenance_sql(d, "reindex", tbn))
   print("@@mfull")
-  print(zcore.maintenance_sql(d, "vacuumfull", t))
+  print(zcore.maintenance_sql(d, "vacuumfull", tbn))
   print("@@kill")
   print(zcore.kill_sql(d, "cancel", "999999"))
   print("@@audit")
   print(zcore.privilege_audit_sql(d, env_get("E2E_USER")))
   print("@@cdc")
   print(zcore.cdc_lag_sql(d))
+}
+
+
+.f/child_cols(d: S, schn: S) > S {
+  ty := createform.types(d)
+  idt := lattice.part(ty, " ", 0)
+  tx := lattice.part(ty, " ", 3)
+  cc := str_concat("id|", idt)
+  cc = str_concat(cc, "|1|1|1|0||\npid|")
+  cc = str_concat(cc, idt)
+  cc = str_concat(cc, "|1|0|0|0||")
+  cc = str_concat(cc, schn)
+  cc = str_concat(cc, ".e2e_parent(id)\nnote|")
+  cc = str_concat(cc, tx)
+  cc = str_concat(cc, "|0|0|0|1||")
+  ^cc
 }

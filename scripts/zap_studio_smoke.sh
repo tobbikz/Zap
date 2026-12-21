@@ -2,6 +2,8 @@
 # Headless Zap Studio smoke: studio.lyn drives the headless gui host with sim input against a real latticed
 # seeded with a small database (connect -> expand database / schema / table -> double-click table -> grid).
 set -euo pipefail
+# start from a clean ZAP_* environment so a leftover export in the caller shell cannot change what is tested
+for v in $(compgen -e | grep "^ZAP_" || true); do unset "$v"; done
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pick() { for d in "$@"; do [[ -d "$d" ]] && { echo "$d"; return; }; done; echo "$1"; }
 LYNDB="$(pick "$HOME/Proyectos/Lyn-DB" "$HOME/Projects/Lyn-DB")"
@@ -13,9 +15,14 @@ export ZAP_STUDIO_HIST="$T/zap_studio_smoke_hist_$$"
 export ZAP_STUDIO_CONNS="$T/zap_studio_smoke_conns_$$" ZAP_STUDIO_ACTIVE="$T/zap_studio_smoke_active_$$" ZAP_SMOKE_SQLITE="$T/zap_studio_smoke_$$.db" ZAP_STUDIO_SNIPPETS="$T/zap_studio_smoke_snips_$$" ZAP_STUDIO_AUDIT="$T/zap_studio_smoke_audit_$$" ZAP_DG_ROOT="$T/zap_studio_smoke_dg_$$"
 export ZAP_STUDIO_ROOT="$T/zap_studio_smoke_repo_$$" ZAP_STUDIO_PLUGINS="$T/zap_studio_smoke_plug_$$" ZAP_STUDIO_AGENTS="$T/zap_studio_smoke_agents_$$" ZAP_STUDIO_SESSIONS="$T/zap_studio_smoke_sess_$$" ZAP_STUDIO_RECENT="$T/zap_studio_smoke_recent_$$" ZAP_STUDIO_BOOKMARKS="$T/zap_studio_smoke_bm_$$" ZAP_STUDIO_KEYMAP="$T/zap_studio_smoke_km_$$" ZAP_STUDIO_SESS="$T/zap_studio_smoke_session_$$" ZAP_STUDIO_TERM="$T/zap_studio_smoke_term_$$.sh" ZAP_STUDIO_TX="$T/zap_studio_smoke_tx_$$" ZAP_STUDIO_QUERIES="$T/zap_studio_smoke_queries_$$" ZAP_STUDIO_SHELL=sh ZAP_STUDIO_BRIDGE="$T/zap_studio_smoke_bridge_$$.sock"
 export ZAP_STUDIO_SSH="$T/zap_studio_smoke_ssh_$$.sh" ZAP_STUDIO_TYPEF="$T/zap_studio_smoke_typef_$$" ZAP_STUDIO_CACHE="$T/zap_studio_smoke_cache_$$" ZAP_STUDIO_HEALTH_TICKS=12
+export ZAP_STUDIO_PERSONA="$T/zap_studio_smoke_persona_$$.toml" ZAP_STUDIO_RECENTT="$T/zap_studio_smoke_recentt_$$" ZAP_STUDIO_THEMES="$T/zap_studio_smoke_themes_$$" ZAP_STUDIO_SYSF="$T/zap_studio_smoke_sysf_$$" ZAP_STUDIO_OAUTH="$T/zap_studio_smoke_oauth_$$" ZAP_STUDIO_OPEN="$T/zap_studio_smoke_open_$$.sh" ZAP_STUDIO_PINS="$T/zap_studio_smoke_pins_$$" BRAIN_CLI="$T/zap_studio_smoke_brain_$$.sh" ZAP_GOOGLE_CLIENT_ID=smoke-client.apps.googleusercontent.com ZAP_SMOKE_REMOTE="$T/zap_studio_smoke_remote_$$.git"
 export LYN_GUI_DIR="$T/zap_studio_gui_smoke_$$" ZAP_STUDIO_SMOKE="$T/zap_studio_smoke"
 rm -rf "$LAT_HOME" "$ZAP_STUDIO_SMOKE"_*.png
 mkdir -p "$LAT_HOME" "$ZAP_STUDIO_ROOT"
+printf '#!/bin/sh\nprintf "%%s\\n" "$1" > "%s.url"\n' "$ZAP_STUDIO_OPEN" > "$ZAP_STUDIO_OPEN"; chmod +x "$ZAP_STUDIO_OPEN"
+printf '#!/bin/sh\necho "stub brain answer: $*"\n' > "$BRAIN_CLI"; chmod +x "$BRAIN_CLI"
+mkdir -p "$ZAP_STUDIO_THEMES"; printf 'extends = "light"\n[colors]\naccent = "#c2410c"\nbg = "#fffaf0"\n' > "$ZAP_STUDIO_THEMES/mine.toml"
+git init -q --bare "$ZAP_SMOKE_REMOTE"; mkdir -p "$ZAP_STUDIO_QUERIES"; git init -q "$ZAP_STUDIO_QUERIES"; git -C "$ZAP_STUDIO_QUERIES" remote add origin "$ZAP_SMOKE_REMOTE"; git -C "$ZAP_STUDIO_QUERIES" config user.email smoke@zap; git -C "$ZAP_STUDIO_QUERIES" config user.name smoke; git -C "$ZAP_STUDIO_QUERIES" config push.autoSetupRemote true
 printf '#!/bin/sh\ncp "$1" "%s.last"\n' "$ZAP_STUDIO_TERM" > "$ZAP_STUDIO_TERM"; chmod +x "$ZAP_STUDIO_TERM"
 printf '[[session]]\nid="lab"\nname="Lab"\nkind="ssh"\nhost="10.0.0.5"\nuser="ops"\nport=2222\n' > "$ZAP_STUDIO_SESSIONS"
 (cd "$ZAP_STUDIO_ROOT" && git init -q . && printf 'select 1;\n' > a.sql && git add -A && git -c user.email=smoke@zap -c user.name=smoke commit -qm init && printf 'select 2;\n' > b.sql; printf '#include <stdio.h>\nint main(void){ int x = "s"; return 0; }\n' > t.c)
@@ -30,7 +37,7 @@ chmod +x "$SC/bin/psql" "$SC/bin/mysql"
 printf 'pgx|postgres|db.internal|5432|app|u|pw||tls=require;role=viewer;ssh=-p 2222 me@bastion\nmyx|mysql|db2|3306|app|u|pw||tls=verify-ca\n' > "$SC/conns"
 python3 "$LYNDB/tools/latticed.py" --port "$LAT_PORT" --home "$LAT_HOME" >"$T/zap_studio_smoke_latticed.log" 2>&1 &
 dpid=$!
-trap 'python3 "$ROOT/studio/bridge.py" call shutdown >/dev/null 2>&1; rm -f "$ZAP_STUDIO_BRIDGE"; kill $dpid 2>/dev/null || true; rm -rf "$ZAP_STUDIO_TYPEF" "$ZAP_STUDIO_CACHE" "$ZAP_STUDIO_SSH" "${ZAP_STUDIO_SMOKE}_golden.csv" "${ZAP_STUDIO_SMOKE}_restore.sql" "${ZAP_STUDIO_SMOKE}_dump.sql" "${ZAP_STUDIO_SMOKE}_pack" "$ZAP_STUDIO_TX" "$ZAP_STUDIO_QUERIES" "$ZAP_STUDIO_ROOT" "$ZAP_STUDIO_PLUGINS" "$ZAP_STUDIO_AGENTS" "$ZAP_STUDIO_SESSIONS" "$ZAP_STUDIO_RECENT" "$ZAP_STUDIO_BOOKMARKS" "$ZAP_STUDIO_KEYMAP" "$ZAP_STUDIO_SESS" "$ZAP_STUDIO_TERM" "$ZAP_STUDIO_TERM.last" "$LAT_HOME" "$LYN_GUI_DIR" "$ZAP_STUDIO_HIST" "$ZAP_STUDIO_CFG" "$ZAP_STUDIO_CONNS" "$ZAP_STUDIO_ACTIVE" "$ZAP_SMOKE_SQLITE" "$ZAP_STUDIO_SNIPPETS" "$ZAP_STUDIO_AUDIT" "$ZAP_DG_ROOT"' EXIT
+trap 'rm -rf "$ZAP_STUDIO_PERSONA" "$ZAP_STUDIO_RECENTT" "$ZAP_STUDIO_THEMES" "$ZAP_STUDIO_SYSF" "$ZAP_STUDIO_OAUTH" "$ZAP_STUDIO_OPEN" "$ZAP_STUDIO_OPEN.url" "$ZAP_STUDIO_PINS" "$BRAIN_CLI" "$ZAP_SMOKE_REMOTE"; python3 "$ROOT/studio/bridge.py" call shutdown >/dev/null 2>&1; rm -f "$ZAP_STUDIO_BRIDGE"; kill $dpid 2>/dev/null || true; rm -rf "$ZAP_STUDIO_TYPEF" "$ZAP_STUDIO_CACHE" "$ZAP_STUDIO_SSH" "${ZAP_STUDIO_SMOKE}_golden.csv" "${ZAP_STUDIO_SMOKE}_restore.sql" "${ZAP_STUDIO_SMOKE}_dump.sql" "${ZAP_STUDIO_SMOKE}_pack" "$ZAP_STUDIO_TX" "$ZAP_STUDIO_QUERIES" "$ZAP_STUDIO_ROOT" "$ZAP_STUDIO_PLUGINS" "$ZAP_STUDIO_AGENTS" "$ZAP_STUDIO_SESSIONS" "$ZAP_STUDIO_RECENT" "$ZAP_STUDIO_BOOKMARKS" "$ZAP_STUDIO_KEYMAP" "$ZAP_STUDIO_SESS" "$ZAP_STUDIO_TERM" "$ZAP_STUDIO_TERM.last" "$LAT_HOME" "$LYN_GUI_DIR" "$ZAP_STUDIO_HIST" "$ZAP_STUDIO_CFG" "$ZAP_STUDIO_CONNS" "$ZAP_STUDIO_ACTIVE" "$ZAP_SMOKE_SQLITE" "$ZAP_STUDIO_SNIPPETS" "$ZAP_STUDIO_AUDIT" "$ZAP_DG_ROOT"' EXIT
 for _ in $(seq 1 50); do python3 "$LAT_INTENT_CLIENT" --port "$LAT_PORT" --kind chat.ping >/dev/null 2>&1 && break; sleep 0.1; done
 sql() { python3 "$LAT_INTENT_CLIENT" --port "$LAT_PORT" --kind zap.sql --sql "$1" >/dev/null; }
 rm -f "$ZAP_SMOKE_SQLITE"
@@ -45,6 +52,8 @@ sql "INSERT INTO shop.public.users (id,name,email,score) VALUES (1,'Ana','ana@za
 sql "INSERT INTO shop.public.users (id,name,email,score) VALUES (2,'Bob','bob@zap.dev',7.25);"
 sql "INSERT INTO shop.public.users (id,name,email,score) VALUES (3,'Chiara','chiara@zap.dev',8);"
 ST="$(ZAP_ROOT="$ROOT" LYN_ROOT="${LYN_ROOT:-$HOME/Projects/lyn}" lyn --eval "$ROOT/studio/selftest.lyn")"
+ST="$ST
+$(ZAP_ROOT="$ROOT" LYN_ROOT="${LYN_ROOT:-$HOME/Projects/lyn}" lyn --eval "$ROOT/studio/selftest_cf.lyn")"
 for k in blank code first second tail nosemi count nth tableof wstart suggest fmt cmdk cmdall lit litnum params seed pget subst substerr page pagelim limonly droprows size drop delnowhere delwhere sel maskmail masknum maskgrid csv json ins ddl stats fixed fixedneg unfixed erh erpos erfind sdiff km rec tq coll blank2 setcell droplast paste dump md ro1 ro2 ro3 ro4 ro5 mk1 mk2 mk3; do grep -q "SELFTEST $k=ok" <<<"$ST" || { echo "selftest $k failed"; exit 1; }; done
 OUT="$(bash "$ROOT/scripts/zap_studio.sh" --headless 2>&1)" || { printf "%s\n" "$OUT" | tail -15; exit 1; }
 echo "$OUT"
@@ -112,4 +121,20 @@ grep -q -- '--ssl-mode=VERIFY_CA -h db2 -P 3306' "$SC/mysql.args"
 pgx conn_list | grep -q 'pgx|postgres|db.internal|5432|app|u||0|tls=require;role=viewer;ssh=-p 2222 me@bastion' || pgx conn_list | grep -q '|tls=require;role=viewer;ssh=-p 2222 me@bastion'
 rm -rf "$SC"
 sh "$ROOT/studio/lattice.sh" tables main >/dev/null; ls "$ZAP_STUDIO_CACHE"/tables.* >/dev/null
+# batch 3 (finish-everything): assertions are appended here
+for a in 'job_running=1' 'job_cancelled=1' 'job_idle=0'; do grep -qF "SMOKE $a" <<<"$OUT" || { echo "smoke $a missing"; exit 1; }; done
+# batch 4 (migrated DBA surface)
+for k in alt1 alt2 alt3 alt4 alt5 alt6 des1 des2 des3 tor strip sin1 sin2 cf1 cf2 cf3 cf4 cf5 cf6 cf7 nthe nthoor row1 row2 pp find chain col1 col2 col3 col4 km1 km2 km3 kv box1 box2; do grep -q "SELFTEST $k=ok" <<<"$ST" || { echo "selftest $k failed"; exit 1; }; done
+for a in 'cf_fk=1' 'jump_path=main.main.users' 'strip= table | main.main.users' 'structure=1' 'props=1' 'ddl_view=1' 'alter_add=1' 'alter_rename=1' 'drop_confirm=m' 'alter_drop=1' 'trunc_confirm=m' 'cf_open=f' 'cf_cols=3' 'cf_created=1' 'droptbl_confirm=m' 'droptbl=1' 'data_compare=1' 'sysobj=on' 'jump_sel=main.main.orders' 'conn_dup=' 'fanout=1' 'bm_edit=select 42 as answer' 'bm_n=2' 'bm_del=1' 'wide_cell=w' 'persona=1' 'quit_warn=m' 'quit_go=1' 'theme=2:mine' 'theme_back=0' 'chord_pending=alt+g' 'chord=1' 'brain=1' 'explain_boxes=1' 'chart_pie=3' 'chart_hist=4' 'oauth_open=opened OAuth (bigquery)'; do grep -qF "SMOKE $a" <<<"$OUT" || { echo "smoke $a missing"; exit 1; }; done
+grep -qF 'CREATE TABLE "smoke_t"' <<<"$OUT" || grep -q 'SMOKE cf_sql=.*CREATE TABLE' <<<"$OUT"
+grep -q 'SMOKE sync_push=' <<<"$OUT"
+git -C "$ZAP_SMOKE_REMOTE" log --oneline 2>/dev/null | grep -q 'queries: sync'
+test -s "$ZAP_STUDIO_ROOT/bi_export/result.csv"
+test -s "$ZAP_STUDIO_PERSONA"
+grep -q '^demo_copy|' "$ZAP_STUDIO_CONNS"
+grep -q '^demo$' "$ZAP_STUDIO_PINS"
+grep -q 'BIGQUERY_ACCESS_TOKEN=tok-smoke-123' "$ZAP_STUDIO_OAUTH"
+grep -q 'smoke-client.apps.googleusercontent.com' "$ZAP_STUDIO_OPEN.url"
+[ "$(stat -c %a "$ZAP_STUDIO_OAUTH")" = 600 ]
+test -s "${ZAP_STUDIO_SMOKE}_pie.png" && test -s "${ZAP_STUDIO_SMOKE}_hist.png" && test -s "${ZAP_STUDIO_SMOKE}_usertheme.png"
 echo "OK zap_studio_smoke (screen: ${ZAP_STUDIO_SMOKE}_studio.png)"
