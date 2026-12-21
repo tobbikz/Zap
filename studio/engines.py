@@ -16,6 +16,7 @@ import urllib.error, urllib.parse, urllib.request
 DOT = "\u2024"
 E = os.environ.get
 HOST, PORT, DB, USER, PASS, TLS = E("ZE_HOST", ""), E("ZE_PORT", ""), E("ZE_DB", ""), E("ZE_USER", ""), E("ZE_PASS", ""), E("ZE_TLS", "")
+CA, CERT, KEY = E("ZE_CA", ""), E("ZE_CERT", ""), E("ZE_KEY", "")  # connection options ca= / cert= / key= (PEM paths)
 MAXROWS = 500
 
 
@@ -52,7 +53,9 @@ def oauth_get(key):
 
 # ---- HTTP helper ---------------------------------------------------------------------------------------------
 def ctx(verify):
-    c = ssl.create_default_context()
+    c = ssl.create_default_context(cafile=CA or None)  # ca=PATH adds a trust anchor on top of the system store
+    if CERT:
+        c.load_cert_chain(CERT, KEY or None)  # client certificate (mutual TLS)
     if not verify:
         c.check_hostname = False
         c.verify_mode = ssl.CERT_NONE
@@ -904,6 +907,8 @@ class Mssql:
         env = dict(os.environ)
         if PASS:
             env["SQLCMDPASSWORD"] = PASS
+        if CA:
+            env["SSL_CERT_FILE"] = CA  # go-sqlcmd (Go) and the ODBC driver (OpenSSL) both read it; no client certificates for SQL logins
         return args, env
 
     def exec_raw(self, q, db=None):

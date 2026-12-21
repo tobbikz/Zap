@@ -46,12 +46,15 @@ mgbad|mongo|localhost|$MGS|e2edb|zapadmin|wrong||tls=require
 mgnoauth|mongo|localhost|$MGS|e2edb|||tls=require
 mgplain|mongo|localhost|$MGS|e2edb|zapadmin|s3cret||tls=disable
 mgvca|mongo|localhost|$MGS|e2edb|zapadmin|s3cret||tls=verify-ca
+mgvcaopt|mongo|localhost|$MGS|e2edb|zapadmin|s3cret||tls=verify-ca;ca=$CERTS/ca.pem
 esr|elasticsearch|localhost|$ESR||elastic|zapelastic1||tls=require
 esrvca|elasticsearch|localhost|$ESR||elastic|zapelastic1||tls=verify-ca
+esrvcaopt|elasticsearch|localhost|$ESR||elastic|zapelastic1||tls=verify-ca;ca=$CERTS/ca.pem
 esrbad|elasticsearch|localhost|$ESR||elastic|wrong||tls=require
 esrplain|elasticsearch|localhost|$ESR||elastic|zapelastic1||tls=disable
 chs|chhttp|localhost|$CHSH||default|||tls=require
 chsvca|chhttp|localhost|$CHSH||default|||tls=verify-ca
+chsvcaopt|chhttp|localhost|$CHSH||default|||tls=verify-ca;ca=$CERTS/ca.pem
 EOF
 python3 "$HERE/scripts/mock_engines.py" $PES $PBQ $PSF & mp=$!
 for _ in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:$PES/" && break; sleep 0.1; done
@@ -155,6 +158,7 @@ if python3 -c "import socket,sys; s=socket.socket(); s.settimeout(0.5); sys.exit
   use mgplain; o=$(sqlf "ping"); printf '%s' "$o" | jq -e '.ok == false' >/dev/null; ck mongo_auth_tls plain_to_tls_port_refused $?
   use mgvca; o=$(sqlf "ping"); printf '%s' "$o" | jq -e '.ok == false' >/dev/null; ck mongo_auth_tls verify_ca_rejects_unknown_ca $?
   use mgvca; o=$(SSL_CERT_FILE="$CERTS/ca.pem" sqlf 'find people {} limit 5'); [ "$(printf '%s' "$o" | jq -r '.result.result | length')" = 2 ]; ck mongo_auth_tls verify_ca_with_ca $?
+  use mgvcaopt; o=$(sqlf 'find people {} limit 5'); [ "$(printf '%s' "$o" | jq -r '.result.result | length')" = 2 ]; ck mongo_auth_tls verify_ca_with_ca_option $?
 else
   echo "E2E mongo_auth_tls SKIPPED (no mongod on $MGS; run scripts/zap_engines.sh up)"
 fi
@@ -175,6 +179,7 @@ if curl -s --cacert "$CERTS/ca.pem" -u elastic:zapelastic1 "https://localhost:$E
   use esrplain; o=$(sqlf "GET /"); printf '%s' "$o" | jq -e '.ok == false' >/dev/null; ck es_real plain_to_tls_port_refused $?
   use esrvca; o=$(sqlf "GET /"); printf '%s' "$o" | jq -e '.ok == false' >/dev/null; ck es_real verify_ca_rejects_unknown_ca $?
   o=$(SSL_CERT_FILE="$CERTS/ca.pem" sqlf "GET /"); okj "$o"; ck es_real verify_ca_with_ca $?
+  use esrvcaopt; o=$(sqlf "GET /"); okj "$o"; ck es_real verify_ca_with_ca_option $?
   curl -s --cacert "$CERTS/ca.pem" -u elastic:zapelastic1 -XDELETE "https://localhost:$ESR/zap_orders" >/dev/null
 else
   echo "E2E es_real SKIPPED (no Elasticsearch on $ESR; run scripts/zap_engines.sh install_es && up)"
@@ -185,6 +190,7 @@ if curl -s --cacert "$CERTS/ca.pem" "https://localhost:$CHSH/ping" | grep -q Ok;
   use chs; o=$(sqlf "SELECT 1 AS ok"); okj "$o"; ck chhttp_tls require_no_verify $?
   use chsvca; o=$(sqlf "SELECT 1 AS ok"); printf '%s' "$o" | jq -e '.ok == false' >/dev/null; ck chhttp_tls verify_ca_rejects_unknown_ca $?
   o=$(SSL_CERT_FILE="$CERTS/ca.pem" sqlf "SELECT 1 AS ok"); okj "$o"; ck chhttp_tls verify_ca_with_ca $?
+  use chsvcaopt; o=$(sqlf "SELECT 1 AS ok"); okj "$o"; ck chhttp_tls verify_ca_with_ca_option $?
 else
   echo "E2E chhttp_tls SKIPPED (no HTTPS port $CHSH; run scripts/zap_engines.sh up)"
 fi
