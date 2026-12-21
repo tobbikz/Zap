@@ -31,6 +31,7 @@ ch|clickhouse|127.0.0.1|$CHP|e2e|default||
 chtls|clickhouse|127.0.0.1|$CHS|e2e|default|||tls=require
 chplain|clickhouse|127.0.0.1|$CHS|e2e|default|||tls=disable
 chvca|clickhouse|localhost|$CHS|e2e|default|||tls=verify-ca
+chvcaopt|clickhouse|localhost|$CHS|e2e|default|||tls=verify-ca;ca=$CERTS/ca.pem
 ms|mssql|127.0.0.1|$MSP|e2e|sa|$MSPW||tls=require
 dk|duckdb||||||$T/e2e.duckdb|
 sl|sqlite||||||$T/e2e.sqlite|
@@ -321,10 +322,59 @@ tls_ch() {
   echo chvca > "$ZAP_STUDIO_ACTIVE"
   o=$(sqlf "SELECT 1"); printf '%s' "$o" | jq -e '.ok == false' >/dev/null; ck ch tls_verify_ca_rejects_unknown_ca $?
   o=$(SSL_CERT_FILE="$CERTS/ca.pem" sqlf "SELECT 'verified' AS v"); [ "$(printf '%s' "$o" | jq -r '.result.result[0].v')" = verified ]; ck ch tls_verify_ca_with_ca $?
+  echo chvcaopt > "$ZAP_STUDIO_ACTIVE"; o=$(sqlf "SELECT 'verified' AS v"); [ "$(printf '%s' "$o" | jq -r '.result.result[0].v')" = verified ]; ck ch tls_verify_ca_with_ca_option $?
 }
 case " $want " in *" pg "*) tls_pg ;; esac
 case " $want " in *" ch "*) tls_ch ;; esac
 case " $want " in *" my "*) tls_my ;; esac
+
+# --- brain_ask: `brain.consult` SQL path on the real postgres + the MCP stdio path against a stub MCP server (real JSON-RPC framing)
+brain_pg() {
+  psql -h 127.0.0.1 -p $PGP -U zap -d postgres -Atc "DROP DATABASE IF EXISTS brainfx" -c "CREATE DATABASE brainfx" >/dev/null 2>&1
+  psql -h 127.0.0.1 -p $PGP -U zap -d brainfx -q >/dev/null 2>&1 <<'SQL'
+CREATE SCHEMA brain; CREATE TABLE brain.chunks(path text, chunk_text text);
+INSERT INTO brain.chunks VALUES ('vault/a.md','Zap Studio is the Lyn database IDE'),('vault/b.md','unrelated cooking note');
+CREATE FUNCTION brain.consult(q text, n int) RETURNS TABLE(chunk_text text, path text, score real) LANGUAGE sql AS $$
+  SELECT c.chunk_text, c.path, (CASE WHEN c.chunk_text ILIKE '%'||split_part(q,' ',1)||'%' THEN 0.9 ELSE 0.1 END)::real FROM brain.chunks c LIMIT n $$;
+SQL
+  printf 'Zap\n' > "$T/bq.txt"
+  o=$(PATH="$E/env/bin:/usr/bin:/bin" BRAIN_CLI= BRAIN_DSN="postgresql://zap@127.0.0.1:$PGP/brainfx" sh "$HERE/studio/tools.sh" brain_ask "$T/bq.txt")
+  printf '%s' "$o" | grep -q '^\[vault/a.md · 0.900\]' && printf '%s' "$o" | grep -q 'Zap Studio is the Lyn database IDE'; ck pg brain_ask_consult_sql $?
+  o=$(PATH="$E/env/bin:/usr/bin:/bin" BRAIN_DSN="postgresql://zap@127.0.0.1:$PGP/nope" sh "$HERE/studio/tools.sh" brain_ask "$T/bq.txt"); printf '%s' "$o" | grep -q 'does not exist'; ck pg brain_ask_reports_sql_error $?
+  psql -h 127.0.0.1 -p $PGP -U zap -d postgres -Atc "DROP DATABASE IF EXISTS brainfx" >/dev/null 2>&1
+  cat > "$T/fake_mcp.py" <<'PY'
+import json, sys
+for ln in sys.stdin:
+    m = json.loads(ln)
+    if m.get("method") == "initialize":
+        print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": {"protocolVersion": "2024-11-05", "capabilities": {}, "serverInfo": {"name": "fake"}}}), flush=True)
+    elif m.get("method") == "tools/call":
+        h = {"q": m["params"]["arguments"]["query"], "hits": [{"path": "vault/x.md", "score": 0.5, "text": "answer for " + m["params"]["arguments"]["query"]}]}
+        print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": {"content": [{"type": "text", "text": json.dumps(h)}], "isError": False}}), flush=True)
+PY
+  o=$(BRAIN_CLI= PATH="/usr/bin:/bin" BRAIN_MCP="python3 $T/fake_mcp.py" sh "$HERE/studio/tools.sh" brain_ask "$T/bq.txt"); printf '%s' "$o" | grep -q 'answer for Zap'; ck pg brain_ask_mcp_stdio $?
+}
+case " $want " in *" pg "*) brain_pg ;; esac
+
+# --- manual transactions across Run clicks (bridge keeps one psql / mysql session open): real postgres + mysql
+tx_real() { # tx_real conn-name external-count-command...
+  c=$1; shift; echo "$c" > "$ZAP_STUDIO_ACTIVE"
+  sqlf "DROP TABLE IF EXISTS txt_t" >/dev/null; sqlf "CREATE TABLE txt_t(a int)" >/dev/null
+  ls_ tx_begin | grep -q 'manual transaction open'; ck $c tx_begin $?
+  [ "$(ls_ tx_state)" = manual ]; ck $c tx_state_manual $?
+  o=$(sqlf "INSERT INTO txt_t VALUES (1)"); okj "$o"; ck $c tx_insert_in_tx $?
+  o=$(sqlf "SELECT count(*) AS n FROM txt_t"); [ "$(printf '%s' "$o" | jq -r '.result.result[0].n')" = 1 ]; ck $c tx_sees_own_uncommitted $?
+  [ "$("$@")" = 0 ]; ck $c tx_uncommitted_invisible_to_other_session $?
+  ls_ tx_rollback | grep -q 'ROLLBACK done'; ck $c tx_rollback $?
+  o=$(sqlf "SELECT count(*) AS n FROM txt_t"); [ "$(printf '%s' "$o" | jq -r '.result.result[0].n')" = 0 ]; ck $c tx_rollback_discards $?
+  ls_ tx_begin >/dev/null; sqlf "INSERT INTO txt_t VALUES (2)" >/dev/null
+  ls_ tx_commit | grep -q 'COMMIT done'; ck $c tx_commit $?
+  [ "$("$@")" = 1 ]; ck $c tx_committed_visible_to_other_session $?
+  [ "$(ls_ tx_state)" = auto ]; ck $c tx_state_auto_after $?
+  sqlf "DROP TABLE txt_t" >/dev/null
+}
+case " $want " in *" pg "*) tx_real pg psql -h 127.0.0.1 -p $PGP -U zap -d e2e -Atc "SELECT count(*) FROM txt_t" ;; esac
+case " $want " in *" my "*) tx_real my mysql -h 127.0.0.1 -P $MYP -u root -N -B e2e -e "SELECT count(*) FROM txt_t" ;; esac
 
 echo "E2E total pass=$PASS fail=$FAILS"
 [ "$FAILS" = 0 ]

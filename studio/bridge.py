@@ -311,16 +311,30 @@ class Sql:
     def __init__(self, argv, env=None):
         self.argv = argv
         base = os.path.basename(argv[0])
-        self.mark_cmd = {"sqlite3": ".print %s", "duckdb": ".print %s", "psql": "\\echo %s", "mysql": "SELECT '%s' AS m;"}.get(base, ".print %s") % self.MARK
+        self.mark_cmd = {"sqlite3": ".print %s", "duckdb": ".print %s", "psql": "\\echo %s", "mysql": "SELECT '%s';"}.get(base, ".print %s") % self.MARK
         self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                   start_new_session=True, env=dict(os.environ, **(env or {})))
         self.lock = threading.Lock()
+        self.marker_rows = 2 if base == "mysql" else 1  # mysql prints the marker twice: column header, then the value
+
+    @staticmethod
+    def terminated(text):
+        """psql / mysql / sqlite3 keep reading until `;`: a statement typed without it would swallow the end marker."""
+        for ln in reversed(text.rstrip().split("\n")):
+            t = ln.strip()
+            if not t or t.startswith("--") or t.startswith("#"):
+                continue
+            return t.endswith(";") or t.startswith("\\") or t.startswith(".") or t.lower().endswith("\\g")
+        return True
 
     def run(self, text, timeout=60):
         with self.lock:
-            self.p.stdin.write((text.rstrip("\n") + "\n" + self.mark_cmd + "\n").encode())
+            text = text.rstrip("\n")
+            if not self.terminated(text):
+                text += "\n;"
+            self.p.stdin.write((text + "\n" + self.mark_cmd + "\n").encode())
             self.p.stdin.flush()
-            out, end = [], time.time() + timeout
+            out, end, seen = [], time.time() + timeout, 0
             fd = self.p.stdout.fileno()
             buf = b""
             while time.time() < end:
@@ -334,7 +348,10 @@ class Sql:
                     buf = lines.pop()
                     for ln in lines:
                         if ln.decode(errors="replace").strip() == self.MARK:
-                            return "\n".join(out)
+                            seen += 1
+                            if seen >= self.marker_rows:
+                                return "\n".join(out)
+                            continue
                         out.append(ln.decode(errors="replace"))
                 elif self.p.poll() is not None:
                     return "error: session ended"

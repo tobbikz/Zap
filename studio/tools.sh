@@ -240,6 +240,41 @@ PY
       [ -n "$b" ] || continue; command -v "$b" >/dev/null 2>&1 || continue
       o=$("$b" ask "$q" 2>&1) && [ -n "$o" ] && { printf '%s\n' "$o"; exit 0; }
     done
+    if [ -n "${BRAIN_MCP:-}" ]; then
+      # Brain as an MCP server over stdio (BRAIN_MCP = the server command; BRAIN_VAULT etc. are inherited): initialize + tools/call brain_ask
+      o=$(BRAIN_Q="$q" python3 - <<'PYEOF' 2>&1
+import json, os, shlex, subprocess, sys
+p = subprocess.Popen(shlex.split(os.environ["BRAIN_MCP"]), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+def send(m): p.stdin.write(json.dumps(m) + "\n"); p.stdin.flush()
+def recv(i):
+    while True:
+        ln = p.stdout.readline()
+        if not ln: raise SystemExit("brain MCP server closed the pipe")
+        m = json.loads(ln)
+        if m.get("id") == i: return m
+try:
+    send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "zap-studio", "version": "1"}}})
+    recv(1); send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    send({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "brain_ask", "arguments": {"query": os.environ["BRAIN_Q"]}}})
+    r = recv(2)
+    if "error" in r or r.get("result", {}).get("isError"): raise SystemExit("brain_ask failed: " + json.dumps(r.get("error") or r["result"])[:300])
+    out = []
+    for c in r["result"].get("content", []):
+        t = c.get("text", "")
+        try:
+            j = json.loads(t)
+            hits = j.get("hits", []) if isinstance(j, dict) else []
+            for h in hits:
+                out.append("[%s · %s]\n%s\n\n---\n" % (h.get("path", ""), h.get("score", ""), h.get("text") or h.get("chunk_text") or h.get("snippet") or json.dumps(h)))
+            if not hits: out.append("(no hits from Brain MCP)")
+        except ValueError:
+            out.append(t)
+    print("\n".join(out))
+finally:
+    p.kill()
+PYEOF
+      ) && { printf '%s\n' "$o"; exit 0; }
+    fi
     command -v psql >/dev/null 2>&1 || { echo "brain/rag CLI not on PATH (set BRAIN_CLI or use BRAIN_DSN SQL); psql not found either"; exit 0; }
     PGOPTIONS='-c client_min_messages=warning' psql "${BRAIN_DSN:-postgresql://127.0.0.1:5432/brain}" -v ON_ERROR_STOP=1 -At -F ' · ' -v q="$q" <<'SQL' 2>&1 | head -200
 SELECT '[' || path || ' · ' || round(score::numeric, 3) || E']\n' || chunk_text || E'\n\n---\n' FROM brain.consult(:'q'::text, 12) ORDER BY score DESC NULLS LAST;
