@@ -50,7 +50,7 @@ send() { timeout 5 bash -c 'echo "$@" > "$0"' "$T/ptr.fifo" "$@"; sleep 0.25; }
     ZAP_STUDIO_CONNS="$T/conns" ZAP_STUDIO_ACTIVE="$T/active" ZAP_STUDIO_CACHE="$T/cache" \
     ZAP_STUDIO_BRIDGE="$T/br.sock" ZAP_STUDIO_AUDIT="$T/audit" ZAP_STUDIO_TX="$T/tx" \
     ZAP_STUDIO_HIST="$T/hist" ZAP_STUDIO_JOB="$T/job" ZAP_STUDIO_SYSF="$T/sysf" ZAP_STUDIO_TYPEF="$T/typef"
-  exec bash scripts/zap_studio.sh > "$T/studio.out" 2>&1
+  exec "${LYN_BIN:-lyn}" --eval studio/start.lyn > "$T/studio.out" 2>&1
 ) &
 pids+=("$!")
 

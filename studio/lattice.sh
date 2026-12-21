@@ -22,6 +22,8 @@ PORT="${LAT_PORT:-17540}"
 CLIENT="${LAT_INTENT_CLIENT:-$HOME/Projects/Lyn-DB/tools/intent_tcp_client.py}"
 [ -f "$CLIENT" ] || CLIENT="$HOME/Proyectos/Lyn-DB/tools/intent_tcp_client.py"
 
+LYN="${LYN_BIN:-lyn}"
+job() { "$LYN" --eval "$(dirname "$0")/jobs.lyn" "$@"; }
 intent() { python3 "$CLIENT" --host "$HOST" --port "$PORT" "$@" 2>&1; }
 now() { date +%s%N; }
 
@@ -98,38 +100,12 @@ hint: needs MySQL 5.7+/8.x with performance_schema enabled" ;;
 }
 # CSV / TSV (header line first) -> JSON array of objects (numbers inferred, NULL -> null for TSV)
 tabj() {
-  python3 -c '
-import csv, io, json, sys
-mode = sys.argv[1]
-d = sys.stdin.read()
-if not d.strip():
-    print("[]"); sys.exit(0)
-def unesc(x):
-    # mysql -B escapes backslash, newline, tab and NUL inside values
-    if "\\" not in x: return x
-    m = {"n": "\n", "t": "\t", "0": "\0", "\\": "\\"}
-    o, i = [], 0
-    while i < len(x):
-        if x[i] == "\\" and i + 1 < len(x) and x[i + 1] in m: o.append(m[x[i + 1]]); i += 2
-        else: o.append(x[i]); i += 1
-    return "".join(o)
-if mode == "tsv":
-    rows = [[unesc(c) if c != "NULL" else c for c in ln.split("\t")] for ln in d.split("\n") if ln != ""]
-else:
-    rows = list(csv.reader(io.StringIO(d), delimiter=","))
-h = rows[0]
-def cv(x):
-    if mode == "tsv" and x == "NULL": return None
-    try: return int(x)
-    except Exception: pass
-    try: return float(x)
-    except Exception: return x
-print(json.dumps([{h[i]: cv(r[i]) if i < len(r) else None for i in range(len(h))} for r in rows[1:]]))' "$1"
+  job json "$1"
 }
 # run SQL on the active connection -> one JSON line shaped like Lattice's zap.sql reply
 TXF="${ZAP_STUDIO_TX:-$HOME/.config/zap-studio/tx.active}"
-BR="$(dirname "$0")/bridge.py"
-bcall() { python3 "$BR" call "$@"; }
+BR="$(dirname "$0")/bridge.lyn"
+bcall() { "$LYN" --eval "$BR" call "$@"; }
 # engines without a CLI (HTTP / wire protocols) live in engines.py; the password goes through the environment
 EN="$(dirname "$0")/engines.py"
 is_eng() { case "$DRV" in chhttp|elasticsearch|trino|bigquery|snowflake|redis|mongo|mssql) return 0 ;; esac; return 1; }
@@ -347,7 +323,7 @@ case "${1:-}" in
     case "$DRV" in
       bigquery) KEY=BIGQUERY_ACCESS_TOKEN
         cid="${ZAP_GOOGLE_CLIENT_ID:-${GOOGLE_CLIENT_ID:-}}"; red="${ZAP_OAUTH_REDIRECT_URI:-http://localhost}"
-        pct() { python3 -c 'import sys,urllib.parse as u; print(u.quote(sys.argv[1], safe="-_.~"))' "$1"; }
+        pct() { job percent "$1"; }
         URL=""; [ -n "$cid" ] && URL="https://accounts.google.com/o/oauth2/v2/auth?response_type=token&client_id=$(pct "$cid")&redirect_uri=$(pct "$red")&scope=$(pct https://www.googleapis.com/auth/bigquery)&prompt=consent" ;;
       snowflake) KEY=SNOWFLAKE_TOKEN; URL="https://app.snowflake.com/" ;;
       *) echo "OAuth is for BigQuery and Snowflake connections: activate one first"; exit 0 ;;
@@ -556,73 +532,15 @@ case "${1:-}" in
     ensure_snips; n=$(safe_name "$2"); [ -n "$n" ] && cp "$3" "$SNIPS/$n.sql" && echo "$n" ;;
   audit_export)
     mkdir -p "$(dirname "$AUDIT")"; touch "$AUDIT"
-    python3 -c '
-import csv, sys
-w = csv.writer(open(sys.argv[2], "w", newline=""))
-w.writerow(["time", "connection", "driver", "sql"])
-for l in open(sys.argv[1]):
-    p = l.rstrip("\n").split("\t", 3)
-    if len(p) == 4: w.writerow(p)' "$AUDIT" "$2" && wc -l < "$AUDIT" ;;
+    job audit_csv "$AUDIT" "$2" && wc -l < "$AUDIT" ;;
   dg_import)
     # import JetBrains dataSources.xml (no passwords) into the saved connections; prints how many were new
     mkdir -p "$(dirname "$CONNS")"; touch "$CONNS"
-    python3 - "$CONNS" "${ZAP_DG_ROOT:-$HOME/.config/JetBrains}" <<'PYEOF'
-import glob, os, re, sys, xml.etree.ElementTree as ET
-conns, root = sys.argv[1], sys.argv[2]
-have = {l.split("|")[0] for l in open(conns) if l.strip()}
-files = glob.glob(os.path.join(root, "*", "projects", "*", ".idea", "dataSources.xml")) + glob.glob(os.path.join(root, "**", "dataSources.xml"), recursive=True)
-dmap = {"postgresql": "postgres", "postgres": "postgres", "mysql": "mysql", "mariadb": "mysql", "sqlite": "sqlite", "clickhouse": "clickhouse", "duckdb": "duckdb"}
-new = 0
-out = open(conns, "a")
-for f in sorted(set(files)):
-    try: tree = ET.parse(f)
-    except Exception: continue
-    for ds in tree.iter("data-source"):
-        name = ds.get("name") or ""
-        ref = (ds.findtext("driver-ref") or "").lower()
-        url = ds.findtext("jdbc-url") or ""
-        drv = dmap.get(ref)
-        if not drv or not name or name in have or "|" in name: continue
-        host = port = db = file = ""
-        user = ds.findtext("user-name") or ""
-        m = re.match(r"jdbc:[a-z]+:(?://)?([^:/;]+)(?::(\d+))?/?([^?;]*)", url)
-        if drv in ("sqlite", "duckdb"):
-            file = re.sub(r"^jdbc:[a-z]+:", "", url)
-        elif m:
-            host, port, db = m.group(1), m.group(2) or "", m.group(3) or ""
-        out.write("|".join([name, drv, host, port, db, user, "", file]) + "\n")
-        have.add(name); new += 1
-print(new)
-PYEOF
+    job datagrip "$CONNS" "${ZAP_DG_ROOT:-$HOME/.config/JetBrains}"
     chmod 600 "$CONNS" ;;
   import_csv)
     # import_csv FILE TABLE -> CREATE TABLE + INSERT statements (first 500 rows) on stdout
-    python3 - "$2" "$3" "$DRV" <<'PYEOF'
-import csv, sys
-path, table, drv = sys.argv[1:4]
-ti, tf, tt = ("i64", "f64", "text") if drv == "lattice" else ("INTEGER", "REAL", "TEXT")
-rows = list(csv.reader(open(path, newline="")))
-if not rows: sys.exit(0)
-h, body = rows[0], rows[1:501]
-def kind(i):
-    vals = [r[i] for r in body if i < len(r) and r[i] != ""]
-    if vals and all(v.lstrip("-").isdigit() for v in vals): return ti
-    try:
-        [float(v) for v in vals]
-        if vals: return tf
-    except ValueError: pass
-    return tt
-ks = [kind(i) for i in range(len(h))]
-cn = [c.strip().replace(" ", "_") for c in h]
-print("CREATE TABLE %s (%s);" % (table, ", ".join("%s %s" % (cn[i], ks[i]) for i in range(len(h)))))
-for r in body:
-    v = []
-    for i in range(len(h)):
-        x = r[i] if i < len(r) else ""
-        v.append("NULL" if x == "" else x if ks[i] in (ti, tf) else "'" + x.replace("'", "''") + "'")
-    print("INSERT INTO %s (%s) VALUES (%s);" % (table, ", ".join(cn), ", ".join(v)))
-PYEOF
-    ;;
+    job import_csv "$2" "$3" "$DRV" ;;
   driver) echo "$DRV" ;;
   conn_active) [ -f "$ACTIVE" ] && head -1 "$ACTIVE" || true ;;
   conn_list)

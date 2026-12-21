@@ -8,10 +8,10 @@ i/createform
 
 /// Zap Studio 3.x — own-drawn UI (every pixel painted from .lyn via Lyn std/gui + the Zap kit in zui.lyn)
 /// over Lattice INTENT. The window is only a shell (GTK window/input/clipboard/dialogs); no stock widgets.
-///   scripts/zap_studio.sh                      real window (needs a display)
-///   scripts/zap_studio.sh --headless           scripted run: ZAP_STUDIO_SMOKE=/tmp/x drives it with sim input
+///   lyn --eval studio/start.lyn                real window (needs a display)
+///   lyn --eval studio/start.lyn --headless           scripted run: ZAP_STUDIO_SMOKE=/tmp/x drives it with sim input
 /// Needs the Lyn toolchain with eval `str_slice` / `str_contains`, std fallback imports and the v5 gui host
-/// (editor gutter + SQL colours, `dclick`): Lyn feat/aot-rec-par-wins, then `bash $LYN_ROOT/scripts/build_gui.sh`.
+/// (editor gutter + SQL colours, `dclick`): Lyn feat/aot-rec-par-wins.
 
 .f/seed() > S {
   ^"-- Zap Studio  ·  Ctrl+R runs the editor (lines starting with -- are ignored)\nSHOW METRICS;\n"

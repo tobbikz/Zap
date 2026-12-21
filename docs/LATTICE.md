@@ -9,7 +9,7 @@
 | `lattice intent` / `tools/intent.py` | JSONL INTENT (`chat.ping`, `zap.sql`, `zap.bind`, …) |
 | `lattice daemon --port 17540` | TCP JSONL INTENT server |
 | `tools/zap_bridge.py` | Zap `sql_on` helper → INTENT → pipe/TSV grid |
-| Zap `sql_on.lattice` | Driver `lattice` / `lyn-db` |
+| `studio/lattice.sh` | Driver `lattice` |
 
 ## Datasource example
 
@@ -33,14 +33,14 @@ password = ""
 ./scripts/test_lattice_intent.sh
 ```
 
-## Desktop Studio (3.0)
+## Studio
 
-Zap UI SSOT moves to [`desktop/`](../desktop/) (Tauri). It talks **TCP** to `latticed`:
+It talks **TCP** to `latticed`:
 
 ```bash
 python3 ~/Projects/Lyn-DB/tools/latticed.py --port 17540
 python3 ~/Projects/Lyn-DB/tools/intent_tcp_client.py --kind chat.ping
-cd ~/Projects/zap/desktop && npm install && npm run desktop:dev
+lyn --eval ~/Projects/zap/studio/start.lyn
 ```
 
 See [DESKTOP.md](DESKTOP.md).

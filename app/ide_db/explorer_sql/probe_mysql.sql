@@ -1,1 +1,0 @@
-SELECT CONCAT('ok|', DATABASE(), '|', USER())

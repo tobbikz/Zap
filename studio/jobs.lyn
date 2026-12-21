@@ -1,0 +1,624 @@
+m/jobs
+i/csv
+i/toml
+i/sys
+i/proc
+
+/// Small jobs for lattice.sh and tools.sh: tables, settings files, imports.
+///   jobs.lyn json csv|tsv              a table with a header line (standard input) -> JSON rows
+///   jobs.lyn percent TEXT              TEXT for a web address
+///   jobs.lyn audit_csv LOG OUT         the audit log as a spreadsheet
+///   jobs.lyn datagrip CONNS FOLDER     connections of JetBrains, without passwords; how many were new
+///   jobs.lyn import_csv FILE TABLE DRIVER       CREATE TABLE and INSERT, first 500 rows
+///   jobs.lyn toml_list FILE TABLE A B|=other|..  fields of every [[TABLE]], joined by |
+///   jobs.lyn toml_get FILE TABLE ID FIELD       FIELD of the [[TABLE]] whose id is ID
+///   jobs.lyn session FILE ID           the command that opens a remote session
+///   jobs.lyn persona FILE              the persona settings, one NAME=value per line
+///   jobs.lyn theme FILE                colour pairs of a theme
+///   jobs.lyn brain QUESTIONFILE        asks a Brain MCP server (BRAIN_MCP is its command)
+
+f/arg(a:L[S],i:I)>S{
+  ?i<len(a){^get(a,i)}
+  ^""
+}
+f/raw(v:L)>S{
+  t:=json_stringify(v)
+  ^str_slice(t,1,str_len(t)-1)
+}
+/// a field as text; numbers and booleans too
+f/field(m:Json,k:S,other:S)>S{
+  t:=raw([map_or(m,k,0-987654321)])
+  ?t=="-987654321"{^other}
+  ?str_slice(t,0,1)=="\""{^json_parse(t)}
+  ^t
+}
+f/items(m:Json,k:S)>L{
+  t:=raw([map_or(m,k,[])])
+  ?str_slice(t,0,1)=="["{^json_parse(t)}
+  ^[]
+}
+f/settings(file:S)>Json/io,fs{
+  ?get(sys.look(file,true),0)!=1{^json_parse("{}")}
+  ^toml.read(read_file(file))
+}
+f/input()>S/io{
+  a:=sys.all("-")
+  ^ffi_str(get(a,0))
+}
+
+/// ---- tables ----------------------------------------------------------------------
+
+/// digits with at most one point, a sign and an exponent
+f/numeric(s0:S,whole:B)>B{
+  s:=s0
+  ?str_slice(s,0,1)=="-"{s=str_slice(s,1,str_len(s))}:{?str_slice(s,0,1)=="+"{?whole==false{s=str_slice(s,1,str_len(s))}}}
+  n:=str_len(s)
+  ?n==0{^false}
+  i:=0
+  points:=0
+  digits:=0
+  k:=""
+  @i<n{
+    k=str_slice(s,i,i+1)
+    ?str_contains("0123456789",k)==true{digits=digits+1}:{
+      ?whole==true{^false}
+      ?k=="."{points=points+1}:{
+        ?k!="e"{?k!="E"{^false}}
+        /// what follows the e is a whole number
+        ?digits==0{^false}
+        rest:=str_slice(s,i+1,n)
+        ?str_slice(rest,0,1)=="+"{rest=str_slice(rest,1,str_len(rest))}
+        ^numeric(rest,true)
+      }
+    }
+    i=i+1
+  }
+  ?points>1{^false}
+  ^digits>0
+}
+/// a number as JSON writes it: no + and no zeros in front, digits on both sides of the point
+f/tidy(s0:S)>S{
+  s:=s0
+  sign:=""
+  ?str_slice(s,0,1)=="-"{sign="-" s=str_slice(s,1,str_len(s))}
+  ?str_slice(s,0,1)=="+"{s=str_slice(s,1,str_len(s))}
+  run:=true
+  @run==true{
+    run=false
+    ?str_len(s)>1{?str_slice(s,0,1)=="0"{?str_contains("0123456789",str_slice(s,1,2))==true{
+      s=str_slice(s,1,str_len(s))
+      run=true
+    }}}
+  }
+  ?str_slice(s,0,1)=="."{s=str_concat("0",s)}
+  s=str_replace(str_replace(str_replace(s,".e",".0e"),".E",".0E"),"E","e")
+  ?str_slice(s,str_len(s)-1,str_len(s))=="."{s=str_concat(s,"0")}
+  ^str_concat(sign,s)
+}
+f/cell(s:S,tab:B)>S{
+  ?tab==true{?s=="NULL"{^"null"}}
+  /// 007 is a code, not the number 7
+  t:=s
+  ?str_slice(t,0,1)=="-"{t=str_slice(t,1,str_len(t))}
+  ?str_len(t)>1{?str_slice(t,0,1)=="0"{?str_contains("0123456789",str_slice(t,1,2))==true{^raw([s])}}}
+  ?numeric(s,false)==true{^tidy(s)}
+  ^raw([s])
+}
+/// mysql writes \n \t \0 and \\ for characters inside a value
+f/unescape(s:S)>S{
+  ?str_contains(s,"\\")==false{^s}
+  out:=""
+  i:=0
+  n:=str_len(s)
+  k:=""
+  @i<n{
+    k=str_slice(s,i,i+1)
+    ?k=="\\"{
+      x:=str_slice(s,i+1,i+2)
+      done:=true
+      ?x=="n"{out=str_concat(out,"\n")}:{
+        ?x=="t"{out=str_concat(out,"\t")}:{
+          ?x=="\\"{out=str_concat(out,"\\")}:{
+            /// a zero byte has no place in our texts
+            ?x!="0"{done=false}
+          }
+        }
+      }
+      ?done==true{i=i+1}:{out=str_concat(out,k)}
+    }:{out=str_concat(out,k)}
+    i=i+1
+  }
+  ^out
+}
+f/table(mode:S)>I/io{
+  text:=input()
+  ?str_trim(text)==""{^sys.line("[]")}
+  tab:=mode=="tsv"
+  rows:=[]
+  ?tab==true{
+    xs:=str_split(text,"\n")
+    i:=0
+    @i<len(xs){
+      ?get(xs,i)!=""{rows=push(rows,str_split(get(xs,i),"\t"))}
+      i=i+1
+    }
+  }:{rows=csv.read(text)}
+  head:=get(rows,0)
+  names:=[]
+  i:=0
+  @i<len(head){
+    h:=get(head,i)
+    ?tab==true{h=unescape(h)}
+    names=push(names,str_concat(raw([h]),": "))
+    i=i+1
+  }
+  out:=[]
+  i=1
+  @i<len(rows){
+    row:=get(rows,i)
+    one:=[]
+    j:=0
+    @j<len(names){
+      v:="null"
+      ?j<len(row){
+        v=get(row,j)
+        ?tab==true{?v!="NULL"{v=unescape(v)}}
+        v=cell(v,tab)
+      }
+      one=push(one,str_concat(get(names,j),v))
+      j=j+1
+    }
+    out=push(out,str_join(["{",str_join(one,", "),"}"],""))
+    i=i+1
+  }
+  ^sys.line(str_join(["[",str_join(out,", "),"]"],""))
+}
+f/audit(log:S,to:S)>I/io,fs{
+  xs:=sys.lines([log])
+  out:=["time,connection,driver,sql"]
+  i:=0
+  @i<len(xs){
+    p:=str_split(get(xs,i),"\t")
+    ?len(p)>=4{
+      sql:=str_join(list_slice(p,3,len(p)),"\t")
+      out=push(out,csv.line([get(p,0),get(p,1),get(p,2),sql]))
+    }
+    i=i+1
+  }
+  /// spreadsheets expect both characters at the end of a line
+  ok:=write_file(to,str_concat(str_join(out,"\r\n"),"\r\n"))
+  ^0
+}
+f/csv_sql(file:S,name:S,driver:S)>I/io,fs{
+  rows:=csv.read(read_file(file))
+  ?len(rows)==0{^0}
+  int:="INTEGER"
+  real:="REAL"
+  text:="TEXT"
+  ?driver=="lattice"{int="i64" real="f64" text="text"}
+  head:=get(rows,0)
+  n:=len(rows)
+  ?n>501{n=501}
+  cols:=[]
+  kinds:=[]
+  defs:=[]
+  j:=0
+  @j<len(head){
+    all_int:=true
+    all_num:=true
+    some:=false
+    i:=1
+    @i<n{
+      row:=get(rows,i)
+      ?j<len(row){?get(row,j)!=""{
+        some=true
+        ?numeric(get(row,j),true)==false{all_int=false}
+        ?numeric(get(row,j),false)==false{all_num=false}
+      }}
+      i=i+1
+    }
+    k:=text
+    ?some==true{
+      ?all_num==true{k=real}
+      ?all_int==true{k=int}
+    }
+    c:=str_replace(str_trim(get(head,j))," ","_")
+    cols=push(cols,c)
+    kinds=push(kinds,k)
+    defs=push(defs,str_join([c,k]," "))
+    j=j+1
+  }
+  r:=sys.line(str_join(["CREATE TABLE ",name," (",str_join(defs,", "),");"],""))
+  i:=1
+  @i<n{
+    row:=get(rows,i)
+    v:=[]
+    j=0
+    @j<len(cols){
+      x:=""
+      ?j<len(row){x=get(row,j)}
+      ?x==""{x="NULL"}:{?get(kinds,j)==text{x=str_join(["'",str_replace(x,"'","''"),"'"],"")}}
+      v=push(v,x)
+      j=j+1
+    }
+    r=sys.line(str_join(["INSERT INTO ",name," (",str_join(cols,", "),") VALUES (",str_join(v,", "),");"],""))
+    i=i+1
+  }
+  ^0
+}
+f/percent(s:S)>S/io{
+  b:=ffi_call(ffi_sym(0,"strdup"),[s])
+  hex:="0123456789ABCDEF"
+  out:=""
+  i:=0
+  k:=""
+  v:=0
+  @i<str_len(s){
+    k=str_slice(s,i,i+1)
+    v=mem_be(b,i,1)
+    ?str_contains("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~",k)==false{
+      k=str_join(["%",str_slice(hex,v/16,v/16+1),str_slice(hex,v-v/16*16,v-v/16*16+1)],"")
+    }
+    out=str_concat(out,k)
+    i=i+1
+  }
+  ^out
+}
+
+/// ---- JetBrains ---------------------------------------------------------------------
+
+/// text between two marks after position 0, "" when they are not there
+f/between(s:S,a:S,b:S)>S{
+  i:=str_find(s,a)
+  ?i<0{^""}
+  t:=str_slice(s,i+str_len(a),str_len(s))
+  j:=str_find(t,b)
+  ?j<0{^""}
+  ^str_slice(t,0,j)
+}
+f/plain(s:S)>S{
+  t:=str_replace(str_replace(str_replace(s,"&lt;","<"),"&gt;",">"),"&quot;","\"")
+  ^str_replace(str_replace(t,"&apos;","'"),"&amp;","&")
+}
+f/sources(dir:S,deep:I)>L[S]/io,fs{
+  out:=[]
+  ?deep>12{^out}
+  xs:=sys.names_in(dir)
+  i:=0
+  @i<len(xs){
+    p:=sys.join(dir,get(xs,i))
+    k:=get(sys.look(p,false),0)
+    ?k==1{?get(xs,i)=="dataSources.xml"{out=push(out,p)}}
+    ?k==2{
+      more:=sources(p,deep+1)
+      j:=0
+      @j<len(more){out=push(out,get(more,j)) j=j+1}
+    }
+    i=i+1
+  }
+  ^out
+}
+f/driver_of(ref:S)>S{
+  ?ref=="postgresql"{^"postgres"}
+  ?ref=="mariadb"{^"mysql"}
+  ?str_contains(" postgres mysql sqlite clickhouse duckdb ",str_join([" ",ref," "],""))==true{^ref}
+  ^""
+}
+/// [host, port, database] of host:port/database?options
+f/address(url:S)>L[S]{
+  s:=url
+  ?str_slice(s,0,2)=="//"{s=str_slice(s,2,str_len(s))}
+  s=get(str_split(get(str_split(s,"?"),0),";"),0)
+  k:=str_find(s,"/")
+  db:=""
+  ?k>=0{
+    db=str_slice(s,k+1,str_len(s))
+    s=str_slice(s,0,k)
+  }
+  bits:=str_split(s,":")
+  ?len(bits)>1{^[get(bits,0),get(bits,1),db]}
+  ^[s,"",db]
+}
+f/datagrip(conns:S,dir:S)>I/io,fs{
+  text:=read_file(conns)
+  have:="\n"
+  xs:=str_split(text,"\n")
+  i:=0
+  @i<len(xs){
+    have=str_join([have,get(str_split(get(xs,i),"|"),0),"\n"],"")
+    i=i+1
+  }
+  files:=[]
+  ?sys.is_dir(dir)==true{files=sources(dir,0)}
+  new:=0
+  i=0
+  @i<len(files){
+    parts:=str_split(read_file(get(files,i)),"<data-source ")
+    j:=1
+    @j<len(parts){
+      s:=get(str_split(get(parts,j),"</data-source>"),0)
+      name:=plain(between(str_concat(" ",get(str_split(s,">"),0))," name=\"","\""))
+      drv:=driver_of(str_lower(str_trim(between(s,"<driver-ref>","</driver-ref>"))))
+      url:=plain(str_trim(between(s,"<jdbc-url>","</jdbc-url>")))
+      ok:=drv!=""
+      ?name==""{ok=false}
+      ?str_contains(name,"|")==true{ok=false}
+      ?str_contains(have,str_join(["\n",name,"\n"],""))==true{ok=false}
+      ?ok==true{
+        /// after jdbc:driver:
+        rest:=str_slice(url,str_find(str_slice(url,5,str_len(url)),":")+6,str_len(url))
+        user:=plain(str_trim(between(s,"<user-name>","</user-name>")))
+        a:=["","",""]
+        file:=""
+        flat:=drv=="sqlite"
+        ?drv=="duckdb"{flat=true}
+        ?flat==true{file=rest}:{a=address(rest)}
+        ?text!=""{?str_slice(text,str_len(text)-1,str_len(text))!="\n"{text=str_concat(text,"\n")}}
+        text=str_join([text,str_join([name,drv,get(a,0),get(a,1),get(a,2),user,"",file],"|"),"\n"],"")
+        have=str_join([have,name,"\n"],"")
+        new=new+1
+      }
+      j=j+1
+    }
+    i=i+1
+  }
+  ?new>0{ok:=write_file(conns,text)}
+  ^sys.line(str_int(new))
+}
+
+/// ---- settings files --------------------------------------------------------------------
+
+/// each name may be NAME or NAME=what to show when it is missing
+f/toml_list(a:L[S])>I/io,fs{
+  xs:=items(settings(arg(a,1)),arg(a,2))
+  i:=0
+  r:=0
+  @i<len(xs){
+    out:=[]
+    j:=3
+    @j<len(a){
+      p:=str_split(get(a,j),"=")
+      out=push(out,field(get(xs,i),get(p,0),arg(p,1)))
+      j=j+1
+    }
+    r=sys.line(str_join(out,"|"))
+    i=i+1
+  }
+  ^r
+}
+f/with_id(file:S,table:S,id:S)>Json/io,fs{
+  xs:=items(settings(file),table)
+  i:=0
+  @i<len(xs){
+    ?field(get(xs,i),"id","")==id{^get(xs,i)}
+    i=i+1
+  }
+  ^json_parse("{}")
+}
+f/on_path(name:S)>B/io{
+  dirs:=str_split(env_get("PATH"),":")
+  i:=0
+  @i<len(dirs){
+    ?sys.can_run(sys.join(get(dirs,i),name))==true{^true}
+    i=i+1
+  }
+  ^false
+}
+f/session(file:S,id:S)>I/io,fs{
+  s:=with_id(file,"session",id)
+  ?field(s,"id","")==""{^0}
+  host:=field(s,"host","")
+  user:=field(s,"user","")
+  to:=host
+  ?user!=""{to=str_join([user,"@",host],"")}
+  port:=field(s,"port","0")
+  ?field(s,"kind","ssh")=="ssh"{
+    a:=["ssh","-o","StrictHostKeyChecking=accept-new"]
+    ?port!="0"{?port!="22"{a=push(push(a,"-p"),port)}}
+    key:=field(s,"identity_file","")
+    ?str_slice(key,0,2)=="~/"{key=str_concat(env_get("HOME"),str_slice(key,1,str_len(key)))}
+    ?key!=""{a=push(push(a,"-i"),key)}
+    jump:=field(s,"jump_host","")
+    ?jump!=""{a=push(push(a,"-J"),jump)}
+    ^sys.line(str_join(push(a,to)," "))
+  }
+  try:=["xfreerdp","wlfreerdp","remmina"]
+  mine:=field(s,"rdp_client","")
+  ?mine!=""{try=[mine,"xfreerdp","wlfreerdp","remmina"]}
+  i:=0
+  @i<len(try){
+    c:=get(try,i)
+    ?on_path(c)==true{
+      ?c=="remmina"{^sys.line(str_concat("remmina -c rdp://",to))}
+      t:=str_join([c," /v:",host],"")
+      ?port!="0"{t=str_join([t,port],":")}
+      ?user!=""{t=str_join([t," /u:",user],"")}
+      gate:=field(s,"gateway","")
+      ?gate!=""{t=str_join([t," /g:",gate],"")}
+      ^sys.line(t)
+    }
+    i=i+1
+  }
+  ^sys.line("echo no RDP client found")
+}
+f/persona(file:S)>I/io,fs{
+  names:=["superset_url","metabase_url","airflow_url","model_registry_url","bi_export_dir","health_webhook_url","mask_pii","confirm_destructive_ddl","onboarding_tips"]
+  usual:=["","","","","","","false","true","true"]
+  i:=0
+  r:=0
+  text:=""
+  ?get(sys.look(file,true),0)==1{text=read_file(file)}:{
+    /// written on first use, to have something to edit
+    out:=[]
+    @i<len(names){
+      v:=get(usual,i)
+      ?v==""{v="\"\""}
+      out=push(out,str_join([get(names,i),v]," = "))
+      i=i+1
+    }
+    r=sys.mkdirs(sys.folder(file))
+    text=str_concat(str_join(out,"\n"),"\n")
+    ok:=write_file(file,text)
+  }
+  bad:=toml.wrong(text)
+  d:=json_parse("{}")
+  ?bad>0{r=sys.line(str_concat("persona_error=cannot read line ",str_int(bad)))}:{d=toml.read(text)}
+  i=0
+  @i<len(names){
+    v:=field(d,get(names,i),get(usual,i))
+    ?v=="true"{v="1"}
+    ?v=="false"{v="0"}
+    r=sys.line(str_join([get(names,i),v],"="))
+    i=i+1
+  }
+  ^r
+}
+
+/// ---- themes --------------------------------------------------------------------------------
+
+/// names a theme may use and the colour of the dark palette each one replaces
+f/slots()>L[S]{
+  ^["bg #0a1426","surface #0f1d35","surface_2 #0c182e","border #1a2c4b","text #e8eefb","muted #8ea3c4","faint #566c8f","accent #2f6bff","accent_hover #5a8fff","accent_press #1f55e0","hover #14284a","press #1b3562","selection #15356b","zebra #0c1930","success #3ec28f","success_hover #5ad8a6","danger #f0646c","warn #e5b254","info #6cb4ff","syn_keyword #7aa7ff","syn_function #7cc4ff","syn_string #7fd6a0","syn_number #f2a66b","syn_comment #5a7094","syn_ident #cfd9ee"]
+}
+f/other_names()>L[S]{
+  ^["fg text","fg_muted muted","fg_dim faint","border_idle border","border_focus accent","warning warn","error danger","syn_identifier syn_ident","surface_3 hover","modal surface","accent_warm warn"]
+}
+f/is_colour(s:S)>B{
+  ?str_len(s)!=7{^false}
+  ?str_slice(s,0,1)!="#"{^false}
+  ^str_hex(s,1,6)>=0
+}
+/// the colour a theme gives a slot, by its name or by another name for it
+f/chosen(c:Json,slot:S)>S{
+  v:=field(c,slot,"")
+  ?is_colour(v)==true{^v}
+  xs:=other_names()
+  i:=0
+  @i<len(xs){
+    p:=str_split(get(xs,i)," ")
+    ?get(p,1)==slot{
+      v=field(c,get(p,0),"")
+      ?is_colour(v)==true{^v}
+    }
+    i=i+1
+  }
+  ^""
+}
+f/theme(file:S)>I/io,fs{
+  d:=settings(file)
+  t:=raw([map_or(d,"colors",0)])
+  c:=json_parse("{}")
+  ?str_slice(t,0,1)=="{"{c=json_parse(t)}
+  xs:=slots()
+  i:=0
+  r:=0
+  @i<len(xs){
+    p:=str_split(get(xs,i)," ")
+    v:=chosen(c,get(p,0))
+    /// hover and press follow their colour when the theme does not say
+    ?v==""{
+      ?get(p,0)=="accent_hover"{v=chosen(c,"accent")}
+      ?get(p,0)=="accent_press"{v=chosen(c,"accent")}
+      ?get(p,0)=="success_hover"{v=chosen(c,"success")}
+    }
+    ?v!=""{r=sys.line(str_join([get(p,1),v]," "))}
+    i=i+1
+  }
+  ?field(d,"extends","")=="light"{r=sys.line("#extends light")}
+  ^r
+}
+
+/// ---- Brain ------------------------------------------------------------------------------------
+
+/// the answer to request `id`, one JSON message per line; "" when the server is gone
+f/answer(fd:I,id:S)>S/io{
+  b:=ffi_mem(8)
+  line:=[]
+  t0:=now_ms()
+  @now_ms()-t0<60000{
+    ?len(proc.ready([fd],1000))>0{
+      ?proc.read(fd,b,1)<=0{^""}
+      ?mem_be(b,0,1)==10{
+        s:=str_join(line,"")
+        line=[]
+        ?str_slice(s,0,1)=="{"{?field(json_parse(s),"id","")==id{^s}}
+      }:{line=push(line,ffi_str(b))}
+    }
+  }
+  ^""
+}
+f/brain(file:S)>I/io,fs{
+  q:=read_file(file)
+  p:=proc.start(proc.words(env_get("BRAIN_MCP")),[],0)
+  ok:=proc.write(get(p,1),"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"clientInfo\":{\"name\":\"zap-studio\",\"version\":\"1\"}}}\n")
+  s:=answer(get(p,2),"1")
+  ?s!=""{
+    ok=proc.write(get(p,1),"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
+    ok=proc.write(get(p,1),str_join(["{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"brain_ask\",\"arguments\":{\"query\":",raw([q]),"}}}\n"],""))
+    s=answer(get(p,2),"2")
+  }
+  r:=proc.stop(get(p,0))
+  ?s==""{
+    r=sys.line("brain MCP server closed the pipe")
+    ^1
+  }
+  m:=json_parse(s)
+  wrong:=field(m,"error","")
+  t:=field(m,"result","{}")
+  res:=json_parse(t)
+  ?field(res,"isError","false")=="true"{wrong=t}
+  ?wrong!=""{
+    r=sys.line(str_concat("brain_ask failed: ",str_slice(wrong,0,300)))
+    ^1
+  }
+  xs:=items(res,"content")
+  out:=[]
+  i:=0
+  @i<len(xs){
+    text:=field(get(xs,i),"text","")
+    ?str_slice(text,0,1)!="{"{out=push(out,text)}:{
+      hits:=items(json_parse(text),"hits")
+      j:=0
+      @j<len(hits){
+        h:=get(hits,j)
+        body:=field(h,"text","")
+        ?body==""{body=field(h,"chunk_text","")}
+        ?body==""{body=field(h,"snippet","")}
+        ?body==""{body=raw([h])}
+        out=push(out,str_join(["[",field(h,"path","")," · ",field(h,"score",""),"]\n",body,"\n\n---\n"],""))
+        j=j+1
+      }
+      ?len(hits)==0{out=push(out,"(no hits from Brain MCP)")}
+    }
+    i=i+1
+  }
+  ^sys.line(str_join(out,"\n"))
+}
+
+f/main()>U/io,fs{
+  a:=args()
+  w:=arg(a,0)
+  r:=0
+  code:=0
+  ?w=="json"{r=table(arg(a,1)) exit(0)}
+  ?w=="percent"{r=sys.line(percent(arg(a,1))) exit(0)}
+  ?w=="audit_csv"{exit(audit(arg(a,1),arg(a,2)))}
+  ?w=="datagrip"{r=datagrip(arg(a,1),arg(a,2)) exit(0)}
+  ?w=="import_csv"{exit(csv_sql(arg(a,1),arg(a,2),arg(a,3)))}
+  ?w=="toml_list"{r=toml_list(a) exit(0)}
+  ?w=="toml_get"{
+    s:=field(with_id(arg(a,1),arg(a,2),arg(a,3)),arg(a,4),"")
+    ?s!=""{r=sys.line(s)}
+    exit(0)
+  }
+  ?w=="session"{r=session(arg(a,1),arg(a,2)) exit(0)}
+  ?w=="persona"{r=persona(arg(a,1)) exit(0)}
+  ?w=="theme"{r=theme(arg(a,1)) exit(0)}
+  ?w=="brain"{
+    code=brain(arg(a,1))
+    ?code!=1{code=0}
+    exit(code)
+  }
+  r=sys.say("jobs.lyn: the jobs are listed at the top of the file")
+  exit(2)
+}

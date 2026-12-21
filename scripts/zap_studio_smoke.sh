@@ -37,7 +37,7 @@ chmod +x "$SC/bin/psql" "$SC/bin/mysql"
 printf 'pgx|postgres|db.internal|5432|app|u|pw||tls=require;role=viewer;ssh=-p 2222 me@bastion\nmyx|mysql|db2|3306|app|u|pw||tls=verify-ca\n' > "$SC/conns"
 python3 "$LYNDB/tools/latticed.py" --port "$LAT_PORT" --home "$LAT_HOME" >"$T/zap_studio_smoke_latticed.log" 2>&1 &
 dpid=$!
-trap 'rm -rf "$ZAP_STUDIO_PERSONA" "$ZAP_STUDIO_RECENTT" "$ZAP_STUDIO_THEMES" "$ZAP_STUDIO_SYSF" "$ZAP_STUDIO_OAUTH" "$ZAP_STUDIO_OPEN" "$ZAP_STUDIO_OPEN.url" "$ZAP_STUDIO_PINS" "$BRAIN_CLI" "$ZAP_SMOKE_REMOTE"; python3 "$ROOT/studio/bridge.py" call shutdown >/dev/null 2>&1; rm -f "$ZAP_STUDIO_BRIDGE"; kill $dpid 2>/dev/null || true; rm -rf "$ZAP_STUDIO_TYPEF" "$ZAP_STUDIO_CACHE" "$ZAP_STUDIO_SSH" "${ZAP_STUDIO_SMOKE}_golden.csv" "${ZAP_STUDIO_SMOKE}_restore.sql" "${ZAP_STUDIO_SMOKE}_dump.sql" "${ZAP_STUDIO_SMOKE}_pack" "$ZAP_STUDIO_TX" "$ZAP_STUDIO_QUERIES" "$ZAP_STUDIO_ROOT" "$ZAP_STUDIO_PLUGINS" "$ZAP_STUDIO_AGENTS" "$ZAP_STUDIO_SESSIONS" "$ZAP_STUDIO_RECENT" "$ZAP_STUDIO_BOOKMARKS" "$ZAP_STUDIO_KEYMAP" "$ZAP_STUDIO_SESS" "$ZAP_STUDIO_TERM" "$ZAP_STUDIO_TERM.last" "$LAT_HOME" "$LYN_GUI_DIR" "$ZAP_STUDIO_HIST" "$ZAP_STUDIO_CFG" "$ZAP_STUDIO_CONNS" "$ZAP_STUDIO_ACTIVE" "$ZAP_SMOKE_SQLITE" "$ZAP_STUDIO_SNIPPETS" "$ZAP_STUDIO_AUDIT" "$ZAP_DG_ROOT"' EXIT
+trap 'rm -rf "$ZAP_STUDIO_PERSONA" "$ZAP_STUDIO_RECENTT" "$ZAP_STUDIO_THEMES" "$ZAP_STUDIO_SYSF" "$ZAP_STUDIO_OAUTH" "$ZAP_STUDIO_OPEN" "$ZAP_STUDIO_OPEN.url" "$ZAP_STUDIO_PINS" "$BRAIN_CLI" "$ZAP_SMOKE_REMOTE"; "${LYN_BIN:-lyn}" --eval "$ROOT/studio/bridge.lyn" call shutdown >/dev/null 2>&1; rm -f "$ZAP_STUDIO_BRIDGE"; kill $dpid 2>/dev/null || true; rm -rf "$ZAP_STUDIO_TYPEF" "$ZAP_STUDIO_CACHE" "$ZAP_STUDIO_SSH" "${ZAP_STUDIO_SMOKE}_golden.csv" "${ZAP_STUDIO_SMOKE}_restore.sql" "${ZAP_STUDIO_SMOKE}_dump.sql" "${ZAP_STUDIO_SMOKE}_pack" "$ZAP_STUDIO_TX" "$ZAP_STUDIO_QUERIES" "$ZAP_STUDIO_ROOT" "$ZAP_STUDIO_PLUGINS" "$ZAP_STUDIO_AGENTS" "$ZAP_STUDIO_SESSIONS" "$ZAP_STUDIO_RECENT" "$ZAP_STUDIO_BOOKMARKS" "$ZAP_STUDIO_KEYMAP" "$ZAP_STUDIO_SESS" "$ZAP_STUDIO_TERM" "$ZAP_STUDIO_TERM.last" "$LAT_HOME" "$LYN_GUI_DIR" "$ZAP_STUDIO_HIST" "$ZAP_STUDIO_CFG" "$ZAP_STUDIO_CONNS" "$ZAP_STUDIO_ACTIVE" "$ZAP_SMOKE_SQLITE" "$ZAP_STUDIO_SNIPPETS" "$ZAP_STUDIO_AUDIT" "$ZAP_DG_ROOT"' EXIT
 for _ in $(seq 1 50); do python3 "$LAT_INTENT_CLIENT" --port "$LAT_PORT" --kind chat.ping >/dev/null 2>&1 && break; sleep 0.1; done
 sql() { python3 "$LAT_INTENT_CLIENT" --port "$LAT_PORT" --kind zap.sql --sql "$1" >/dev/null; }
 rm -f "$ZAP_SMOKE_SQLITE"
@@ -55,7 +55,7 @@ ST="$(ZAP_ROOT="$ROOT" LYN_ROOT="${LYN_ROOT:-$HOME/Projects/lyn}" lyn --eval "$R
 ST="$ST
 $(ZAP_ROOT="$ROOT" LYN_ROOT="${LYN_ROOT:-$HOME/Projects/lyn}" lyn --eval "$ROOT/studio/selftest_cf.lyn")"
 for k in blank code first second tail nosemi count nth tableof wstart suggest fmt cmdk cmdall lit litnum params seed pget subst substerr page pagelim limonly droprows size drop delnowhere delwhere sel maskmail masknum maskgrid csv json ins ddl stats fixed fixedneg unfixed erh erpos erfind sdiff km rec tq coll blank2 setcell droplast paste dump md ro1 ro2 ro3 ro4 ro5 mk1 mk2 mk3 opts3 opts4 pg0 pg1 pg3 pg4 pg5 pg6 pg6b pg6c pg7; do grep -q "SELFTEST $k=ok" <<<"$ST" || { echo "selftest $k failed"; exit 1; }; done
-OUT="$(bash "$ROOT/scripts/zap_studio.sh" --headless 2>&1)" || { printf "%s\n" "$OUT" | tail -15; exit 1; }
+OUT="$("${LYN_BIN:-lyn}" --eval "$ROOT/studio/start.lyn" --headless 2>&1)" || { printf "%s\n" "$OUT" | tail -15; exit 1; }
 echo "$OUT"
 grep -q 'SMOKE conn=1' <<<"$OUT"
 grep -q 'SMOKE rows=3' <<<"$OUT"
@@ -114,7 +114,7 @@ echo pgx > "$SC/active"
 [ "$(pgx conn_role)" = viewer ]
 pgx status >/dev/null
 grep -q 'PGSSLMODE=require -h 127.0.0.1 -p [0-9]* -U u -d app' "$SC/psql.args"
-python3 "$ROOT/studio/bridge.py" call list | grep -q '^tun_'
+"${LYN_BIN:-lyn}" --eval "$ROOT/studio/bridge.lyn" call list | grep -q '^tun_'
 echo myx > "$SC/active"; pgx status >/dev/null
 grep -q -- '--ssl-mode=VERIFY_CA -h db2 -P 3306' "$SC/mysql.args"
 [ "$(pgx conn_role)" = admin ]

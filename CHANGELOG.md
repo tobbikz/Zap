@@ -15,6 +15,17 @@ Zap Studio as a **Lyn application**: product logic in `app/**/*.lyn`, language +
 
 ## Unreleased
 
+### Changed
+
+- The bridge (language servers, debuggers, terminals, SQL sessions, tunnels, Neovim) is `studio/bridge.lyn`; `bridge.py` is gone.
+- The launcher is `studio/start.lyn`; `scripts/zap_studio.sh` is gone.
+- No Python inside `lattice.sh` and `tools.sh`: those jobs are in `studio/jobs.lyn`.
+- CSV and TSV values with zeros in front (`007`) stay as they are; before they were shown as `7`.
+
+### Removed
+
+- `app/` (terminal version 2.x) and `desktop/` (Tauri). Both stay in the history.
+
 ### Added
 
 - SQL completions cache columns for non-active schemas; `schema.table.` completes columns without switching the chip (#33).

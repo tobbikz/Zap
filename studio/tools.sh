@@ -50,14 +50,8 @@ term_open() {
 }
 tmp_script() { f=$(mktemp "${TMPDIR:-/tmp}/zap_studio_term.XXXXXX") && printf '%s\n' "$1" > "$f" && echo "$f"; }
 
-# TOML -> lines through python tomllib; $1 = file, $2 = python expression body printing lines from `d`
-toml_lines() {
-  [ -f "$1" ] || return 0
-  python3 -c '
-import sys, tomllib
-d = tomllib.load(open(sys.argv[1], "rb"))
-'"$2" "$1" 2>/dev/null
-}
+LYN="${LYN_BIN:-lyn}"
+job() { "$LYN" --eval "$(dirname "$0")/jobs.lyn" "$@"; }
 
 case "${1:-}" in
   git_status) g status -sb ;;
@@ -94,16 +88,12 @@ case "${1:-}" in
       printf 'name = "example"\ndescription = "Sample local plugin"\n\n[[commands]]\nid = "example.echo"\ntitle = "Echo current file path"\nrun = "echo file={file} root={root} line={line}"\n' > "$PLUGINS/example-echo.toml"
     fi
     for f in "$PLUGINS"/*.toml; do
-      toml_lines "$f" 'for c in d.get("commands", []): print(c["id"] + "|" + c["title"])'
+      job toml_list "$f" commands id title
     done ;;
   plugin_run)
     cmd=""
     for f in "$PLUGINS"/*.toml; do
-      c=$(python3 -c '
-import sys, tomllib
-d = tomllib.load(open(sys.argv[1], "rb"))
-for c in d.get("commands", []):
-    if c["id"] == sys.argv[2]: print(c["run"])' "$f" "$2" 2>/dev/null)
+      c=$(job toml_get "$f" commands "$2" run)
       [ -n "$c" ] && cmd="$c"
     done
     [ -n "$cmd" ] || { echo "unknown plugin command $2"; exit 0; }
@@ -115,43 +105,17 @@ for c in d.get("commands", []):
     if [ ! -f "$AGENTS" ]; then
       printf '[[agent]]\nid = "cursor"\nname = "Cursor agent"\ncommand = "agent"\n\n[[agent]]\nid = "claude"\nname = "Claude Code"\ncommand = "claude"\n\n[[agent]]\nid = "opencode"\nname = "OpenCode"\ncommand = "opencode"\n\n[[agent]]\nid = "python"\nname = "Python REPL"\ncommand = "python3"\n\n[[agent]]\nid = "dbt"\nname = "dbt shell"\ncommand = "bash -lc \\"dbt --help; exec bash\\""\n' > "$AGENTS"
     fi
-    toml_lines "$AGENTS" 'for a in d.get("agent", []): print(a["id"] + "|" + a["name"])' ;;
+    job toml_list "$AGENTS" agent id name ;;
   agent_launch)
-    cmd=$(python3 -c '
-import sys, tomllib
-d = tomllib.load(open(sys.argv[1], "rb"))
-for a in d.get("agent", []):
-    if a["id"] == sys.argv[2]: print(a["command"])' "$AGENTS" "$2" 2>/dev/null)
+    cmd=$(job toml_get "$AGENTS" agent "$2" command)
     [ -n "$cmd" ] || { echo "unknown agent $2"; exit 0; }
     s=$(tmp_script "cd '$ROOT' && $cmd; printf 'Press Enter to close'; read x")
     term_open "$s" ;;
 
   sess_list)
-    toml_lines "$SESSIONS" 'for s in d.get("session", []): print(s["id"] + "|" + s.get("kind", "ssh") + "|" + s["name"])' ;;
+    job toml_list "$SESSIONS" session id kind=ssh name ;;
   sess_launch)
-    cmd=$(python3 -c '
-import os, sys, tomllib
-d = tomllib.load(open(sys.argv[1], "rb"))
-for s in d.get("session", []):
-    if s["id"] != sys.argv[2]: continue
-    host, user = s.get("host", ""), s.get("user", "")
-    dest = (user + "@" + host) if user else host
-    if s.get("kind", "ssh") == "ssh":
-        a = ["ssh", "-o", "StrictHostKeyChecking=accept-new"]
-        if s.get("port", 22) not in (0, 22): a += ["-p", str(s["port"])]
-        if s.get("identity_file"): a += ["-i", os.path.expanduser(s["identity_file"])]
-        if s.get("jump_host"): a += ["-J", s["jump_host"]]
-        print(" ".join(a + [dest]))
-    else:
-        pref = s.get("rdp_client", "")
-        for c in ([pref] if pref else []) + ["xfreerdp", "wlfreerdp", "remmina"]:
-            if any(os.access(os.path.join(p, c), os.X_OK) for p in os.environ["PATH"].split(":")):
-                if c == "remmina": print("remmina -c rdp://" + dest)
-                else:
-                    g = ("/g:" + s["gateway"]) if s.get("gateway") else ""
-                    print("%s /v:%s%s %s" % (c, host, (":" + str(s["port"])) if s.get("port") else "", ("/u:" + user) if user else "") + " " + g)
-                break
-        else: print("echo no RDP client found")' "$SESSIONS" "$2" 2>/dev/null)
+    cmd=$(job session "$SESSIONS" "$2")
     [ -n "$cmd" ] || { echo "unknown session $2"; exit 0; }
     s=$(tmp_script "$cmd; printf 'Press Enter to close'; read x")
     term_open "$s" ;;
@@ -185,24 +149,7 @@ for s in d.get("session", []):
   rt_list) c=$(head -1 "$ACTIVE" 2>/dev/null); [ -f "$RECENTT" ] && awk -F'|' -v c="$c" '$1 == c { print $2 }' "$RECENTT" | head -8 ;;
   persona_get)
     # persona.toml (flat key = value): defaults are written on first use, like the Rust Zap
-    python3 - "$PERSONA" <<'PY'
-import os, sys, tomllib
-p = sys.argv[1]
-d = {"superset_url": "", "metabase_url": "", "airflow_url": "", "model_registry_url": "", "bi_export_dir": "", "health_webhook_url": "", "mask_pii": False, "confirm_destructive_ddl": True, "onboarding_tips": True}
-if os.path.exists(p):
-    try:
-        d.update({k: v for k, v in tomllib.load(open(p, "rb")).items() if k in d})
-    except Exception as e:
-        print("persona_error=%s" % e)
-else:
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w") as f:
-        for k, v in d.items():
-            f.write("%s = %s\n" % (k, ("true" if v else "false") if isinstance(v, bool) else '"%s"' % v))
-for k, v in d.items():
-    print("%s=%s" % (k, ("1" if v else "0") if isinstance(v, bool) else v))
-PY
-    ;;
+    job persona "$PERSONA" ;;
   persona_url)
     # persona_url bi SCHEMA TABLE | airflow | registry -> URL, or `ERR:` text
     kv() { sh "$0" persona_get | awk -F= -v k="$1" '$1 == k { sub(/^[^=]*=/, ""); print }'; }
@@ -242,38 +189,7 @@ PY
     done
     if [ -n "${BRAIN_MCP:-}" ]; then
       # Brain as an MCP server over stdio (BRAIN_MCP = the server command; BRAIN_VAULT etc. are inherited): initialize + tools/call brain_ask
-      o=$(BRAIN_Q="$q" python3 - <<'PYEOF' 2>&1
-import json, os, shlex, subprocess, sys
-p = subprocess.Popen(shlex.split(os.environ["BRAIN_MCP"]), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-def send(m): p.stdin.write(json.dumps(m) + "\n"); p.stdin.flush()
-def recv(i):
-    while True:
-        ln = p.stdout.readline()
-        if not ln: raise SystemExit("brain MCP server closed the pipe")
-        m = json.loads(ln)
-        if m.get("id") == i: return m
-try:
-    send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "zap-studio", "version": "1"}}})
-    recv(1); send({"jsonrpc": "2.0", "method": "notifications/initialized"})
-    send({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "brain_ask", "arguments": {"query": os.environ["BRAIN_Q"]}}})
-    r = recv(2)
-    if "error" in r or r.get("result", {}).get("isError"): raise SystemExit("brain_ask failed: " + json.dumps(r.get("error") or r["result"])[:300])
-    out = []
-    for c in r["result"].get("content", []):
-        t = c.get("text", "")
-        try:
-            j = json.loads(t)
-            hits = j.get("hits", []) if isinstance(j, dict) else []
-            for h in hits:
-                out.append("[%s · %s]\n%s\n\n---\n" % (h.get("path", ""), h.get("score", ""), h.get("text") or h.get("chunk_text") or h.get("snippet") or json.dumps(h)))
-            if not hits: out.append("(no hits from Brain MCP)")
-        except ValueError:
-            out.append(t)
-    print("\n".join(out))
-finally:
-    p.kill()
-PYEOF
-      ) && { printf '%s\n' "$o"; exit 0; }
+      o=$(job brain "$2" 2>&1) && { printf '%s\n' "$o"; exit 0; }
     fi
     command -v psql >/dev/null 2>&1 || { echo "brain/rag CLI not on PATH (set BRAIN_CLI or use BRAIN_DSN SQL); psql not found either"; exit 0; }
     PGOPTIONS='-c client_min_messages=warning' psql "${BRAIN_DSN:-postgresql://127.0.0.1:5432/brain}" -v ON_ERROR_STOP=1 -At -F ' · ' -v q="$q" <<'SQL' 2>&1 | head -200
@@ -284,31 +200,7 @@ SQL
   theme_pairs)
     # theme_pairs NAME -> `from to` colour pairs for gui.palette: the Studio dark palette mapped to the user theme (extends = "light" starts from the light pairs)
     f="$THEMES/$2.toml"; [ -f "$f" ] || { echo "no such theme: $2"; exit 0; }
-    python3 - "$f" <<'PY'
-import sys, tomllib, re
-d = tomllib.load(open(sys.argv[1], "rb"))
-c = d.get("colors", {})
-slots = {"bg": "#0a1426", "surface": "#0f1d35", "surface_2": "#0c182e", "border": "#1a2c4b", "text": "#e8eefb", "muted": "#8ea3c4", "faint": "#566c8f",
-         "accent": "#2f6bff", "accent_hover": "#5a8fff", "accent_press": "#1f55e0", "hover": "#14284a", "press": "#1b3562", "selection": "#15356b", "zebra": "#0c1930",
-         "success": "#3ec28f", "success_hover": "#5ad8a6", "danger": "#f0646c", "warn": "#e5b254", "info": "#6cb4ff",
-         "syn_keyword": "#7aa7ff", "syn_function": "#7cc4ff", "syn_string": "#7fd6a0", "syn_number": "#f2a66b", "syn_comment": "#5a7094", "syn_ident": "#cfd9ee"}
-alias = {"fg": "text", "fg_muted": "muted", "fg_dim": "faint", "border_idle": "border", "border_focus": "accent", "warning": "warn", "error": "danger", "syn_identifier": "syn_ident", "surface_3": "hover", "modal": "surface", "accent_warm": "warn"}
-out = {}
-for k, v in c.items():
-    k = alias.get(k, k)
-    if k in slots and re.fullmatch(r"#[0-9a-fA-F]{6}", str(v)):
-        out[k] = str(v)
-# derived hover/press follow the accent / success when not given explicitly
-if "accent" in out:
-    out.setdefault("accent_hover", out["accent"]); out.setdefault("accent_press", out["accent"])
-if "success" in out:
-    out.setdefault("success_hover", out["success"])
-for k, v in out.items():
-    print("%s %s" % (slots[k], v))
-if d.get("extends") == "light":
-    print("#extends light")
-PY
-    ;;
+    job theme "$f" ;;
   query_save)
     # query_save NAMEFILE BODYFILE: store the body as a named query file; folder/name groups queries (one level)
     n=$(head -1 "$2" | tr -c 'A-Za-z0-9_/-' '_' | sed 's#//*#/#g; s#^/##; s#/$##' | head -c 60); [ -n "$n" ] || { echo "name required"; exit 0; }

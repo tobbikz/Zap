@@ -7,7 +7,7 @@ Status words:
 
 - **done**: in `studio/`, covered by `selftest.lyn` or `scripts/zap_studio_smoke.sh`.
 - **partial**: some of it is done, the rest is listed in the row (no row uses it any more).
-- **bridge**: works through `studio/bridge.py` / `studio/tools.sh` and is exercised by the smoke, but the UI is a text panel / palette
+- **bridge**: works through `studio/bridge.lyn` / `studio/tools.sh` and is exercised by the smoke, but the UI is a text panel / palette
   command, not the integrated experience the Rust app had.
 - **todo**: not started. Nothing here is hidden under "not planned".
 

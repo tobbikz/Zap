@@ -1,28 +1,29 @@
 # Zap Studio 3.x (own-drawn UI, Lyn)
 
 **SSOT for desktop Studio** — product code is `.lyn` ([Lyn #530](https://github.com/tobbikz/Lyn/issues/530), [#531](https://github.com/tobbikz/Lyn/issues/531)).
-Every pixel is painted from Lyn (`std/gui` + `std/ui` kits over the `lyn_gui_cli` host); the window is only a GTK shell for
-input/clipboard/dialogs — no stock widgets, no CSS theme.
+Every pixel, the window, input, clipboard and dialogs are Lyn (`std/gui` + `std/ui` over `lyn gui`): no GTK, no C, no widgets of others.
 
 | Piece | Role |
 |-------|------|
 | `studio.lyn` | The app: title bar, tabs, Explorer tree, SQL editor (highlight, autocomplete), result grid / raw / history tabs, menus, dialogs, status bar |
 | `zui.lyn` | Widget kit + dark/light palette (`tbtn`, `tab`, `menu`, `ac_popup`, `input`, …) |
 | `tools.sh` | IDE helpers: git, search, files, recent files, plugins, agents, sessions, terminal launch, shell commands, bookmarks, keymap (palette commands, Output tab) |
-| `bridge.py` | Long-lived sessions behind a unix socket: LSP (tested with clangd), DAP (tested with gdb), pty terminal, headless Neovim, SSH tunnels. Transport only; product logic stays in `.lyn` |
+| `start.lyn` | Launcher: starts the interface host, `latticed` if it is there and not running, and `studio.lyn` |
+| `jobs.lyn` | Small jobs for the two `.sh` files: CSV / TSV to JSON, TOML settings, CSV and DataGrip import, themes, Brain over MCP |
+| `bridge.lyn` | Long-lived sessions behind a unix socket: LSP, DAP, pty terminal, headless Neovim, SSH tunnels. Transport only; product logic stays in `.lyn` |
 | `dba.sql` | Engine health / admin SQL per driver (`## driver view` sections), served by `lattice.sh dba_list` / `dba_sql` |
 | `zcore.lyn` | Logic ported from the Rust Zap: query params, paging, destructive guard, PII mask, export, CREATE TABLE, column stats, ER layout, chart scale (see `MIGRATION.md`) |
 | `lattice.lyn` | Lattice INTENT door + pure helpers: statement splitter, SQL formatter, autocomplete, column order, history |
-| `lattice.sh` | OS helper only: quoting, `jq`, the python wire client (`sh_eval` rejects shell metacharacters on purpose) and the **driver layer** (lattice, sqlite, postgres, mysql, clickhouse, duckdb through their CLIs), saved connections, snippets, audit log, imports |
+| `lattice.sh` | OS helper only: quoting, `jq`, the wire client of Lattice (Python, in Lyn-DB) (`sh_eval` rejects shell metacharacters on purpose) and the **driver layer** (lattice, sqlite, postgres, mysql, clickhouse, duckdb through their CLIs), saved connections, snippets, audit log, imports |
+| `selftest_bridge.lyn` | The bridge against small servers of its own: LSP, DAP, SQL, terminal, tunnels |
+| `only_lyn.lyn` | The rule: only Lyn. Lists what is still in other languages; the list may only get shorter |
 | `selftest.lyn` | Pure checks (splitter, `fmt`, `suggest`, `table_of`, …) |
-| `../scripts/zap_studio.sh` | Launcher: builds the gui host, starts `latticed` if needed, runs `studio.lyn` |
 | `../scripts/zap_studio_smoke.sh` | Headless smoke against a real `latticed` (sim input, asserts, PNG snapshots) |
-| `../desktop/` | Legacy Tauri/React bridge (browser/dev only) |
 
 ## Run
 
 ```bash
-scripts/zap_studio.sh              # real window (needs a display)
+lyn --eval studio/start.lyn        # real window (needs a display)
 scripts/zap_studio_smoke.sh        # headless smoke
 ```
 
@@ -34,7 +35,7 @@ Mouse: header click cycles sort asc/desc/none · right-click grid or tree for co
 **Connections** (chip or palette): saved servers / files with Test, Save, Delete, Connect · `ZAP_STUDIO_CONNS` (default `~/.config/zap-studio/connections`, mode 0600; passwords are stored there in plain text) · tabs: Result / Raw JSON / History / **Chart** / **Diagram** (right-click a schema, *Show ER diagram*) · palette: Explain query, Snippets, Save query as snippet, Import CSV as SQL, Import DataGrip connections, Export audit log.
 Columns appear in the order the SELECT names them (`*` expands through `DESCRIBE`), not the engine's alphabetical JSON.
 
-Needs the Lyn toolchain from `feat/aot-rec-par-wins` ([Lyn PR #523](https://github.com/tobbikz/Lyn/pull/523)): eval `str_slice` / `str_contains`, imports via `$LYN_ROOT/std`, and `bash $LYN_ROOT/scripts/build_gui.sh` for the host.
+Needs Lyn with `std/proc`, `std/csv` and `std/toml` (branch `feat/lyn-processes` or later).
 Env: `LYN_ROOT` `LYN_BIN` `LAT_HOST` `LAT_PORT` `LAT_HOME` `LAT_DAEMON` `LAT_INTENT_CLIENT`.
 
 Colours: cobalt (`#0a1426` ground, `#2f6bff` accent in dark; `#0047ab` accent in light), defined in `zui.lyn` (palette fns + `light_pairs`).

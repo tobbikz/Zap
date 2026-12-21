@@ -1,7 +1,7 @@
 m/lattice
 
 /// Lattice INTENT door for Zap Studio (-> latticed over TCP).
-/// `sh_eval` rejects shell metacharacters by design, so the OS part (quoting, jq, the python
+/// `sh_eval` rejects shell metacharacters by design, so the OS part (quoting, jq, the
 /// wire client) sits in studio/lattice.sh and Lyn only passes plain file paths.
 /// Env: ZAP_ROOT (repo root) LAT_HOST LAT_PORT LAT_INTENT_CLIENT TMPDIR
 
@@ -1170,7 +1170,7 @@ m/lattice
   ^""
 }
 
-/// ---- bridge (studio/bridge.py): long-lived LSP / DAP / terminal / Neovim sessions -----------------------------------
+/// ---- bridge (studio/bridge.lyn): long-lived LSP / DAP / terminal / Neovim sessions -----------------------------------
 
 .f/bscript() > S / io {
   r := env_get("ZAP_ROOT")
@@ -1178,7 +1178,10 @@ m/lattice
     h := env_get("HOME")
     r = str_concat(h, "/Projects/zap")
   }
-  ^str_concat("python3 ", str_concat(r, "/studio/bridge.py call "))
+  /// start.lyn says which Lyn runs us
+  b := env_get("LYN_BIN")
+  ?str_len(b)==0{ b = "lyn" }
+  ^str_join(["'", b, "' --eval '", r, "/studio/bridge.lyn' call "], "")
 }
 
 .f/bridge(arg: S) > S / io {
