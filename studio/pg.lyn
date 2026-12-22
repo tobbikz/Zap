@@ -16,7 +16,7 @@ i/jobs
 f/c0(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
-f/opt(c:L[S],name:S)>S{
+.f/opt(c:L[S],name:S)>S{
   xs:=str_split(get(c,8),";")
   i:=0
   k:=str_concat(name,"=")
@@ -26,7 +26,7 @@ f/opt(c:L[S],name:S)>S{
   }
   ^""
 }
-f/or(a:S,b:S)>S{
+.f/or(a:S,b:S)>S{
   ?a==""{^b}
   ^a
 }
@@ -299,6 +299,7 @@ f/reach(c:L[S],secure:B,must:B)>I/io,fs{
     ?k==1{
       mode:="require"
       ?str_find(opt(c,"tls"),"verify-")==0{mode="verify"}
+      ?opt(c,"tls")=="verify-ca"{mode="verify-ca"}
       o:=tls.open(fd,host,mode,opt(c,"ca"),opt(c,"cert"),opt(c,"key"))
       r=p(h,0,get(o,0))
       r=p(h,16,get(o,1))
@@ -348,7 +349,7 @@ f/how(kind:I)>I{
   ^0
 }
 /// the answer grows in memory: 0 where  8 used  16 room
-f/room(o:I,n:I)>I/io{
+.f/room(o:I,n:I)>I/io{
   need:=g(o,8)+n
   ?need<=g(o,16){^0}
   k:=need*2
@@ -356,7 +357,7 @@ f/room(o:I,n:I)>I/io{
   r:=p(o,0,t)
   ^p(o,16,k)
 }
-f/add(o:I,s:S)>I/io{
+.f/add(o:I,s:S)>I/io{
   n:=str_len(s)
   r:=room(o,n)
   r=c0("memcpy",[g(o,0)+g(o,8),s,n])
@@ -364,20 +365,30 @@ f/add(o:I,s:S)>I/io{
 }
 /// the columns as mem_row wants them: 0 where, 8 how many, 16 bytes in their names
 f/shape(cs:L[S])>I/io{
+  hows:=[]
+  i:=0
+  @i<len(cs)/2{
+    hows=push(hows,how(json_parse(get(cs,i*2+1))))
+    i=i+1
+  }
+  ^shaped(cs,hows)
+}
+/// cs: a name in every second place; hows: how to write each column
+.f/shaped(cs:L[S],hows:L[I])>I/io{
   n:=len(cs)/2
   w:=ffi_mem(24+n*24)
   sum:=0
   i:=0
   @i<n{
     s:=str_concat(jobs.raw([get(cs,i*2)]),":")
-    r:=mem_ints(w,24+i*24,c0("strdup",[s]),str_len(s),how(json_parse(get(cs,i*2+1))))
+    r:=mem_ints(w,24+i*24,c0("strdup",[s]),str_len(s),get(hows,i))
     sum=sum+str_len(s)
     i=i+1
   }
   r:=mem_ints(w,0,w+24,n,sum)
   ^w
 }
-f/unshape(w:I)>I/io{
+.f/unshape(w:I)>I/io{
   ?w==0{^0}
   i:=0
   @i<g(w,8){
@@ -433,9 +444,9 @@ f/answers(h:I,q:S,data:S)>L[S]/io{
 /// the rows that are waiting, as JSON at the end of o. How many, -1 when one is broken
 f/rows_now(h:I,w:I,o:I)>I/io{
   s:=g(h,8)
-  j:=ffi_mem(72)
+  j:=ffi_mem(80)
   r:=mem_ints(j,0,g(o,0)+g(o,8),g(o,0)+g(o,16),net.at(s),net.at(s)+net.have(s),g(w,0))
-  r=mem_ints(j,40,g(w,8),g(w,16),g(o,8),68)
+  r=mem_ints(j,40,g(w,8),g(w,16),g(o,8),68,0)
   /// a small room fills at once: as much again as what is waiting
   ?g(o,16)-g(o,8)<net.have(s)*2{
     r=room(o,net.have(s)*3+4096)

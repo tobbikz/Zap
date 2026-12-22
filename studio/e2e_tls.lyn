@@ -3,6 +3,7 @@ i/e2e_kit
 i/lab
 i/lab_certs
 i/pg
+i/my
 i/proc
 i/sys
 
@@ -72,7 +73,7 @@ f/mysql()>I/io,fs{
   c:=lab.certs()
   s:=lab.my_start(dir,at,[str_join(["--ssl-ca=",c,"/ca.pem"],""),str_join(["--ssl-cert=",c,"/srv.crt"],""),str_join(["--ssl-key=",c,"/srv.key"],"")])
   ?s!=""{^skipped("my",s)}
-  a:=proc.run(["mysql","--no-defaults","-h","127.0.0.1","-P",str_int(at),"-u","root","-e","CREATE DATABASE e2e; CREATE USER 'zapx'@'%' REQUIRE X509; CREATE USER 'zapp'@'%'; GRANT ALL ON e2e.* TO 'zapx'@'%'; GRANT ALL ON e2e.* TO 'zapp'@'%'"],[],"",20000)
+  a:=my.run(["","mysql","127.0.0.1",str_int(at),"","root","","",""],"CREATE DATABASE e2e; CREATE USER 'zapx'@'%' REQUIRE X509; CREATE USER 'zapp'@'%'; GRANT ALL ON e2e.* TO 'zapx'@'%'; GRANT ALL ON e2e.* TO 'zapp'@'%'")
   d:="mysql"
   v:="verify-ca"
   r:=e2e_kit.conns([line("a",d,at,"e2e","zapp","",opts(v,"","")),line("b",d,at,"e2e","zapp","",opts(v,"good","")),line("c",d,at,"e2e","zapp","",opts("verify-full","good","")),line("d",d,at,"e2e","zapx","",opts(v,"good","")),line("e",d,at,"e2e","zapx","",opts(v,"good","client")),line("f",d,at,"e2e","zapx","",opts(v,"good","rogue"))])

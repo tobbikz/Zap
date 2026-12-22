@@ -4,13 +4,14 @@ i/engines
 i/web
 i/net
 i/pg
+i/my
 i/proc
 i/sys
 
 /// Real database servers of this computer for the tests: no root, no containers.
-///   lyn --eval studio/lab.lyn up [pg my ch redis mongo mongos es mssql trino bq]   start (all that are there)
+///   lyn --eval studio/lab.lyn up [pg my ch redis mongo mongos mssql trino bq]   start (all that are there)
 ///   lyn --eval studio/lab.lyn down | status
-///   lyn --eval studio/lab.lyn get [duckdb ch mongo base trino bq es sqlcmd mssql]    bring the programs that are missing
+///   lyn --eval studio/lab.lyn get [duckdb ch mongo base trino bq sqlcmd mssql]    bring the programs that are missing
 ///   lyn --eval studio/lab.lyn certs DIR                                          certificates for tests
 /// Everything lives in ZAP_ENGINES (~/.local/zap-engines). A program is looked for there, then in PATH.
 /// Then: lyn --eval studio/e2e.lyn      lyn --eval studio/e2e_tls.lyn
@@ -22,7 +23,7 @@ i/sys
 }
 /// below 32768: above it any connection that leaves this computer may have taken the port
 .f/port(name:S)>I{
-  xs:=str_split("pg 25432 my 23306 ch 29000 chh 28123 chs 29440 chsh 28443 redis 26379 mongo 27018 mongos 27020 es 29210 mssql 21433 trino 28080 bq 29050"," ")
+  xs:=str_split("pg 25432 my 23306 ch 29000 chh 28123 chs 29440 chsh 28443 redis 26379 mongo 27018 mongos 27020 mssql 21433 trino 28080 bq 29050"," ")
   i:=0
   @i<len(xs){
     ?get(xs,i)==name{^json_parse(get(xs,i+1))}
@@ -128,7 +129,7 @@ f/say(name:S,s:S)>U/io{
   ^"mysqld did not start"
 }
 .f/my_stop(at:I)>I/io,fs{
-  a:=proc.run([tool("mysqladmin"),"--no-defaults","-h","127.0.0.1","-P",str_int(at),"-u","root","shutdown"],[],"",30000)
+  a:=my.run(["","mysql","127.0.0.1",str_int(at),"","root","","",""],"SHUTDOWN")
   ^0
 }
 /// ports: native, its TLS, http, its TLS. Users: default without a password, zappw with s3cret<&
@@ -234,12 +235,6 @@ f/up_one(w:S)>S/io,fs{
       }
     }
     ^mongo_start(dir,at,push(mongo_tls(false),"--auth"))
-  }
-  ?w=="es"{
-    s:=sys.join(e,"es/elasticsearch-9.2.0")
-    ?sys.is_dir(s)==false{^"not here"}
-    r:=leave("es",[sys.join(s,"bin/elasticsearch")],["ES_JAVA_OPTS=-Xms512m -Xmx512m"])
-    ^"starting"
   }
   ?w=="mssql"{
     ?file_exists(sys.join(e,"mssql/x/opt/mssql/bin/sqlservr"))==false{^"not here"}
@@ -446,6 +441,24 @@ f/stubs(d:S)>S/io,fs{
   ?s!=""{^s}
   ^stub(d,"libsss_nss_idmap.so.0","","sss_nss_getnamebysid sss_nss_getsidbyname")
 }
+/// packages of conda-forge in a folder
+f/conda(dir:S,what:L[S])>S/io,fs{
+  e:=home()
+  mm:=sys.join(e,"bin/micromamba")
+  ?sys.can_run(mm)==false{
+    s:=unpack("https://conda.anaconda.org/conda-forge/linux-64/micromamba-2.10.0-1.tar.bz2",e,["bin/micromamba"])
+    ?s!=""{^s}
+  }
+  argv:=[mm,"-r",sys.join(e,"mamba"),"create","-y","-p",dir,"-c","conda-forge"]
+  i:=0
+  @i<len(what){
+    argv=push(argv,get(what,i))
+    i=i+1
+  }
+  a:=proc.run(argv,[],"",0)
+  ?get(a,0)=="0"{^""}
+  ^get(a,1)
+}
 f/get_one(w:S)>S/io,fs{
   e:=home()
   gh:="https://github.com/"
@@ -459,46 +472,17 @@ f/get_one(w:S)>S/io,fs{
   ?w=="duckdb"{^unpack(str_concat(gh,"duckdb/duckdb/releases/latest/download/duckdb-cli-linux-amd64.tar.gz"),sys.join(e,"duck"),[])}
   ?w=="sqlcmd"{^unpack(str_concat(gh,"microsoft/go-sqlcmd/releases/latest/download/sqlcmd-linux-amd64.tar.bz2"),sys.join(e,"cli"),[])}
   ?w=="bq"{^unpack(str_concat(gh,"goccy/bigquery-emulator/releases/download/v0.8.1/bigquery-emulator_v0.8.1_linux_amd64.tar.gz"),sys.join(e,"bq"),[])}
-  mm:=sys.join(e,"bin/micromamba")
-  ?str_contains(" base mongo ",str_join([" ",w," "],""))==true{
-    ?sys.can_run(mm)==false{
-      s:=unpack("https://conda.anaconda.org/conda-forge/linux-64/micromamba-2.10.0-1.tar.bz2",e,["bin/micromamba"])
-      ?s!=""{^s}
-    }
-    argv:=[mm,"-r",sys.join(e,"mamba"),"create","-y","-p",sys.join(e,"env2"),"-c","conda-forge","mongodb=8"]
-    ?w=="base"{argv=[mm,"-r",sys.join(e,"mamba"),"create","-y","-p",sys.join(e,"env"),"-c","conda-forge","postgresql","mysql-server","mysql-client","redis-server","sqlite"]}
-    a:=proc.run(argv,[],"",0)
-    ?get(a,0)=="0"{^""}
-    ^get(a,1)
-  }
-  ?w=="es"{
-    s:=unpack("https://artifacts.elastic.co/downloads/elasticsearch/elasticsearch-9.2.0-linux-x86_64.tar.gz",sys.join(e,"es"),[])
-    ?s!=""{^s}
-    d:=sys.join(e,"es/elasticsearch-9.2.0")
-    c:=certs()
-    r:=sys.mkdirs(sys.join(d,"config/certs"))
-    ok:=sys.copy_file(sys.join(c,"srv.crt"),sys.join(d,"config/certs/srv.crt"))
-    ok=sys.copy_file(sys.join(c,"srv.key"),sys.join(d,"config/certs/srv.key"))
-    ok=sys.copy_file(sys.join(c,"ca.pem"),sys.join(d,"config/certs/ca.pem"))
-    done:=write_file(sys.join(d,"config/elasticsearch.yml"),str_join(["cluster.name: zap-e2e","discovery.type: single-node","network.host: 127.0.0.1","http.port: 29210","transport.port: 29300","xpack.security.enabled: true","xpack.security.transport.ssl.enabled: false","xpack.security.http.ssl.enabled: true","xpack.security.http.ssl.key: certs/srv.key","xpack.security.http.ssl.certificate: certs/srv.crt","xpack.security.http.ssl.certificate_authorities: [ \"certs/ca.pem\" ]","xpack.ml.enabled: false","xpack.watcher.enabled: false",str_concat("path.data: ",sys.join(e,"data/es")),str_concat("path.logs: ",sys.join(e,"logs/es")),""],"\n"))
-    k:=sys.join(d,"bin/elasticsearch-keystore")
-    a:=proc.run([k,"create"],[],"y\n",60000)
-    a=proc.run([k,"add","-x","-f","bootstrap.password"],[],"zapelastic1",60000)
-    ?get(a,0)=="0"{^""}
-    ^get(a,1)
-  }
+  ?w=="mongo"{^conda(sys.join(e,"env2"),["mongodb=8"])}
+  ?w=="base"{^conda(sys.join(e,"env"),["postgresql","mysql-server","redis-server","sqlite"])}
   ?w=="trino"{
     v:="484"
     t:=sys.join(e,"trino")
     rel:=str_join([gh,"trinodb/trino/releases/download/",v,"/trino-"],"")
     s:=unpack(str_join([rel,"server-core-",v,".tar.gz"],""),t,[])
     ?s!=""{^s}
-    ?sys.is_dir(sys.join(t,"jdk"))==false{
-      s=bring("https://api.adoptium.net/v3/binary/latest/25/ga/linux/x64/jdk/hotspot/normal/eclipse",sys.join(e,"dl/jdk.tgz"))
+    ?sys.can_run(sys.join(t,"jdk/bin/java"))==false{
+      s=conda(sys.join(t,"jdk"),["openjdk=25"])
       ?s!=""{^s}
-      r:=sys.mkdirs(sys.join(t,"jdk"))
-      a:=proc.run(["tar","-xf",sys.join(e,"dl/jdk.tgz"),"-C",sys.join(t,"jdk"),"--strip-components=1"],[],"",0)
-      ?get(a,0)!="0"{^get(a,1)}
     }
     d:=sys.join(t,str_concat("trino-server-core-",v))
     s=unpack(str_join([rel,"tpch-",v,".zip"],""),sys.join(d,"plugin"),[])
@@ -525,10 +509,10 @@ f/get_one(w:S)>S/io,fs{
     done:=write_file(sys.join(m,"data/mssql.conf"),"[telemetry]\ncustomerfeedback = false\nuserrequestedlocalauditdirectory = \n\n[memory]\nmemorylimitmb = 3072\n")
     ^stubs(sys.join(m,"stub"))
   }
-  ^"not known: duckdb ch mongo base trino bq es sqlcmd mssql"
+  ^"not known: duckdb ch mongo base trino bq sqlcmd mssql"
 }
 f/status()>U/io{
-  xs:=["pg","my","ch","redis","mongo","mongos","es","mssql","trino","bq"]
+  xs:=["pg","my","ch","redis","mongo","mongos","mssql","trino","bq"]
   i:=0
   @i<len(xs){
     s:="-"
@@ -543,7 +527,6 @@ f/down()>U/io,fs{
   ?open_port(port("my"))==true{r:=my_stop(port("my"))}
   /// what has our folder in its command line is ours
   r:=end_all(str_concat(d,"/"))
-  r=end_all(sys.join(home(),"es/"))
   r=end_all(sys.join(home(),"mssql"))
   r=end_all(sys.join(home(),"trino/"))
   r=end_all(sys.join(home(),"bq/"))
@@ -557,7 +540,7 @@ f/main()>U/io,fs{
   xs:=[]
   ?len(a)>1{xs=list_slice(a,1,len(a))}
   ?w=="up"{
-    ?len(xs)==0{xs=["pg","my","ch","redis","mongo","mongos","es","mssql","trino","bq"]}
+    ?len(xs)==0{xs=["pg","my","ch","redis","mongo","mongos","mssql","trino","bq"]}
     i:=0
     @i<len(xs){
       s:=up_one(get(xs,i))

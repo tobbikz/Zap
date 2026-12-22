@@ -7,7 +7,7 @@ m/only_lyn
 /// delete the row when it is gone. Never add one.
 
 f/left()>L[S]{^[]}
-f/programs()>L[S]{^["python3 4","python 1","sqlite3 7","pg_dump 3","clickhouse-client 2","sqlcmd 7"]}
+f/programs()>L[S]{^["python3 4","python 1","sqlite3 7","pg_dump 3","sqlcmd 7"]}
 
 f/foreign(name:S)>B{
   parts:=str_split(name,".")

@@ -1,5 +1,6 @@
-m/pg_session
+m/session
 i/pg
+i/my
 i/drive
 i/sys
 
@@ -8,8 +9,10 @@ i/sys
 /// rows, or ERROR and the reason) and then TEXT. The connection is the active one, already through its tunnel.
 
 f/main()>U/io,fs{
-  c:=drive.parse(env_get("ZAP_PG_RECORD"))
-  h:=pg.open(c)
+  c:=drive.parse(env_get("ZAP_SESSION"))
+  mine:=get(c,1)=="mysql"
+  h:=0
+  ?mine==true{h=my.open(c)}:{h=pg.open(c)}
   buf:=[]
   b:=ffi_mem(65537)
   line:=""
@@ -27,7 +30,8 @@ f/main()>U/io,fs{
           q:=str_trim(str_join(buf,"\n"))
           buf=[]
           ?q!=""{?q!=";"{
-            a:=pg.query(h,q)
+            a:=["",""]
+            ?mine==true{a=my.query(h,q)}:{a=pg.query(h,q)}
             t:=get(a,1)
             ?get(a,0)!="0"{?str_find(t,"ERROR")!=0{t=str_concat("ERROR:  ",t)}}
             r=sys.line(t)
@@ -39,5 +43,5 @@ f/main()>U/io,fs{
       line=get(xs,len(xs)-1)
     }
   }
-  r=pg.close(h)
+  ?mine==true{r=my.close(h)}:{r=pg.close(h)}
 }
