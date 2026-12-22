@@ -5250,7 +5250,8 @@ f/main()>U/io,fs{
       }
     }
     n = (n + 1)
-    sleep_ms(30)
+    /// something counts turns, or there is something to paint: every 30 ms. If not, until the window has news
+    ?str_len(smoke) + str_len(ts) + str_len(inj) + dirty + jb + jdone + har>0{ sleep_ms(30) }:{ r = gui.send(gui.wait(gui.begin(), 1000)) }
   }
   ?txm==1{ wr = ide.run("tx_rollback") }
   r = gui.send(gui.edit_get(gui.begin(), "sql"))

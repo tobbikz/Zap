@@ -1,5 +1,6 @@
 m/drive
 i/sys
+i/kept
 i/proc
 i/jobs
 i/engines
@@ -95,7 +96,7 @@ i/my
   ^sys.join(env_get("HOME"),"Projects/zap/studio")
 }
 /// the Lyn that runs this
-.f/lyn()>S/io{^sys.full("/proc/self/exe")}
+.f/lyn()>S/io,fs{^kept.lyn()}
 
 /// ---- the active connection ---------------------------------------------------------
 
@@ -172,11 +173,11 @@ f/pick(v:S,other:S)>S{
 
 /// ---- programs that live beside us ----------------------------------------------------------
 
-.f/bridge(a:L[S])>S/io{
-  ^str_trim(get(proc.run_quiet(also([lyn(),"--eval",sys.join(here(),"bridge.lyn"),"call"],a),[],"",0),1))
+.f/bridge(a:L[S])>S/io,fs{
+  ^str_trim(get(proc.run_quiet(also(push(kept.ours("bridge",here()),"call"),a),[],"",0),1))
 }
 /// an SSH tunnel for this connection: the bridge keeps it open and the driver talks to our side of it
-.f/tunnel(c:L[S])>L[S]/io{
+.f/tunnel(c:L[S])>L[S]/io,fs{
   ssh:=opt(c,"ssh")
   d:=get(c,1)
   ?ssh==""{^c}
@@ -444,7 +445,7 @@ f/no_sys(xs:L[S],hide:S)>L[S]/io,fs{
   }
   ^out
 }
-f/names(c:L[S],k:S,q:S)>L[S]/io{
+f/names(c:L[S],k:S,q:S)>L[S]/io,fs{
   s:=query(c,q)
   m:=under(object(first(s)),"result")
   xs:=jobs.items(m,k)

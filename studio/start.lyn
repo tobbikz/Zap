@@ -57,6 +57,42 @@ f/quiet(argv:L[S])>I/io{
   ^v
 }
 
+/// the programs that the interface calls all the time, each as one file that does not have to be read again. They are made
+/// beside, by a process of their own, when one is missing or older than Lyn or than any file of ours or of Lyn; until then
+/// the text is used
+f/keep(me:S,root:S)>S/io,fs{
+  to:=sys.join(sys.own_tmp("zap_studio"),"kept")
+  r:=sys.mkdirs(to)
+  new:=get(sys.look(me,true),2)
+  at:=str_find(me,"/target/")
+  dirs:=[sys.join(root,"studio")]
+  ?at>0{dirs=push(dirs,str_concat(str_slice(me,0,at),"/std"))}
+  %d~dirs{
+    %n~sys.names_in(d){
+      t:=get(sys.look(sys.join(d,n),true),2)
+      ?t>new{new=t}
+    }
+  }
+  old:=[]
+  %n~["db","bridge"]{
+    p:=sys.join(to,n)
+    ?get(sys.look(p,true),2)<=new{
+      ok:=sys.unlink(p)
+      old=push(old,n)
+    }
+  }
+  ?len(old)==0{^to}
+  ?ffi_int(ffi_sym(0,"fork"),[])==0{
+    %n~old{
+      p:=sys.join(to,n)
+      a:=proc.run_quiet([me,"--alone",str_join([root,"/studio/",n,".lyn"],""),str_concat(p,".new")],[],"",60000)
+      ?get(a,0)=="0"{ok:=sys.rename(str_concat(p,".new"),p)}
+    }
+    r=ffi_call(ffi_sym(0,"_exit"),[0])
+  }
+  ^to
+}
+
 f/main()>U/io,fs{
   a:=args()
   root:=home()
@@ -72,6 +108,7 @@ f/main()>U/io,fs{
   /// a real window unless asked otherwise, whatever this shell had
   r=set("LYN_GUI","")
   ?len(a)>0{?get(a,0)=="--headless"{r=set("LYN_GUI","dump")}}
+  r=set("ZAP_KEPT",keep(me,root))
   pid:=lattice(db,env_get("LAT_HOST"),env_get("LAT_PORT"))
   /// one left by an earlier run
   s:=gui.stop()

@@ -7,7 +7,9 @@ i/proc
 /// Pieces used by db.lyn and tools.lyn: reading JSON values, tables (CSV, TSV) as JSON rows, imports
 /// (CSV, JetBrains), settings files, themes, remote sessions, Brain over MCP.
 
+/// one of a list, "" when there is none there
 .f/arg(a:L[S],i:I)>S{
+  ?i<0{^""}
   ?i<len(a){^get(a,i)}
   ^""
 }

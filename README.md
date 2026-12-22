@@ -3,9 +3,10 @@
 Database studio written in [Lyn](https://github.com/tobbikz/lyn). It draws its own interface.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/tobbikz/Lyn/main/install.sh | bash   # Lyn
-git clone https://github.com/tobbikz/zap.git && cd zap
-lyn --eval studio/start.lyn
+git clone https://github.com/tobbikz/Lyn.git && cd Lyn        # Lyn: needs cc
+mkdir -p target/debug && cc @src/lyn.txt -o target/debug/lyn && target/debug/lyn install
+cd .. && git clone https://github.com/tobbikz/zap.git && cd zap
+~/.local/bin/lyn studio/start.lyn
 ```
 
 Linux for now. Windows and macOS wait for the same step in Lyn.

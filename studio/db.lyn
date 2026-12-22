@@ -1,5 +1,6 @@
 m/db
 i/sys
+i/kept
 i/proc
 i/jobs
 i/drive
@@ -496,7 +497,7 @@ f/job_start(file:S,how:S)>S/io,fs{
   t:=write_file(sys.join(j,"q.sql"),read_file(file))
   id:=str_int(sys.pid())
   t=write_file(sys.join(j,"id"),id)
-  pid:=proc.leave([drive.lyn(),"--eval",sys.join(drive.here(),"db.lyn"),"job_run",how],[str_concat("ZAP_JOB_TAG=",id)],sys.join(j,"log"))
+  pid:=proc.leave(push(push(kept.ours("db",drive.here()),"job_run"),how),[str_concat("ZAP_JOB_TAG=",id)],sys.join(j,"log"))
   t=write_file(sys.join(j,"pid"),str_int(pid))
   wait:=json_parse(drive.or("ZAP_JOB_WAIT","150"))
   t0:=now_ms()
@@ -579,7 +580,7 @@ f/tx_begin(c0:L[S])>S/io,fs{
   ?d=="sqlite"{a=["sqlite3","-json",get(c,7)]}
   ?str_contains(" postgres mysql ",d)==true{
     hide=str_concat("ZAP_SESSION=",str_join(c,"|"))
-    a=[drive.lyn(),"--eval",sys.join(drive.here(),"session.lyn")]
+    a=kept.ours("session",drive.here())
   }
   ?get(a,0)==""{^str_join(["manual transactions are not supported by the ",d," driver (sqlite, postgres, mysql only)"],"")}
   secret:=[]

@@ -7,7 +7,7 @@ i/drive
 /// Needs ZAP_ROOT. Prints SELFTEST db_NAME=ok for each check.
 
 f/at()>S/io{^sys.join(drive.tmp(),str_concat("zap_selftest_db_",str_int(sys.pid())))}
-f/ask(d:S,program:S,line:S)>S/io{
+f/ask(d:S,program:S,line:S)>S/io,fs{
   env:=[str_concat("HOME=",d),str_concat("TMPDIR=",d),"ZAP_STUDIO_CONNS=","ZAP_STUDIO_ACTIVE=","ZAP_STUDIO_AUDIT=","ZAP_STUDIO_CACHE=","ZAP_STUDIO_BOOKMARKS=","ZAP_STUDIO_PINS=","ZAP_STUDIO_TX=","ZAP_STUDIO_JOB=","XDG_CONFIG_HOME=",str_concat("ZAP_STUDIO_ROOT=",sys.join(d,"repo"))]
   ^str_trim(get(proc.run(drive.also([drive.lyn(),"--eval",sys.join(drive.here(),program)],proc.words(line)),env,"",20000),1))
 }

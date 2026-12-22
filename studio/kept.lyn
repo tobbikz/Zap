@@ -1,0 +1,21 @@
+m/kept
+i/sys
+
+/// ---- our own programs ---------------------------------------------------------------------
+
+/// the Lyn that runs us. A program that start.lyn kept is not it: that one is told in LYN_BIN
+.f/lyn()>S/io{
+  l:=env_get("LYN_BIN")
+  ?l!=""{?sys.there(l)==true{^l}}
+  ^sys.full("/proc/self/exe")
+}
+/// what to run for studio/NAME.lyn: the one that start.lyn keeps ready, that does not have to be read again (2 ms and
+/// not 40), or its text
+.f/ours(name:S,dir:S)>L[S]/io{
+  k:=env_get("ZAP_KEPT")
+  ?k!=""{
+    p:=sys.join(k,name)
+    ?sys.there(p)==true{^[p]}
+  }
+  ^[lyn(),"--eval",str_join([dir,"/",name,".lyn"],"")]
+}

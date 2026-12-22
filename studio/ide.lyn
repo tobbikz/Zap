@@ -1,6 +1,7 @@
 m/ide
 i/proc
 i/sys
+i/kept
 
 /// Lattice INTENT door for Zap Studio (-> latticed over TCP).
 /// Databases are asked by studio/db.lyn, this computer by studio/tools.lyn, long sessions by studio/bridge.lyn:
@@ -24,7 +25,7 @@ i/sys
 f/program(name: S, arg: S) > S / io {
   r := env_get("ZAP_ROOT")
   ?str_len(r)==0{ r = str_concat(env_get("HOME"), "/Projects/zap") }
-  a := [sys.full("/proc/self/exe"), "--eval", str_join([r, "/studio/", name], "")]
+  a := kept.ours(name, str_concat(r, "/studio"))
   w := proc.words(arg)
   k := 0
   @k<len(w){
@@ -52,7 +53,7 @@ f/program(name: S, arg: S) > S / io {
   ^str_concat(h, str_concat(":", p))
 }
 
-.f/run(arg: S) > S / io { ^program("db.lyn", arg) }
+.f/run(arg: S) > S / io { ^program("db", arg) }
 
 .f/ping() > S / io { ^run("ping") }
 
@@ -362,7 +363,7 @@ f/program(name: S, arg: S) > S / io {
 }
 
 /// child lines for node kind `kind` at `path`; depth of the children = `d`
-.f/children(kind: S, path: S, d: I) > S {
+.f/children(kind: S, path: S, d: I) > S/io {
   out := ""
   src := ""
   n := 0
@@ -426,7 +427,7 @@ f/program(name: S, arg: S) > S / io {
 }
 
 /// expand every ancestor of `path` so its row exists in the tree (loads children on demand)
-.f/reveal(tree: S, path: S) > S {
+.f/reveal(tree: S, path: S) > S/io {
   np := nparts(path, ".")
   lvl := 1
   t := (tree)
@@ -1134,7 +1135,7 @@ f/program(name: S, arg: S) > S / io {
 
 /// ---- IDE tools (studio/tools.lyn) ---------------------------------------------------------------------------------
 
-.f/tool(arg: S) > S / io { ^program("tools.lyn", arg) }
+.f/tool(arg: S) > S / io { ^program("tools", arg) }
 
 /// write free-form text to a temp file and run `tools.lyn <cmd> <file>`
 .f/tools_text(cmd: S, text: S) > S / io,fs {
@@ -1165,7 +1166,7 @@ f/program(name: S, arg: S) > S / io {
 
 /// ---- bridge (studio/bridge.lyn): long-lived LSP / DAP / terminal / Neovim sessions -----------------------------------
 
-.f/bridge(arg: S) > S / io { ^program("bridge.lyn", str_concat("call ", arg)) }
+.f/bridge(arg: S) > S / io { ^program("bridge", str_concat("call ", arg)) }
 
 /// free-form text travels as `@file`
 .f/bridge_text(arg: S, text: S) > S / io,fs {

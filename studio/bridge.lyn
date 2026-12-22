@@ -2,6 +2,7 @@ m/bridge
 i/proc
 i/link
 i/sys
+i/kept
 
 /// Zap Studio bridge: long-lived programs behind one local socket.
 ///
@@ -1075,8 +1076,7 @@ f/call(cmd:S,given:L[S])>I/io,fs{
       ^0
     }
     /// it stays when we end: started from a process that is gone at once
-    me:=sys.full("/proc/self/exe")
-    r:=start_apart(me,script())
+    r:=start_apart(kept.ours("bridge",sys.folder(script())))
     i=0
     @i<200{
       ?fd<0{
@@ -1106,7 +1106,7 @@ f/script()>S/io{
   ?r!=""{^str_concat(r,"/studio/bridge.lyn")}
   ^"studio/bridge.lyn"
 }
-f/start_apart(me:S,file:S)>I/io{
+f/start_apart(a:L[S])>I/io{
   pid:=ffi_int(ffi_sym(0,"fork"),[])
   ?pid==0{
     r:=c("setsid",[])
@@ -1117,7 +1117,9 @@ f/start_apart(me:S,file:S)>I/io{
     r=c("dup2",[nul,2])
     i:=3
     @i<256{r=c("close",[i]) i=i+1}
-    r=c("execl",[me,me,"--eval",file,"serve",0])
+    me:=get(a,0)
+    ?len(a)==1{r=c("execl",[me,me,"serve",0])}
+    r=c("execl",[me,me,get(a,1),get(a,2),"serve",0])
     r=c("_exit",[127])
   }
   ^c("waitpid",[pid,0,0])
