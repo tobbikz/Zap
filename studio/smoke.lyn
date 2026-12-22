@@ -1,0 +1,400 @@
+m/smoke
+i/e2e_kit
+i/lab
+i/pg
+i/proc
+i/sys
+
+/// The whole app without a window: Studio drives itself (ZAP_STUDIO_SMOKE) over a real PostgreSQL and an SQLite file,
+/// and what it says, writes and draws is checked. Needs sqlite3, git and: lyn --eval studio/lab.lyn up pg
+///   lyn --eval studio/smoke.lyn [keep]        keep: the pictures stay
+
+f/set(k:S,v:S)>I/io{^ffi_int(ffi_sym(0,"setenv"),[k,v,1])}
+/// a small program of ours that stands for one that is not here
+f/fake(name:S,body:S)>S/io,fs{
+  p:=e2e_kit.put(name,str_join(["#!",sys.full("/proc/self/exe")," --eval\nm/fake\ni/net\ni/sys\nf/main()>U/io,fs{\n",body,"\n}\n"],""))
+  r:=ffi_int(ffi_sym(0,"chmod"),[p,493])
+  ^p
+}
+f/git(dir:S,more:L[S])>S/io,fs{
+  a:=["git","-C",dir,"-c","user.email=smoke@zap","-c","user.name=smoke"]
+  i:=0
+  @i<len(more){
+    a=push(a,get(more,i))
+    i=i+1
+  }
+  ^get(proc.run(a,[],"",20000),1)
+}
+f/shop(q:S,db:S)>L[S]/io,fs{^pg.run(["","postgres","127.0.0.1",str_int(lab.port("pg")),db,"zap","","",""],q)}
+f/sqlite(q:S)>S/io,fs{^str_trim(get(proc.run(["sqlite3",env_get("ZAP_SMOKE_SQLITE"),q],[],"",20000),1))}
+
+/// where everything of the person would be: in our folder
+f/prepare(d:S)>I/io,fs{
+  xs:=["CFG cfg","SNIPPETS snips","PLUGINS plug","AGENTS agents","SESSIONS sessions","RECENT recent","BOOKMARKS bm","KEYMAP km","SESS session","QUERIES queries","PERSONA persona.toml","RECENTT recentt","THEMES themes","OAUTH oauth","ROOT repo","SMOKE shot"]
+  i:=0
+  r:=0
+  @i<len(xs){
+    v:=str_split(get(xs,i)," ")
+    r=set(str_concat("ZAP_STUDIO_",get(v,0)),sys.join(d,get(v,1)))
+    i=i+1
+  }
+  r=set("ZAP_STUDIO_SHELL","sh")
+  r=set("ZAP_STUDIO_HEALTH_TICKS","12")
+  r=set("ZAP_DG_ROOT",sys.join(d,"dg"))
+  r=set("ZAP_SMOKE_SQLITE",sys.join(d,"s.db"))
+  r=set("ZAP_GOOGLE_CLIENT_ID","smoke-client.apps.googleusercontent.com")
+  r=set("LYN_GUI_DIR",sys.join(d,"gui"))
+  r=set("HOME",d)
+  /// git as it comes, whatever this person has set (signing, hooks, another name for the branch)
+  r=set("GIT_CONFIG_GLOBAL","/dev/null")
+  r=set("GIT_CONFIG_NOSYSTEM","1")
+  r=set("LAT_INTENT_CLIENT",sys.join(d,"none"))
+  r=set("ZAP_STUDIO_OPEN",fake("open",str_join(["  r:=write_file(\"",d,"/open.url\",str_concat(get(args(),0),\"\\n\"))"],"")))
+  r=set("BRAIN_CLI",fake("brain","  print(str_concat(\"stub brain answer: \",str_join(args(),\" \")))"))
+  r=set("ZAP_STUDIO_TERM",fake("term",str_join(["  r:=write_file(\"",d,"/term.last\",read_file(get(args(),0)))"],"")))
+  r=set("ZAP_STUDIO_SSH",fake("ssh","  a:=args()\n  i:=0\n  p:=\"0\"\n  @i<len(a){\n    ?get(a,i)==\"-L\"{p=get(str_split(get(a,i+1),\":\"),0)}\n    i=i+1\n  }\n  l:=net.listen(json_parse(p))\n  @l>=0{r:=net.close(net.accept(l))}"))
+  ok:=e2e_kit.put("sessions","[[session]]\nid=\"lab\"\nname=\"Lab\"\nkind=\"ssh\"\nhost=\"10.0.0.5\"\nuser=\"ops\"\nport=2222\n")
+  r=sys.mkdirs(sys.join(d,"themes"))
+  ok=e2e_kit.put("themes/mine.toml","extends = \"light\"\n[colors]\naccent = \"#c2410c\"\nbg = \"#fffaf0\"\n")
+  ok=e2e_kit.put("shot_restore.sql","create table restored_t(a integer);\ninsert into restored_t values(7);\n")
+  ok=e2e_kit.put("shot_golden.csv","a,b\n1,x\n")
+  /// a repo with a change, and one for the saved queries with somewhere to push
+  repo:=sys.join(d,"repo")
+  r=sys.mkdirs(repo)
+  s:=git(repo,["init","-q","-b","master","."])
+  s=git(repo,["config","user.email","smoke@zap"])
+  s=git(repo,["config","user.name","smoke"])
+  ok=e2e_kit.put("repo/a.sql","select 1;\n")
+  s=git(repo,["add","-A"])
+  s=git(repo,["commit","-qm","init"])
+  ok=e2e_kit.put("repo/b.sql","select 2;\n")
+  ok=e2e_kit.put("repo/t.c","#include <stdio.h>\nint main(void){ int x = \"s\"; return 0; }\n")
+  qs:=sys.join(d,"queries")
+  r=sys.mkdirs(qs)
+  s=git(d,["init","-q","--bare","remote.git"])
+  s=git(qs,["init","-q","."])
+  s=git(qs,["remote","add","origin",sys.join(d,"remote.git")])
+  s=git(qs,["config","user.email","smoke@zap"])
+  s=git(qs,["config","user.name","smoke"])
+  s=git(qs,["config","push.autoSetupRemote","true"])
+  /// connections of DataGrip to import
+  r=sys.mkdirs(sys.join(d,"dg/DataGrip2026/projects/p/.idea"))
+  ok=e2e_kit.put("dg/DataGrip2026/projects/p/.idea/dataSources.xml","<project><component name=\"DataSourceManagerImpl\"><data-source name=\"pgdev\" uuid=\"1\"><driver-ref>postgresql</driver-ref><jdbc-url>jdbc:postgresql://db.local:5433/appdb</jdbc-url><user-name>app</user-name></data-source></component></project>\n")
+  s=sqlite("create table users(id integer primary key, name text); insert into users values(1,'Ana'),(2,'Bob'); create table orders(id integer primary key, total real); insert into orders values(1,10.5); create table items(id integer, order_id integer references orders(id));")
+  a:=shop("DROP DATABASE IF EXISTS shop","postgres")
+  a=shop("CREATE DATABASE shop","postgres")
+  a=shop("CREATE TABLE users (id bigint, name text, email text, score float8); INSERT INTO users VALUES (1,'Ana','ana@zap.dev',9.5),(2,'Bob','bob@zap.dev',7.25),(3,'Chiara','chiara@zap.dev',8);","shop")
+  r=e2e_kit.conns([str_join(["shop|postgres|127.0.0.1|",str_int(lab.port("pg")),"|shop|zap||"],"")])
+  ^e2e_kit.use("shop")
+}
+/// each of these must be in what Studio said
+f/says(out:S,all:S)>I/io{
+  xs:=str_split(str_trim(all),"\n")
+  i:=0
+  bad:=0
+  @i<len(xs){
+    l:=str_trim(get(xs,i))
+    ?l!=""{
+      name:=get(str_split(l,"="),0)
+      ok:=e2e_kit.check("app",str_replace(name," ","_"),str_contains(out,str_concat("SMOKE ",l)))
+      ?ok==false{r:=e2e_kit.note(false,str_join(["wanted ",l,", got ",value(out,name)],""))}
+    }
+    i=i+1
+  }
+  ^bad
+}
+/// what came after NAME=
+f/value(out:S,name:S)>S{
+  k:=str_find(out,str_join(["SMOKE ",name,"="],""))
+  ?k<0{^""}
+  s:=str_slice(out,k+7+str_len(name),str_len(out))
+  k=str_find(s,"\n")
+  ?k<0{^s}
+  ^str_slice(s,0,k)
+}
+f/expected()>S{^"
+conn=1
+rows=3
+cols=4
+sql=SELECT * FROM public.users LIMIT 200;
+tabs=2/0
+edh=170
+gx=90
+sort_asc=2	Bob
+sort_desc=1	Ana
+flt_rows=1
+clear_rows=3
+edit_ok=1
+ac=users
+ac_text=users
+fmt=1
+nres=2
+hist=3
+pal=Format SQL
+pal_fmt=1
+side_off=0
+side_on=1
+thm=1
+dlg=n
+dlg_rows=2
+ctest=Connection OK
+drv=sqlite
+sqlite_tree=2
+srows=2
+chart_tab=3
+er_tab=4
+er_lines=4
+explain=EXPLAIN QUERY PLAN select
+snip=1
+dg=DataGrip connections imported: 1
+pgs=1|50
+psz=100
+pgrows=3
+pm=1
+pnrows=1
+destr=m
+destr_closed=0
+copycsv=copied results as CSV
+mask=a***@zap.dev
+git=## master
+out_tab=5
+file=select 1;
+bm=select 42;
+pm3=3
+commit=1
+search=1
+shell=1
+agent=launched
+sess=launched
+plugin=file=
+txn_err=1
+txn_rows=2
+cmp=-- schema diff
+cmp_data=1
+term=1
+md=copied results as Markdown
+ro=1
+ro_block=1
+mkobj=1
+mig_pending=1
+mig_dry=1
+mig_still_pending=1
+mig_apply=1
+mig_applied=1
+qsave=1
+help=1
+packx=1
+packi=1
+record=1
+rec_tab=6
+tfilter=SELECT * FROM users WHERE id > 1 LIMIT 200;
+gendel=1
+genins=1
+ck=1
+dump=copied results as a SQL dump (CREATE TABLE + INSERTs)
+coll_nt=1
+txm=1
+txm_off=0
+tx_rolled=0
+tx_committed=1
+stg=1
+staged=1
+pend_sql=1
+pend_apply=applied
+npend_after=0
+nullstage=1
+pend3=3
+undo=2
+paste=3
+discard=0
+tb_begin=1
+tb_commit=0
+dba_maint=1
+dba_rust=1
+dba_lineage=1
+dba_fan=1
+dba_diag=1
+dba_kill=1
+dba_cdc=1
+dba_quality=1
+dba_golden=1
+dba_pack=1
+dba_tunnel=1
+dba_tlist=1
+dba_tclose=1
+dba_view_rows=7
+dba_tree=1
+dba_timing=1
+dba_trange=1
+dba_dump=1
+dba_restore=1
+conn_role_saved=1
+tabpin=1
+tabunpin=0
+tabname=Orders
+typef_views=views
+typef_all=all
+ck_share=2
+qfolder=1
+health_auto=1
+health_off=0
+cache_clear=schema cache cleared
+job_running=1
+job_cancelled=1
+job_idle=0
+cf_fk=1
+jump_path=main.main.users
+strip= table | main.main.users
+structure=1
+props=1
+ddl_view=1
+alter_add=1
+alter_rename=1
+drop_confirm=m
+alter_drop=1
+trunc_confirm=m
+cf_open=f
+cf_cols=3
+cf_created=1
+droptbl_confirm=m
+droptbl=1
+data_compare=1
+sysobj=on
+jump_sel=main.main.orders
+conn_dup=
+fanout=1
+bm_edit=select 42 as answer
+bm_n=2
+bm_del=1
+wide_cell=w
+persona=1
+quit_warn=m
+quit_go=1
+theme=2:mine
+theme_back=0
+chord_pending=alt+g
+chord=1
+brain=1
+explain_boxes=1
+chart_pie=3
+chart_hist=4
+oauth_open=opened OAuth (bigquery)
+sort_sc=name
+sort_last=NULL
+names=name
+sync_push=
+"}
+/// language servers and Neovim, when they are installed
+f/optional(out:S)>I/io,fs{
+  xs:=["clangd lsp=started clangd","clangd lsp_diag=1","nvim nvim=2","gdb dap=1"]
+  i:=0
+  @i<len(xs){
+    k:=str_find(get(xs,i)," ")
+    w:=str_slice(get(xs,i),0,k)
+    ?lab.tool(w)==""{print(str_join(["SMOKE app ",str_slice(get(xs,i),k+1,str_len(get(xs,i)))," SKIPPED: no ",w],""))}:{r:=says(out,str_slice(get(xs,i),k+1,str_len(get(xs,i))))}
+    i=i+1
+  }
+  ^0
+}
+f/number(out:S,name:S)>I/io{
+  s:=value(out,name)
+  ?s==""{^0-1}
+  ^json_parse(s)
+}
+f/file(name:S,what:S,want:S)>I/io,fs{
+  ok:=file_exists(e2e_kit.at(name))
+  ?ok==true{ok=str_contains(read_file(e2e_kit.at(name)),want)}
+  g:=e2e_kit.check("file",what,ok)
+  ^0
+}
+/// a picture has something in it
+f/picture(name:S)>I/io{
+  p:=e2e_kit.at(str_join(["shot_",name,".png"],""))
+  x:=e2e_kit.check("picture",name,get(sys.look(p,true),1)>1000)
+  ^0
+}
+f/after(d:S,out:S)>I/io,fs{
+  n:=number(out,"rows_before")
+  x:=e2e_kit.check("grid","new_row_adds_one",number(out,"newrow_rows")==n+1)
+  x=e2e_kit.check("grid","new_row_is_marked",str_contains(value(out,"newrow_marks"),str_join(["|i",str_int(n),"|"],"")))
+  x=e2e_kit.check("grid","new_row_sql",str_find(value(out,"newrow_sql"),"INSERT INTO users ")==0)
+  x=e2e_kit.check("grid","undo_takes_it_away",number(out,"undo_rows")==n)
+  x=e2e_kit.check("grid","sorting_keeps_it",number(out,"sort_rows")==n+1)
+  x=e2e_kit.check("grid","changed_cell_is_marked",str_find(value(out,"dirty_marks"),"|0.")==0)
+  x=e2e_kit.check("grid","marks_after_sorting",str_contains(value(out,"sort_marks"),".1|i"))
+  x=e2e_kit.check("grid","marks_after_undo",str_find(value(out,"undo_marks"),"|0.")==0)
+  x=e2e_kit.check("grid","no_marks_after_discard",value(out,"discard_marks")=="|")
+  x=e2e_kit.check("app","form_sql",str_contains(value(out,"cf_sql"),"CREATE TABLE"))
+  r:=file("term.last","ssh_session_command","-p 2222")
+  r=file("term.last","ssh_session_host","ops@10.0.0.5")
+  r=file("shot_pack/result.csv","pack_csv","")
+  r=file("shot_pack/README.txt","pack_readme","")
+  r=file("shot_pack/result.sql","pack_sql","")
+  r=file("shot_dump.sql","dump","CREATE TABLE")
+  r=file("repo/bi_export/result.csv","bi_export","")
+  r=file("persona.toml","persona","")
+  r=file("conns","copied_connection","demo_copy|")
+  r=file("pins","pinned","demo")
+  r=file("oauth","oauth_token","BIGQUERY_ACCESS_TOKEN=tok-smoke-123")
+  r=file("open.url","oauth_address","smoke-client.apps.googleusercontent.com")
+  r=file("session/meta","session_saved","")
+  x=e2e_kit.check("file","oauth_is_private",ffi_mode(e2e_kit.at("oauth"))=="600")
+  x=e2e_kit.check("sqlite","restored",sqlite("select a from restored_t")=="7")
+  x=e2e_kit.check("git","queries_pushed",str_contains(git(sys.join(d,"remote.git"),["log","--oneline","--all"]),"queries: sync"))
+  xs:=str_split("studio output toolbar record menu ac multi hist pal toast collapsed light params destr mask conn sqlite chart er newrow pie hist usertheme"," ")
+  i:=0
+  @i<len(xs){
+    r=picture(get(xs,i))
+    i=i+1
+  }
+  ^0
+}
+/// the permissions of a file, as 600
+f/ffi_mode(p:S)>S/io{
+  b:=ffi_mem(256)
+  r:=ffi_int(ffi_sym(0,"stat"),[p,b])
+  m:=ffi_get(b,24,4)
+  r=ffi_free(b)
+  m=m-m/512*512
+  ^str_int(m/64*100+(m/8-m/64*8)*10+m-m/8*8)
+}
+/// options of a connection: tunnel, role, encryption, seen from outside
+f/options()>I/io,fs{
+  r:=0
+  r=e2e_kit.conns([str_join(["tun|postgres|db.internal|5432|app|u|pw||tls=require;role=viewer;ssh=-p 2222 me@bastion"],""),"myx|mysql|db2|3306|app|u|pw||tls=verify-ca"])
+  r=e2e_kit.use("tun")
+  x:=e2e_kit.check("options","role",e2e_kit.db(["conn_role"])=="viewer")
+  s:=e2e_kit.db(["status"])
+  x=e2e_kit.check("options","tunnel_is_open",e2e_kit.line_starts(e2e_kit.run("bridge.lyn",["call","list"]),"tun_"))
+  x=e2e_kit.check("options","listed",str_contains(e2e_kit.db(["conn_list"]),"|tls=require;role=viewer;ssh=-p 2222 me@bastion"))
+  r=e2e_kit.use("myx")
+  x=e2e_kit.check("options","role_usual",e2e_kit.db(["conn_role"])=="admin")
+  ^0
+}
+f/main()>U/io,fs{
+  ?lab.open_port(lab.port("pg"))==false{
+    print("SMOKE needs PostgreSQL: lyn --eval studio/lab.lyn up pg")
+    exit(2)
+  }
+  d:=e2e_kit.start("SMOKE")
+  r:=prepare(d)
+  me:=sys.full("/proc/self/exe")
+  a:=proc.run([me,"--eval",sys.join(lab.here(),"start.lyn"),"--headless"],[],"",600000)
+  out:=str_concat("\n",get(a,1))
+  ok:=write_file(e2e_kit.at("said"),out)
+  g:=e2e_kit.check("app","ends_well",get(a,0)=="0")
+  ?g==false{r=e2e_kit.note(false,str_slice(out,str_len(out)-400,str_len(out)))}
+  r=says(out,expected())
+  r=optional(out)
+  r=after(d,out)
+  r=options()
+  x:=shop("DROP DATABASE IF EXISTS shop","postgres")
+  keep:=false
+  ?len(args())>0{keep=true}
+  ?keep==true{
+    s:=e2e_kit.run("bridge.lyn",["call","shutdown"])
+    print(str_concat("kept in ",d))
+    exit(0)
+  }
+  e2e_kit.finish()
+}

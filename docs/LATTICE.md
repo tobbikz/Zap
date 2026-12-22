@@ -9,7 +9,7 @@
 | `lattice intent` / `tools/intent.py` | JSONL INTENT (`chat.ping`, `zap.sql`, `zap.bind`, …) |
 | `lattice daemon --port 17540` | TCP JSONL INTENT server |
 | `tools/zap_bridge.py` | Zap `sql_on` helper → INTENT → pipe/TSV grid |
-| `studio/lattice.sh` | Driver `lattice` |
+| `studio/drive.lyn` | Driver `lattice` |
 
 ## Datasource example
 
@@ -30,7 +30,7 @@ password = ""
 ## Smoke
 
 ```bash
-./scripts/test_lattice_intent.sh
+./scripts/zap_studio_smoke.sh
 ```
 
 ## Studio

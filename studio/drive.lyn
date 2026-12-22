@@ -1,0 +1,616 @@
+m/drive
+i/sys
+i/proc
+i/jobs
+i/engines
+i/pg
+i/my
+
+/// Connections and the databases behind them: which one is active, how each driver is asked, and
+/// what the explorer shows. Every answer is one line of JSON shaped like Lattice's zap.sql reply.
+///
+/// A connection is a list of 9 texts: name driver host port database user password file options.
+/// options: tls=MODE;ca=PEM;cert=PEM;key=PEM;role=viewer|editor|admin;ssh=[ssh options] user@host
+
+.f/or(name:S,other:S)>S/io{
+  v:=env_get(name)
+  ?v!=""{^v}
+  ^other
+}
+.f/conf(name:S,file:S)>S/io{^or(name,sys.join(sys.join(env_get("HOME"),".config/zap-studio"),file))}
+.f/conns()>S/io{^conf("ZAP_STUDIO_CONNS","connections")}
+.f/active_file()>S/io{^conf("ZAP_STUDIO_ACTIVE","active")}
+.f/tx_file()>S/io{^conf("ZAP_STUDIO_TX","tx.active")}
+.f/tmp()>S/io{^sys.own_tmp("zap_studio")}
+/// the text of a file, "" when it is not there
+.f/text(path:S)>S/io,fs{
+  ?get(sys.look(path,true),0)==1{^read_file(path)}
+  ^""
+}
+.f/first(s:S)>S{^get(str_split(s,"\n"),0)}
+/// lines with something in them
+.f/lines(s:S)>L[S]{
+  out:=[]
+  xs:=str_split(s,"\n")
+  i:=0
+  @i<len(xs){
+    ?get(xs,i)!=""{out=push(out,get(xs,i))}
+    i=i+1
+  }
+  ^out
+}
+.f/put(path:S,s:S)>I/io,fs{
+  r:=sys.mkdirs(sys.folder(path))
+  t:=write_file(path,s)
+  ^r
+}
+/// write so that a reader sees the old text or the new one, and only its owner can
+.f/put_private(path:S,s:S)>B/io,fs{
+  t:=str_concat(path,".new")
+  r:=sys.mkdirs(sys.folder(path))
+  r=ffi_int(ffi_sym(0,"unlink"),[t])
+  /// 600 from its first byte
+  fd:=ffi_int(ffi_sym(0,"open"),[t,193,384])
+  ?fd<0{^false}
+  n:=ffi_call(ffi_sym(0,"write"),[fd,s,str_len(s)])
+  r=sys.close(fd)
+  /// a full disk must not take the old file with it
+  ?n!=str_len(s){^false}
+  ^sys.rename(t,path)
+}
+.f/hash(s:S)>I/io{
+  b:=ffi_call(ffi_sym(0,"strdup"),[s])
+  h:=5381
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    h=h*33+mem_be(b,i,1)
+    h=h-h/1000000007*1000000007
+    i=i+1
+  }
+  i=ffi_free(b)
+  ^h
+}
+/// the folder of these files: ZAP_ROOT, or where the program that runs is
+.f/here()>S/io,fs{
+  r:=env_get("ZAP_ROOT")
+  ?r!=""{^sys.join(r,"studio")}
+  f:=ffi_int(ffi_sym(0,"open"),["/proc/self/cmdline",0])
+  b:=ffi_mem(8193)
+  n:=ffi_call(ffi_sym(0,"read"),[f,b,8192])
+  t:=ffi_int(ffi_sym(0,"close"),[f])
+  d:=""
+  at:=0
+  @at<n{
+    t=ffi_put(b,8192,1,0)
+    s:=ffi_str(b+at)
+    ?d==""{?str_slice(s,str_len(s)-4,str_len(s))==".lyn"{
+      p:=sys.dir(sys.full(s))
+      ?file_exists(sys.join(p,"dba.sql"))==true{d=p}
+    }}
+    at=at+str_len(s)+1
+  }
+  t=ffi_free(b)
+  ?d!=""{^d}
+  ^sys.join(env_get("HOME"),"Projects/zap/studio")
+}
+/// the Lyn that runs this
+.f/lyn()>S/io{^sys.full("/proc/self/exe")}
+
+/// ---- the active connection ---------------------------------------------------------
+
+/// drop what does not fit in a record: always 9 fields
+.f/parse(rec:S)>L[S]{
+  p:=str_split(rec,"|")
+  out:=[]
+  i:=0
+  @i<9{
+    out=push(out,jobs.arg(p,i))
+    i=i+1
+  }
+  ?get(out,1)==""{out=list_set(out,1,"lattice")}
+  ^out
+}
+.f/named(name:S)>S/io,fs{
+  xs:=lines(text(conns()))
+  i:=0
+  @i<len(xs){
+    ?get(str_split(get(xs,i),"|"),0)==name{^get(xs,i)}
+    i=i+1
+  }
+  ^""
+}
+.f/active()>S/io,fs{^first(text(active_file()))}
+.f/load()>L[S]/io,fs{
+  n:=active()
+  ?n==""{^parse("")}
+  ^dress(parse(named(n)))
+}
+.f/opt(c:L[S],name:S)>S{
+  xs:=str_split(get(c,8),";")
+  i:=0
+  k:=str_concat(name,"=")
+  @i<len(xs){
+    ?str_find(get(xs,i),k)==0{^str_slice(get(xs,i),str_len(k),str_len(get(xs,i)))}
+    i=i+1
+  }
+  ^""
+}
+f/set(name:S,v:S)>I/io{
+  ?v==""{^ffi_call(ffi_sym(0,"unsetenv"),[name])}
+  ^ffi_call(ffi_sym(0,"setenv"),[name,v,1])
+}
+/// what the client programs read from the environment
+.f/dress(c:L[S])>L[S]/io{
+  r:=set("CURSOR_AGENT","")
+  r=set("PGSSLROOTCERT",opt(c,"ca"))
+  r=set("PGSSLCERT",opt(c,"cert"))
+  r=set("PGSSLKEY",opt(c,"key"))
+  t:=opt(c,"tls")
+  ?t!=""{?t!="prefer"{r=set("PGSSLMODE",t)}}
+  ^c
+}
+f/pick(v:S,other:S)>S{
+  ?v==""{^other}
+  ^v
+}
+.f/also(a:L[S],b:L[S])>L[S]{
+  out:=a
+  i:=0
+  @i<len(b){
+    out=push(out,get(b,i))
+    i=i+1
+  }
+  ^out
+}
+/// for pg_dump, the only program of PostgreSQL that is still called
+.f/pg_dump(program:S,c:L[S],more:L[S])>L[S]/io{
+  ^also([program,"-h",pick(get(c,2),"127.0.0.1"),"-p",pick(get(c,3),"5432"),"-U",pick(get(c,5),"postgres"),"-d",pick(get(c,4),"postgres")],more)
+}
+.f/pg_env(c:L[S])>L[S]{^[str_concat("PGPASSWORD=",get(c,6))]}
+.f/is_eng(c:L[S])>B{^str_contains(" clickhouse chhttp elasticsearch trino bigquery snowflake redis mongo mssql ",str_join([" ",get(c,1)," "],""))}
+
+/// ---- programs that live beside us ----------------------------------------------------------
+
+.f/bridge(a:L[S])>S/io{
+  ^str_trim(get(proc.run_quiet(also([lyn(),"--eval",sys.join(here(),"bridge.lyn"),"call"],a),[],"",0),1))
+}
+/// an SSH tunnel for this connection: the bridge keeps it open and the driver talks to our side of it
+.f/tunnel(c:L[S])>L[S]/io{
+  ssh:=opt(c,"ssh")
+  d:=get(c,1)
+  ?ssh==""{^c}
+  ?str_contains(" sqlite duckdb lattice ",str_join([" ",d," "],""))==true{^c}
+  ports:=["postgres 5432","mysql 3306","clickhouse 8123","chhttp 8123","mssql 1433","redis 6379","mongo 27017","elasticsearch 9200","trino 8080"]
+  port:=get(c,3)
+  /// Zap talks to ClickHouse in HTTP: that is the port to bring here
+  ?d=="clickhouse"{
+    ?port=="9000"{port="8123"}
+    ?port=="9440"{port="8443"}
+  }
+  i:=0
+  @i<len(ports){
+    p:=str_split(get(ports,i)," ")
+    ?port==""{?get(p,0)==d{port=get(p,1)}}
+    i=i+1
+  }
+  h:=hash(str_join([get(c,2),port,ssh],":"))
+  mine:=str_int(20000+h-h/20000*20000)
+  id:=str_concat("tun_",mine)
+  ?str_contains(bridge(["list"]),str_concat(id,"|"))==false{
+    s:=bridge(["tunnel_open",id,str_join([ssh," ",mine,":",pick(get(c,2),"127.0.0.1"),":",port],"")])
+  }
+  ^list_set(list_set(c,2,"127.0.0.1"),3,mine)
+}
+/// the drivers whose protocol we speak ourselves: [ended, what it says]. w as in engines.lyn, sql with a text
+.f/engine(c:L[S],w:S,x:S)>L[S]/io,fs{
+  ?w=="sql"{^engines.run(c,w,code(unmarked(x)))}
+  ^engines.run(c,w,x)
+}
+/// without the mark of job_cancel: it travels apart
+f/unmarked(q:S)>S{
+  s:=str_trim(q)
+  ?str_find(s,"/* zap-job:")!=0{^s}
+  k:=str_find(s,"*/")
+  ^str_slice(s,k+2,str_len(s))
+}
+/// the client of Lattice is still Python, in its own repo
+.f/lattice(c:L[S],a:L[S])>S/io,fs{
+  p:=env_get("LAT_INTENT_CLIENT")
+  ?file_exists(p)==false{p=sys.join(env_get("HOME"),"Projects/Lyn-DB/tools/intent_tcp_client.py")}
+  ?file_exists(p)==false{p=sys.join(env_get("HOME"),"Proyectos/Lyn-DB/tools/intent_tcp_client.py")}
+  host:=pick(get(c,2),or("LAT_HOST","127.0.0.1"))
+  port:=pick(get(c,3),or("LAT_PORT","17540"))
+  ^str_trim(get(proc.run(also(["python3",p,"--host",host,"--port",port],a),[],"",0),1))
+}
+
+/// arguments for the bridge that nobody else may see in the list of programs: they go in a file of ours
+.f/hidden(xs:L[S])>L[S]/io,fs{
+  out:=[]
+  i:=0
+  @i<len(xs){
+    p:=sys.join(tmp(),str_join(["zap_arg_",str_int(sys.pid()),"_",str_int(i)],""))
+    ok:=put_private(p,get(xs,i))
+    out=push(out,str_concat("@",p))
+    i=i+1
+  }
+  ^out
+}
+.f/unhide(xs:L[S])>I/io{
+  i:=0
+  @i<len(xs){
+    gone:=sys.unlink(str_slice(get(xs,i),1,str_len(get(xs,i))))
+    i=i+1
+  }
+  ^0
+}
+
+/// ---- one query -----------------------------------------------------------------------------------
+
+/// JSON rows -> the line the app reads
+.f/wrap(rows:S)>S{^str_join(["{\"ok\":true,\"kind\":\"zap.sql\",\"result\":{\"ok\":\"select\",\"result\":",rows,"}}"],"")}
+f/lead_cut(s:S)>S{
+  /// what sqlite3 puts before the reason
+  ?str_find(s,"Parse error in ")==0{
+    k:=str_find(s,"argument: ")
+    ?k>0{^str_slice(s,k+10,str_len(s))}
+  }
+  ?str_find(s,"Error: in prepare, ")==0{^str_slice(s,19,str_len(s))}
+  ^s
+}
+.f/wrong(s:S)>S{
+  m:=lead_cut(str_trim(s))
+  ?str_contains(m,"pg_stat_statements")==true{?str_contains(m,"does not exist")==true{
+    m=str_concat(m,"\nhint: add pg_stat_statements to shared_preload_libraries, restart postgres, then CREATE EXTENSION pg_stat_statements in this database")
+  }}
+  my:=str_contains(m,"performance_schema")
+  ?str_contains(m,"Unknown table 'global_status'")==true{my=true}
+  ?my==true{m=str_concat(m,"\nhint: needs MySQL 5.7+/8.x with performance_schema enabled")}
+  ^str_join(["{\"ok\":false,\"error\":",jobs.raw([m]),"}"],"")
+}
+/// output of a program that writes JSON: one line per result, or the text as an error
+f/wrap_json(s0:S)>S{
+  s:=str_trim(s0)
+  ?s==""{^wrap("[]")}
+  parts:=str_split(s,"]\n[")
+  out:=[]
+  i:=0
+  @i<len(parts){
+    p:=get(parts,i)
+    ?i>0{p=str_concat("[",p)}
+    ?i<len(parts)-1{p=str_concat(p,"]")}
+    ?json_ok(p)==false{^wrong(s)}
+    out=push(out,wrap(jobs.raw([json_parse(p)])))
+    i=i+1
+  }
+  ^str_join(out,"\n")
+}
+/// sqlite3 writes a plan as a drawing: back to rows
+f/plan(s:S)>S{
+  xs:=str_split(str_trim(s),"\n")
+  last:=[0]
+  out:=[]
+  i:=1
+  @i<len(xs){
+    t:=get(xs,i)
+    d:=0
+    go:=true
+    @go==true{
+      go=false
+      k:=str_slice(t,0,3)
+      ?k=="|  "{go=true}
+      ?k=="   "{go=true}
+      ?go==true{
+        t=str_slice(t,3,str_len(t))
+        d=d+1
+      }
+    }
+    k:=str_slice(t,0,3)
+    ?k=="`--"{t=str_slice(t,3,str_len(t))}
+    ?k=="|--"{t=str_slice(t,3,str_len(t))}
+    up:=0
+    ?d>0{up=get(last,d-1)}
+    ?d<len(last){last=list_set(last,d,i+1)}:{last=push(last,i+1)}
+    out=push(out,str_join(["{\"id\":",str_int(i+1),",\"parent\":",str_int(up),",\"notused\":0,\"detail\":",jobs.raw([t]),"}"],""))
+    i=i+1
+  }
+  ^wrap(str_join(["[",str_join(out,","),"]"],""))
+}
+f/starts(s:S,xs:L[S])>B{
+  i:=0
+  t:=str_concat("\n",s)
+  @i<len(xs){
+    ?str_contains(t,str_concat("\n",get(xs,i)))==true{^true}
+    i=i+1
+  }
+  ^false
+}
+/// inside the manual transaction the bridge keeps open
+f/in_tx(c:L[S],q:S)>S/io,fs{
+  p:=sys.join(tmp(),str_join(["zap_tx_",str_int(sys.pid()),".sql"],""))
+  ok:=write_file(p,str_concat(q,"\n"))
+  o:=bridge(["sql_run","tx",str_concat("@",p)])
+  gone:=sys.unlink(p)
+  d:=get(c,1)
+  ?d=="sqlite"{
+    ?starts(o,["Error","error:","Parse error"])==true{^wrong(o)}
+    ^wrap_json(o)
+  }
+  ?starts(o,["ERROR","FATAL","error:"])==true{^wrong(o)}
+  ^wrap_json(o)
+}
+.f/query(c:L[S],q:S)>S/io,fs{
+  d:=get(c,1)
+  ?d=="lattice"{^lattice(c,["--kind","zap.sql","--sql",q])}
+  ?file_exists(tx_file())==true{^in_tx(c,q)}
+  a:=["1",""]
+  ?d=="sqlite"{
+    argv:=["sqlite3"]
+    /// BEGIN; ...: the first mistake ends it
+    ?str_find(q,"BEGIN; ")==0{argv=push(argv,"-bail")}
+    a=proc.run(also(argv,["-json",get(c,7),q]),[],"",0)
+    ?get(a,0)!="0"{^wrong(get(a,1))}
+    ?str_find(get(a,1),"QUERY PLAN")==0{^plan(get(a,1))}
+    ^wrap_json(get(a,1))
+  }
+  ?d=="duckdb"{
+    a=proc.run(["duckdb",get(c,7),"-json","-c",q],[],"",0)
+    ?get(a,0)!="0"{^wrong(get(a,1))}
+    ^wrap_json(get(a,1))
+  }
+  ?d=="postgres"{
+    a=pg.run(c,q)
+    ?get(a,0)!="0"{^wrong(get(a,1))}
+    ^wrap_json(get(a,1))
+  }
+  ?d=="mysql"{
+    a=my.run(c,q)
+    ?get(a,0)!="0"{^wrong(get(a,1))}
+    ^wrap_json(get(a,1))
+  }
+  ?is_eng(c)==true{
+    a=engine(c,"sql",q)
+    ?get(a,0)!="0"{^wrong(get(a,1))}
+    ^wrap_json(get(a,1))
+  }
+  ^wrong(str_concat("unknown driver ",d))
+}
+.f/hello(c:L[S])>S/io,fs{
+  d:=get(c,1)
+  ?d=="lattice"{^lattice(c,["--kind","chat.ping"])}
+  q:="SELECT 1 AS ok"
+  ?d=="redis"{q="PING"}
+  ?d=="mongo"{q="ping"}
+  ?d=="elasticsearch"{q="GET /"}
+  ^query(c,q)
+}
+
+/// ---- reading an answer -------------------------------------------------------------------------------
+
+.f/under(m:Json,k:S)>Json{
+  t:=jobs.raw([map_or(m,k,0)])
+  ?str_slice(t,0,1)=="{"{^json_parse(t)}
+  ^json_parse("{}")
+}
+.f/object(s:S)>Json{
+  ?str_slice(s,0,1)=="{"{?json_ok(s)==true{^json_parse(s)}}
+  ^json_parse("{}")
+}
+/// the rows of an answer; none when it is an error
+.f/rows(s:S)>L{^jobs.items(under(object(first(s)),"result"),"result")}
+/// first value of every row
+.f/column(c:L[S],q:S)>L[S]/io,fs{
+  xs:=rows(query(c,q))
+  out:=[]
+  i:=0
+  @i<len(xs){
+    out=push(out,jobs.field(get(xs,i),jobs.arg(keys(get(xs,i)),0),""))
+    i=i+1
+  }
+  ^out
+}
+/// name|type of every row
+f/pairs(c:L[S],q:S)>L[S]/io,fs{
+  xs:=rows(query(c,q))
+  out:=[]
+  i:=0
+  @i<len(xs){
+    t:=jobs.field(get(xs,i),"type","")
+    ?t=="null"{t=""}
+    out=push(out,str_join([jobs.field(get(xs,i),"name","null"),t],"|"))
+    i=i+1
+  }
+  ^out
+}
+.f/sq(s:S)>S{^str_replace(s,"'","''")}
+/// a.b.c -> [database, schema, table], the missing ones empty
+.f/path(p:S)>L[S]{
+  xs:=str_split(p,".")
+  n:=len(xs)
+  ^[jobs.arg(xs,n-3),jobs.arg(xs,n-2),jobs.arg(xs,n-1)]
+}
+
+/// ---- what the explorer shows -----------------------------------------------------------------------------
+
+.f/sys_file()>S/io{^conf("ZAP_STUDIO_SYSF","showsys")}
+.f/show_sys()>B/io,fs{^first(text(sys_file()))=="1"}
+f/no_sys(xs:L[S],hide:S)>L[S]/io,fs{
+  ?show_sys()==true{^xs}
+  out:=[]
+  i:=0
+  @i<len(xs){
+    ?str_contains(str_join([" ",hide," "],""),str_join([" ",str_lower(get(xs,i))," "],""))==false{out=push(out,get(xs,i))}
+    i=i+1
+  }
+  ^out
+}
+f/names(c:L[S],k:S,q:S)>L[S]/io{
+  s:=query(c,q)
+  m:=under(object(first(s)),"result")
+  xs:=jobs.items(m,k)
+  out:=[]
+  i:=0
+  @i<len(xs){
+    t:=jobs.raw([get(xs,i)])
+    ?str_slice(t,0,1)=="\""{out=push(out,json_parse(t))}:{
+      /// DESCRIBE gives name and type
+      d:=object(t)
+      out=push(out,str_join([jobs.field(d,"name","null"),jobs.field(d,"type","null")],"|"))
+    }
+    i=i+1
+  }
+  ^out
+}
+f/ask_engine(c:L[S],w:S,x:S)>L[S]/io,fs{
+  a:=engine(c,w,x)
+  ?get(a,0)!="0"{^[]}
+  ^lines(get(a,1))
+}
+.f/dbs(c:L[S])>L[S]/io,fs{
+  d:=get(c,1)
+  ?d=="lattice"{^names(c,"databases","SHOW DATABASES;")}
+  ?d=="sqlite"{^["main"]}
+  ?d=="duckdb"{^["main"]}
+  ?d=="postgres"{^column(c,"SELECT current_database()")}
+  ?d=="mysql"{^no_sys(column(c,"SHOW DATABASES"),"information_schema mysql performance_schema sys")}
+  ?d=="clickhouse"{^no_sys(column(c,"SHOW DATABASES"),"system information_schema")}
+  ^ask_engine(c,"dbs","")
+}
+.f/schemas(c:L[S],db:S)>L[S]/io,fs{
+  d:=get(c,1)
+  ?d=="lattice"{^names(c,"schemas",str_join(["SHOW SCHEMAS FROM ",db,";"],""))}
+  ?d=="sqlite"{^["main"]}
+  ?d=="duckdb"{^no_sys(column(c,"SELECT schema_name FROM information_schema.schemata ORDER BY 1"),"information_schema pg_catalog")}
+  ?d=="postgres"{^no_sys(column(c,"SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT LIKE 'pg_toast%' ORDER BY 1"),"pg_catalog information_schema")}
+  ?d=="mysql"{^[db]}
+  ?d=="clickhouse"{^[db]}
+  ^ask_engine(c,"schemas",db)
+}
+f/filled(q:S,a:S,b:S)>S{^str_replace(str_replace(q,"@s",sq(a)),"@t",sq(b))}
+.f/tables(c:L[S],at:S)>L[S]/io,fs{
+  d:=get(c,1)
+  s:=get(path(at),2)
+  ?d=="lattice"{^names(c,"tables",str_join(["SHOW TABLES FROM ",at,";"],""))}
+  ?d=="sqlite"{
+    xs:=column(c,"SELECT name FROM sqlite_master WHERE type IN ('table','view') ORDER BY 1")
+    ?show_sys()==true{^xs}
+    out:=[]
+    i:=0
+    @i<len(xs){
+      ?str_find(str_lower(get(xs,i)),"sqlite_")!=0{out=push(out,get(xs,i))}
+      i=i+1
+    }
+    ^out
+  }
+  ?str_contains(" duckdb postgres mysql ",str_join([" ",d," "],""))==true{^column(c,filled("SELECT table_name FROM information_schema.tables WHERE table_schema='@s' ORDER BY 1",s,""))}
+  ?d=="clickhouse"{^column(c,filled("SELECT name FROM system.tables WHERE database='@s' ORDER BY 1",s,""))}
+  ^ask_engine(c,"tables",at)
+}
+.f/views(c:L[S],at:S)>L[S]/io,fs{
+  d:=str_join([" ",get(c,1)," "],"")
+  s:=get(path(at),2)
+  ?d==" sqlite "{^column(c,"SELECT name FROM sqlite_master WHERE type = 'view' ORDER BY 1")}
+  ?str_contains(" duckdb postgres mysql trino snowflake bigquery mssql ",d)==true{^column(c,filled("SELECT table_name FROM information_schema.tables WHERE table_schema='@s' AND table_type = 'VIEW' ORDER BY 1",s,""))}
+  ?str_contains(" clickhouse chhttp ",d)==true{^column(c,filled("SELECT name FROM system.tables WHERE database='@s' AND engine LIKE '%View' ORDER BY 1",s,""))}
+  ^[]
+}
+.f/columns(c:L[S],at:S)>L[S]/io,fs{
+  d:=get(c,1)
+  p:=path(at)
+  s:=get(p,1)
+  t:=get(p,2)
+  ?d=="lattice"{^names(c,"columns",str_join(["DESCRIBE ",at,";"],""))}
+  ?d=="sqlite"{^pairs(c,filled("SELECT name AS name, type AS type FROM pragma_table_info('@t')","",t))}
+  q:="SELECT column_name AS name, data_type AS type FROM information_schema.columns WHERE table_schema='@s' AND table_name='@t' ORDER BY ordinal_position"
+  ?d=="duckdb"{^pairs(c,filled(q,pick(s,"public"),t))}
+  ?d=="postgres"{^pairs(c,filled(q,pick(s,"public"),t))}
+  ?d=="mysql"{^pairs(c,filled(q,s,t))}
+  ?d=="clickhouse"{^pairs(c,filled("SELECT name AS name, type AS type FROM system.columns WHERE database='@s' AND table='@t'",s,t))}
+  ^ask_engine(c,"columns",at)
+}
+/// foreign keys of a schema: table|column|table|column
+.f/edges(c:L[S],s:S)>L[S]/io,fs{
+  d:=get(c,1)
+  q:=""
+  ?d=="sqlite"{q="SELECT m.name AS t, f.\"from\" AS c, f.\"table\" AS rt, f.\"to\" AS rc FROM sqlite_master m, pragma_foreign_key_list(m.name) f WHERE m.type='table'"}
+  std:="SELECT kcu.table_name AS t, kcu.column_name AS c, ccu.table_name AS rt, ccu.column_name AS rc FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name = tc.constraint_name WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = '@s'"
+  ?d=="postgres"{q=filled(std,s,"")}
+  ?d=="duckdb"{q=filled(std,s,"")}
+  ?d=="mysql"{q=filled("SELECT table_name AS t, column_name AS c, referenced_table_name AS rt, referenced_column_name AS rc FROM information_schema.key_column_usage WHERE referenced_table_name IS NOT NULL AND table_schema = '@s'",s,"")}
+  ?q==""{^[]}
+  xs:=rows(query(c,q))
+  out:=[]
+  i:=0
+  @i<len(xs){
+    r:=get(xs,i)
+    out=push(out,str_join([jobs.field(r,"t","null"),jobs.field(r,"c","null"),jobs.field(r,"rt","null"),jobs.field(r,"rc","null")],"|"))
+    i=i+1
+  }
+  ^out
+}
+
+/// ---- small things both programs use ---------------------------------------------------
+
+/// without comment lines
+.f/code(s:S)>S{
+  xs:=str_split(s,"\n")
+  out:=[]
+  i:=0
+  @i<len(xs){
+    ?str_find(str_trim(get(xs,i)),"--")!=0{out=push(out,get(xs,i))}
+    i=i+1
+  }
+  ^str_trim(str_join(out,"\n"))
+}
+/// on one line, one space between words
+.f/flat(s:S)>S{
+  t:=str_replace(str_replace(code(s),"\n"," "),"\t"," ")
+  @str_contains(t,"  ")==true{t=str_replace(t,"  "," ")}
+  ^str_trim(t)
+}
+.f/safe(s:S,more:S)>S{
+  out:=[]
+  i:=0
+  k:=""
+  @i<str_len(s){
+    k=str_slice(s,i,i+1)
+    ?str_contains(str_concat("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-",more),k)==false{k="_"}
+    out=push(out,k)
+    i=i+1
+  }
+  ^str_join(out,"")
+}
+/// names of the files that end in .sql
+.f/sql_names(d:S)>L[S]/io,fs{
+  out:=[]
+  ?sys.is_dir(d)==false{^out}
+  xs:=sys.names_in(d)
+  i:=0
+  @i<len(xs){
+    n:=get(xs,i)
+    ?str_len(n)>4{?str_slice(n,str_len(n)-4,str_len(n))==".sql"{out=push(out,str_slice(n,0,str_len(n)-4))}}
+    i=i+1
+  }
+  ^out
+}
+/// opens an address with the browser there is: its name, "" without one
+.f/open(url:S)>S/io{
+  mine:=env_get("ZAP_STUDIO_OPEN")
+  ?mine!=""{
+    pid:=proc.leave([mine,url],[],"/dev/null")
+    ^mine
+  }
+  xs:=["firefox","xdg-open","gio","sensible-browser"]
+  i:=0
+  @i<len(xs){
+    b:=get(xs,i)
+    ?jobs.on_path(b)==true{
+      a:=[b,url]
+      ?b=="gio"{a=[b,"open",url]}
+      pid:=proc.leave(a,[],"/dev/null")
+      ^b
+    }
+    i=i+1
+  }
+  ^""
+}

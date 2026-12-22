@@ -1,0 +1,157 @@
+m/stub
+
+/// A shared library for Linux x86-64 whose functions do nothing and answer 0, written byte by byte: no compiler.
+/// For programs that ask for a library that they do not use here.
+///   stub.write("/tmp/libx.so.1","libx.so.1","VERS_1",["one","two"])       true when it is there. tag "" without versions
+/// In the file: head, names (dynsym, dynstr), their index (hash), versions, the code, and on a page of its own the table (dynamic)
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/two(b:I,at:I,v:I)>I/io{^ffi_put(b,at,2,v)}
+f/four(b:I,at:I,v:I)>I/io{^ffi_put(b,at,4,v)}
+f/eight(b:I,at:I,v:I)>I/io{^ffi_put(b,at,8,v)}
+/// a part of the file and where it goes in memory: flags 4 read 2 write 1 run
+f/piece(b:I,i:I,kind:I,flags:I,at:I,n:I,align:I)>I/io{
+  p:=b+64+i*56
+  r:=four(p,0,kind)
+  r=four(p,4,flags)
+  ^mem_ints(p,8,at,at,at,n,n)+eight(p,48,align)
+}
+/// how names are found, as the system counts them
+f/hash(s:S)>I{
+  h:=0
+  i:=0
+  @i<str_len(s){
+    h=h*16+str_code(s,i)/8
+    g:=h/268435456
+    h=h-g*268435456
+    /// the four bits that came out at the top go in again below
+    k:=g*16
+    a:=h/16-h/256*16
+    ?g>0{h=h+(xor(a,g)-a)*16}
+    i=i+1
+  }
+  ^h
+}
+f/xor(a:I,b:I)>I{
+  v:=0
+  w:=1
+  i:=0
+  @i<4{
+    x:=a/w-a/w/2*2
+    y:=b/w-b/w/2*2
+    ?x!=y{v=v+w}
+    w=w*2
+    i=i+1
+  }
+  ^v
+}
+.f/write(path:S,name:S,tag:S,names:L[S])>B/io{
+  n:=len(names)
+  room:=16384+n*200
+  b:=ffi_mem(room)
+  r:=c("memset",[b,0,room])
+  /// names: 24 bytes each, the first one is nobody
+  syms:=64+4*56
+  strs:=syms+(n+1)*24
+  at:=1
+  i:=0
+  @i<n{
+    r=c("memcpy",[b+strs+at,get(names,i),str_len(get(names,i))])
+    r=four(b,syms+(i+1)*24,at)
+    at=at+str_len(get(names,i))+1
+    i=i+1
+  }
+  so:=at
+  r=c("memcpy",[b+strs+at,name,str_len(name)])
+  at=at+str_len(name)+1
+  ver:=at
+  r=c("memcpy",[b+strs+at,tag,str_len(tag)])
+  size:=at+str_len(tag)+1
+  /// the index: one place, and each name leads to the next one
+  ix:=(strs+size+15)/16*16
+  r=four(b,ix,1)
+  r=four(b,ix+4,n+1)
+  ?n>0{r=four(b,ix+8,1)}
+  i=1
+  @i<n{
+    r=four(b,ix+12+i*4,i+1)
+    i=i+1
+  }
+  vs:=ix+12+(n+1)*4
+  vd:=(vs+(n+1)*2+15)/16*16
+  i=1
+  @i<=n{
+    k:=1
+    ?tag!=""{k=2}
+    r=two(b,vs+i*2,k)
+    i=i+1
+  }
+  /// what versions there are: 1 is the library itself
+  i=0
+  @i<2{
+    p:=b+vd+i*28
+    s:=name
+    o:=so
+    ?i==1{
+      s=tag
+      o=ver
+    }
+    r=two(p,0,1)
+    r=two(p,2,1-i)
+    r=two(p,4,i+1)
+    r=two(p,6,1)
+    r=four(p,8,hash(s))
+    r=four(p,12,20)
+    r=four(p,16,28-i*28)
+    r=four(p,20,o)
+    i=i+1
+  }
+  /// xor eax,eax; ret
+  code:=(vd+56+15)/16*16
+  r=four(b,code,12828721)
+  i=0
+  @i<n{
+    p:=b+syms+(i+1)*24
+    r=ffi_put(p,4,1,18)
+    r=two(p,6,5)
+    r=eight(p,8,code)
+    r=eight(p,16,3)
+    i=i+1
+  }
+  ends:=code+16
+  dyn:=(ends+4095)/4096*4096
+  ts:=[14,so,4,ix,5,strs,6,syms,10,size,11,24]
+  ?tag!=""{
+    ts=push(push(ts,1879048176),vs)
+    ts=push(push(ts,1879048188),vd)
+    ts=push(push(ts,1879048189),2)
+  }
+  ts=push(push(ts,0),0)
+  i=0
+  @i<len(ts){
+    r=eight(b,dyn+i*8,get(ts,i))
+    i=i+1
+  }
+  all:=dyn+len(ts)*8
+  r=ffi_put(b,0,4,1179403647)
+  r=four(b,4,65794)
+  r=two(b,16,3)
+  r=two(b,18,62)
+  r=four(b,20,1)
+  r=eight(b,32,64)
+  r=two(b,52,64)
+  r=two(b,54,56)
+  r=two(b,56,4)
+  r=two(b,58,64)
+  r=piece(b,0,1,5,0,ends,4096)
+  r=piece(b,1,1,6,dyn,all-dyn,4096)
+  r=piece(b,2,2,6,dyn,all-dyn,8)
+  r=piece(b,3,1685382481,6,0,0,16)
+  u:=c("unlink",[path])
+  fd:=ffi_int(ffi_sym(0,"open"),[path,577,493])
+  ?fd<0{^false}
+  w:=c("write",[fd,b,all])
+  r=c("close",[fd])
+  r=ffi_free(b)
+  ^w==all
+}
