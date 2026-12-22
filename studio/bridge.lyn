@@ -724,7 +724,6 @@ f/sql_open(h:I,a:L[S])>S/io{
   base:=sys.base(get(argv,0))
   how:=str_concat(".print ",mark())
   rows:=1
-  ?base=="psql"{how=str_concat("\\echo ",mark())}
   /// mysql writes it twice: the name of the column, then the value
   ?base=="mysql"{
     how=str_join(["SELECT '",mark(),"';"],"")

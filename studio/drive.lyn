@@ -3,6 +3,7 @@ i/sys
 i/proc
 i/jobs
 i/engines
+i/pg
 
 /// Connections and the databases behind them: which one is active, how each driver is asked, and
 /// what the explorer shows. Every answer is one line of JSON shaped like Lattice's zap.sql reply.
@@ -69,7 +70,29 @@ i/engines
   i=ffi_free(b)
   ^h
 }
-.f/here()>S/io{^sys.join(or("ZAP_ROOT",sys.join(env_get("HOME"),"Projects/zap")),"studio")}
+/// the folder of these files: ZAP_ROOT, or where the program that runs is
+.f/here()>S/io,fs{
+  r:=env_get("ZAP_ROOT")
+  ?r!=""{^sys.join(r,"studio")}
+  f:=ffi_int(ffi_sym(0,"open"),["/proc/self/cmdline",0])
+  b:=ffi_mem(8193)
+  n:=ffi_call(ffi_sym(0,"read"),[f,b,8192])
+  t:=ffi_int(ffi_sym(0,"close"),[f])
+  d:=""
+  at:=0
+  @at<n{
+    t=ffi_put(b,8192,1,0)
+    s:=ffi_str(b+at)
+    ?d==""{?str_slice(s,str_len(s)-4,str_len(s))==".lyn"{
+      p:=sys.dir(sys.full(s))
+      ?file_exists(sys.join(p,"dba.sql"))==true{d=p}
+    }}
+    at=at+str_len(s)+1
+  }
+  t=ffi_free(b)
+  ?d!=""{^d}
+  ^sys.join(env_get("HOME"),"Projects/zap/studio")
+}
 /// the Lyn that runs this
 .f/lyn()>S/io{^sys.full("/proc/self/exe")}
 
@@ -155,8 +178,9 @@ f/pick(v:S,other:S)>S{
   }
   ^out
 }
-.f/psql(c:L[S],more:L[S])>L[S]/io{
-  ^also(["psql","-h",pick(get(c,2),"127.0.0.1"),"-p",pick(get(c,3),"5432"),"-U",pick(get(c,5),"postgres"),"-d",pick(get(c,4),"postgres")],more)
+/// for pg_dump, the only program of PostgreSQL that is still called
+.f/pg_dump(program:S,c:L[S],more:L[S])>L[S]/io{
+  ^also([program,"-h",pick(get(c,2),"127.0.0.1"),"-p",pick(get(c,3),"5432"),"-U",pick(get(c,5),"postgres"),"-d",pick(get(c,4),"postgres")],more)
 }
 .f/pg_env(c:L[S])>L[S]{^[str_concat("PGPASSWORD=",get(c,6))]}
 .f/mysql(program:L[S],c:L[S],more:L[S])>L[S]{
@@ -243,6 +267,27 @@ f/unmarked(q:S)>S{
   host:=pick(get(c,2),or("LAT_HOST","127.0.0.1"))
   port:=pick(get(c,3),or("LAT_PORT","17540"))
   ^str_trim(get(proc.run(also(["python3",p,"--host",host,"--port",port],a),[],"",0),1))
+}
+
+/// arguments for the bridge that nobody else may see in the list of programs: they go in a file of ours
+.f/hidden(xs:L[S])>L[S]/io,fs{
+  out:=[]
+  i:=0
+  @i<len(xs){
+    p:=sys.join(tmp(),str_join(["zap_arg_",str_int(sys.pid()),"_",str_int(i)],""))
+    ok:=put_private(p,get(xs,i))
+    out=push(out,str_concat("@",p))
+    i=i+1
+  }
+  ^out
+}
+.f/unhide(xs:L[S])>I/io{
+  i:=0
+  @i<len(xs){
+    gone:=sys.unlink(str_slice(get(xs,i),1,str_len(get(xs,i))))
+    i=i+1
+  }
+  ^0
 }
 
 /// ---- one query -----------------------------------------------------------------------------------
@@ -336,8 +381,9 @@ f/in_tx(c:L[S],q:S)>S/io,fs{
     ?starts(o,["Error","error:","Parse error"])==true{^wrong(o)}
     ^wrap_json(o)
   }
-  ?starts(o,["ERROR","error:"])==true{^wrong(o)}
-  ^wrap(jobs.rows(o,d=="mysql"))
+  ?starts(o,["ERROR","FATAL","error:"])==true{^wrong(o)}
+  ?d=="postgres"{^wrap_json(o)}
+  ^wrap(jobs.rows(o,true))
 }
 .f/query(c:L[S],q:S)>S/io,fs{
   d:=get(c,1)
@@ -359,9 +405,9 @@ f/in_tx(c:L[S],q:S)>S/io,fs{
     ^wrap_json(get(a,1))
   }
   ?d=="postgres"{
-    a=proc.run(psql(c,["-X","-q","--csv","-c",q]),pg_env(c),"",0)
+    a=pg.run(c,q)
     ?get(a,0)!="0"{^wrong(get(a,1))}
-    ^wrap(jobs.rows(get(a,1),false))
+    ^wrap_json(get(a,1))
   }
   ?d=="mysql"{
     a=proc.run(mysql(["mysql","--comments"],c,also(my_db(c),["-B","-e",q])),my_env(c),"",0)

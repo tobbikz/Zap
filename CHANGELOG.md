@@ -22,11 +22,20 @@ Zap Studio as a **Lyn application**: product logic in `app/**/*.lyn`, language +
 - `lattice.sh`, `structure.sh` and `tools.sh` are `studio/db.lyn`, `drive.lyn`, `table.lyn` and `tools.lyn`: no shell, `jq`, `awk` or `sed` behind the window.
 - CSV and TSV values with zeros in front (`007`) stay as they are; before they were shown as `7`.
 
-- `engines.py` is `studio/engines.lyn` and `studio/mssql.lyn`: Lyn speaks Redis, MongoDB and HTTP itself. TLS still goes through `studio/tls_pipe.py`.
+- `engines.py` is `studio/engines.lyn` and `studio/mssql.lyn`: Lyn speaks Redis, MongoDB and HTTP itself. TLS is Lyn's own (`std/tls.lyn`): TLS 1.3 only, and without an outside review yet.
+- PostgreSQL is asked in its own protocol by `studio/pg.lyn`: queries, manual transactions, cancelling, restoring and `brain_ask` no longer need `psql`. Encrypted by default when the server can; a server that asks for the password in the clear is refused unless the connection says `tls=disable`. Only `pg_dump` is still called, to dump.
+- The webhook of the health check is sent by Lyn (`std/web.lyn`), not `curl`.
 - `studio/lattice.lyn` is `studio/ide.lyn`: it serves every database, not only Lattice.
 
 ### Fixed
 
+- COMMIT of a PostgreSQL transaction that had already failed said "COMMIT done", though the server had rolled everything back. It is now an error that says so.
+- Zap finds its own files when it is not in `~/Projects/zap`, without `ZAP_ROOT`.
+- Decimal numbers with more digits than a JSON reader keeps are shown as they are, not rounded.
+- Two columns with the same name in a PostgreSQL answer are both shown; NULL and the empty text are told apart.
+- Passwords of a manual transaction are no longer visible in the list of programs of the system.
+
+- BigQuery and Snowflake: the certificate is always checked before the token is sent.
 - MongoDB: the server has to prove that it knows the password too.
 - Whole numbers above 2^53 are shown as the database has them (9007199254740993 was shown as 9007199254740992).
 - The file of saved connections, which holds passwords, could become readable by others after deleting a connection.

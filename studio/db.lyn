@@ -4,6 +4,7 @@ i/proc
 i/jobs
 i/drive
 i/table
+i/pg
 
 /// What Studio asks about databases, one command per run:  lyn --eval studio/db.lyn COMMAND ...
 ///   ping status driver dbs, schemas DB, tables DB.SCHEMA, columns|structure|ddl|props DB.SCHEMA.TABLE
@@ -536,7 +537,7 @@ f/job_cancel(c0:L[S])>S/io,fs{
   q:=""
   ?d=="postgres"{
     q=str_join(["SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE query LIKE '%zap-job:",tag,"%' AND pid <> pg_backend_pid()"],"")
-    a=proc.run(drive.psql(c,["-X","-q","-At","-c",q]),drive.pg_env(c),"",10000)
+    a=pg.run(c,q)
   }
   ?d=="mysql"{
     q=str_join(["SELECT id FROM information_schema.processlist WHERE info LIKE '%zap-job:",tag,"%' AND id <> connection_id()"],"")
@@ -572,25 +573,28 @@ f/tx_begin(c0:L[S])>S/io,fs{
   ?file_exists(drive.tx_file())==true{^"a manual transaction is already open"}
   c:=drive.tunnel(c0)
   d:=get(c,1)
-  a:=["sql_open","tx"]
-  ?d=="sqlite"{a=drive.also(a,["sqlite3","-json",get(c,7)])}
+  a:=[""]
+  hide:=""
+  ?d=="sqlite"{a=["sqlite3","-json",get(c,7)]}
   ?d=="postgres"{
-    a=drive.also(a,drive.pg_env(c))
-    ks:=["tls PGSSLMODE","ca PGSSLROOTCERT","cert PGSSLCERT","key PGSSLKEY"]
-    i:=0
-    @i<len(ks){
-      k:=str_split(get(ks,i)," ")
-      v:=drive.opt(c,get(k,0))
-      ?v!=""{a=push(a,str_join([get(k,1),v],"="))}
-      i=i+1
-    }
-    a=drive.also(a,drive.psql(c,["-X","-q","--csv"]))
+    hide=str_concat("ZAP_PG_RECORD=",str_join(c,"|"))
+    a=[drive.lyn(),"--eval",sys.join(drive.here(),"pg_session.lyn")]
   }
-  ?d=="mysql"{a=drive.also(drive.also(a,drive.my_env(c)),drive.mysql(["mysql","-n","--comments"],c,push(drive.my_db(c),"-B")))}
-  ?len(a)==2{^str_join(["manual transactions are not supported by the ",d," driver (sqlite, postgres, mysql only)"],"")}
-  s:=drive.bridge(a)
+  ?d=="mysql"{
+    hide=get(drive.my_env(c),0)
+    a=drive.mysql(["mysql","-n","--comments"],c,push(drive.my_db(c),"-B"))
+  }
+  ?get(a,0)==""{^str_join(["manual transactions are not supported by the ",d," driver (sqlite, postgres, mysql only)"],"")}
+  secret:=[]
+  ?hide!=""{secret=drive.hidden([hide])}
+  s:=drive.bridge(drive.also(drive.also(["sql_open","tx"],secret),a))
+  r:=drive.unhide(secret)
   s=drive.bridge(["sql_run","tx","BEGIN;"])
-  r:=drive.put(drive.tx_file(),"")
+  ?str_find(s,"ERROR")==0{
+    gone:=drive.bridge(["sql_close","tx"])
+    ^s
+  }
+  r=drive.put(drive.tx_file(),"")
   ^"manual transaction open: Run executes inside it until you commit or roll back"
 }
 f/tx_end(w:S)>S/io,fs{
@@ -598,7 +602,9 @@ f/tx_end(w:S)>S/io,fs{
   o:=drive.bridge(["sql_run","tx",str_concat(w,";")])
   s:=drive.bridge(["sql_close","tx"])
   gone:=sys.unlink(drive.tx_file())
+  ?str_find(o,"ERROR")==0{^o}
   ?o==""{^str_concat(w," done")}
+  ?o=="[]"{^str_concat(w," done")}
   ^str_join([w," done\n",o],"")
 }
 
@@ -803,7 +809,7 @@ f/dump(c:L[S],to:S,only:B)>S/io,fs{
     env=[]
   }
   ?d=="postgres"{
-    argv=list_set(drive.psql(c,["--no-owner","--no-acl"]),0,b)
+    argv=drive.pg_dump(b,c,["--no-owner","--no-acl"])
     ?only==true{argv=push(argv,"--schema-only")}
     env=drive.pg_env(c)
   }
@@ -829,13 +835,15 @@ f/restore(c:L[S],from:S)>S/io,fs{
   a:=["1",""]
   tool:=""
   ?d=="sqlite"{tool="sqlite3"}
-  ?d=="postgres"{tool="psql"}
   ?d=="mysql"{tool="mysql"}
-  ?d=="mssql"{a=drive.engine(c,"restore",from)}:{
+  ours:=d=="postgres"
+  ?d=="mssql"{ours=true}
+  ?d=="mssql"{a=drive.engine(c,"restore",from)}
+  ?d=="postgres"{a=pg.script(c,read_file(from))}
+  ?ours==false{
     ?tool==""{^str_join(["restore is available for sqlite, postgres, mysql and mssql (driver: ",d,")"],"")}
     ?client(tool)==""{^missing(tool,d)}
     ?d=="sqlite"{a=proc.run(["sqlite3",get(c,7)],[],read_file(from),0)}
-    ?d=="postgres"{a=proc.run(drive.psql(c,["-v","ON_ERROR_STOP=1","-q","-f",from]),drive.pg_env(c),"",0)}
     ?d=="mysql"{
       ?get(c,4)==""{^"select a database first (connection database field)"}
       a=proc.run(drive.mysql(["mysql"],c,[get(c,4)]),drive.my_env(c),read_file(from),0)

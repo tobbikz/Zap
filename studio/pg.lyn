@@ -1,0 +1,645 @@
+m/pg
+i/net
+i/tls
+i/hash
+i/scram
+i/proc
+i/sys
+i/jobs
+
+/// PostgreSQL in its own protocol (version 3), with our TLS: the program of PostgreSQL is not needed.
+///   h := pg.open(c)                 c as in drive.lyn; pg.trouble(h) is "" when it is ready
+///   a := pg.query(h,"select 1")     ["0", JSON rows of the last answer] or ["1", what the server said]
+///   pg.close(h)     pg.run(c,sql) does the three     pg.script(c,text) runs a file of pg_dump
+/// tls: disable, allow, prefer (the usual: encrypted when the server can), require, verify-ca, verify-full
+
+f/c0(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
+f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
+f/opt(c:L[S],name:S)>S{
+  xs:=str_split(get(c,8),";")
+  i:=0
+  k:=str_concat(name,"=")
+  @i<len(xs){
+    ?str_find(get(xs,i),k)==0{^str_slice(get(xs,i),str_len(k),str_len(get(xs,i)))}
+    i=i+1
+  }
+  ^""
+}
+f/or(a:S,b:S)>S{
+  ?a==""{^b}
+  ^a
+}
+
+/// handle: 0 fd  8 reader  16 process of the TLS  24 why it does not work  32 encrypted
+f/wrong(h:I,s:S)>I/io{
+  ?g(h,24)==0{r:=p(h,24,c0("strdup",[s]))}
+  ^h
+}
+.f/trouble(h:I)>S/io{
+  ?g(h,24)==0{^""}
+  ^ffi_str(g(h,24))
+}
+.f/close(h:I)>I/io{
+  r:=0
+  ?g(h,0)>=0{
+    ?trouble(h)==""{ok:=tell(h,"X",0,0)}
+    r=net.close(g(h,0))
+  }
+  ?g(h,16)>0{r=proc.stop(g(h,16))}
+  ?g(h,8)!=0{r=net.free(g(h,8))}
+  ^ffi_free(h)
+}
+/// number of 4 bytes, the highest first
+f/put4(b:I,at:I,v0:I)>I/io{
+  v:=v0
+  ?v<0{v=v+4294967296}
+  r:=ffi_put(b,at,1,v/16777216)
+  r=ffi_put(b,at+1,1,v/65536-v/16777216*256)
+  r=ffi_put(b,at+2,1,v/256-v/65536*256)
+  ^ffi_put(b,at+3,1,v-v/256*256)
+}
+f/int4(b:I,at:I)>I/io{
+  v:=mem_be(b,at,4)
+  ?v>2147483647{^v-4294967296}
+  ^v
+}
+/// one message: a letter ("" for none) and n bytes
+f/tell(h:I,kind:S,d:I,n:I)>B/io{
+  k:=str_len(kind)
+  b:=ffi_mem(n+5)
+  r:=0
+  ?k==1{r=ffi_put(b,0,1,str_code(kind,0)/8)}
+  r=put4(b,k,n+4)
+  ?n>0{r=c0("memcpy",[b+k+4,d,n])}
+  ok:=net.send(g(h,0),b,n+k+4)
+  r=ffi_free(b)
+  ^ok
+}
+f/tell_text(h:I,kind:S,s:S)>B/io{
+  /// with its zero at the end
+  b:=c0("strdup",[s])
+  ok:=tell(h,kind,b,str_len(s)+1)
+  r:=ffi_free(b)
+  ^ok
+}
+/// the next message: [letter, at, length]; letter 0 when the line is gone. Valid until the next one
+f/hear(h:I)>L[I]/io{
+  s:=g(h,8)
+  ?net.need(s,5)==false{^[0,0,0]}
+  n:=mem_be(net.at(s),1,4)
+  ?n<4{^[0,0,0]}
+  ?n>1073741824{^[0,0,0]}
+  ?net.need(s,n+1)==false{^[0,0,0]}
+  b:=net.at(s)
+  r:=net.skip(s,n+1)
+  ^[mem_be(b,0,1),b+5,n-4]
+}
+/// fields of an error: M message, D detail, H hint, P position...
+f/field(b:I,n:I,k:S)>S/io{
+  at:=0
+  @at<n{
+    t:=mem_be(b,at,1)
+    ?t==0{^""}
+    z:=c0("memchr",[b+at+1,0,n-at-1])
+    ?z==0{^""}
+    ?t==str_code(k,0)/8{^ffi_str(b+at+1)}
+    at=z+1-b
+  }
+  ^""
+}
+f/count_to(s:S,n:I)>L[S]{
+  /// the line where the character number n is: [its number, its text]
+  xs:=str_split(s,"\n")
+  left:=n-1
+  i:=0
+  @i<len(xs){
+    k:=str_len(get(xs,i))
+    ?left<=k{^[str_int(i+1),get(xs,i)]}
+    left=left-k-1
+    i=i+1
+  }
+  ^["",""]
+}
+f/refusal(b:I,n:I,q:S)>S/io{
+  out:=[str_join([or(field(b,n,"S"),"ERROR"),":  ",field(b,n,"M")],"")]
+  k:=field(b,n,"P")
+  ?q!=""{?k!=""{
+    l:=count_to(q,json_parse(k))
+    ?get(l,0)!=""{out=push(out,str_join(["LINE ",get(l,0),": ",str_slice(str_trim(get(l,1)),0,200)],""))}
+  }}
+  d:=field(b,n,"D")
+  ?d!=""{out=push(out,str_concat("DETAIL:  ",d))}
+  t:=field(b,n,"H")
+  ?t!=""{out=push(out,str_concat("HINT:  ",t))}
+  ^str_join(out,"\n")
+}
+
+/// ---- signing in ----------------------------------------------------------------------------
+
+f/start_message(h:I,user:S,db:S)>B/io{
+  xs:=["user",user,"database",db,"application_name","zap","client_encoding","UTF8"]
+  n:=5
+  i:=0
+  @i<len(xs){
+    n=n+str_len(get(xs,i))+1
+    i=i+1
+  }
+  b:=ffi_mem(n)
+  r:=put4(b,0,196608)
+  at:=4
+  i=0
+  @i<len(xs){
+    r=c0("memcpy",[b+at,get(xs,i),str_len(get(xs,i))])
+    at=at+str_len(get(xs,i))
+    r=ffi_put(b,at,1,0)
+    at=at+1
+    i=i+1
+  }
+  r=ffi_put(b,at,1,0)
+  ok:=tell(h,"",b,n)
+  r=ffi_free(b)
+  ^ok
+}
+f/text_of(b:I,n:I)>S/io{
+  t:=ffi_mem(n+1)
+  r:=c0("memcpy",[t,b,n])
+  r=ffi_put(t,n,1,0)
+  s:=ffi_str(t)
+  r=ffi_free(t)
+  ^s
+}
+f/sasl(h:I,pw:S,b:I,n:I)>S/io{
+  /// names one after another, each with its zero
+  at:=0
+  there:=false
+  @at<n{
+    ?c0("memchr",[b+at,0,n-at])==0{^"an answer that is not right"}
+    s:=ffi_str(b+at)
+    ?s=="SCRAM-SHA-256"{there=true}
+    ?s==""{at=n}
+    at=at+str_len(s)+1
+  }
+  ?there==false{^"the server wants a way to sign in that is not known here"}
+  a:=scram.start("")
+  first:=str_concat("n,,",get(a,0))
+  w:="SCRAM-SHA-256"
+  m:=ffi_mem(str_len(w)+5+str_len(first))
+  r:=c0("memcpy",[m,w,str_len(w)])
+  r=ffi_put(m,str_len(w),1,0)
+  r=put4(m,str_len(w)+1,str_len(first))
+  r=c0("memcpy",[m+str_len(w)+5,first,str_len(first)])
+  ok:=tell(h,"p",m,str_len(w)+5+str_len(first))
+  r=ffi_free(m)
+  x:=hear(h)
+  ?get(x,0)==69{^refusal(get(x,1),get(x,2),"")}
+  ?get(x,0)!=82{^"the server closed the connection"}
+  ?get(x,2)<4{^"an answer that is not right"}
+  ?int4(get(x,1),0)!=11{^"an answer that is not right"}
+  q:=scram.answer(256,pw,get(a,0),get(a,1),text_of(get(x,1)+4,get(x,2)-4))
+  ?get(q,0)!=""{^get(q,0)}
+  d:=c0("strdup",[get(q,1)])
+  ok=tell(h,"p",d,str_len(get(q,1)))
+  r=ffi_free(d)
+  x=hear(h)
+  ?get(x,0)==69{^refusal(get(x,1),get(x,2),"")}
+  ?get(x,0)!=82{^"the server closed the connection"}
+  ?get(x,2)<4{^"an answer that is not right"}
+  ?int4(get(x,1),0)!=12{^"an answer that is not right"}
+  ?scram.part(text_of(get(x,1)+4,get(x,2)-4),"v")!=get(q,2){^"the server does not know the password: it is not the one you think"}
+  ^"proved"
+}
+f/sign_in(h:I,c:L[S])>S/io{
+  user:=or(get(c,5),"postgres")
+  pw:=get(c,6)
+  ?start_message(h,user,or(get(c,4),user))==false{^"the server closed the connection"}
+  proved:=false
+  wants:=false
+  @true==true{
+    a:=hear(h)
+    k:=get(a,0)
+    b:=get(a,1)
+    n:=get(a,2)
+    ?k==0{^"the server closed the connection"}
+    ?k==69{^refusal(b,n,"")}
+    ?k==90{^""}
+    ?k==82{
+      ?n<4{^"an answer that is not right"}
+      how:=int4(b,0)
+      ok:=true
+      ?how==0{
+        ?wants==true{?proved==false{^"the server went on without proving who it is"}}
+      }:{
+        ?pw==""{^"the server asks for a password"}
+        ok=false
+        ?how==3{
+          ?g(h,32)==0{?opt(c,"tls")!="disable"{^"the server asks for the password without encryption: use tls=require, or tls=disable to send it as it is"}}
+          ok=tell_text(h,"p",pw)
+        }
+        ?how==5{
+          ?n!=8{^"an answer that is not right"}
+          x:=hash.text(5,str_concat(pw,user))
+          m:=ffi_mem(37)
+          r:=c0("memcpy",[m,x,32])
+          r=c0("memcpy",[m+32,b+4,4])
+          d:=hash.of(5,m,36)
+          ok=tell_text(h,"p",str_concat("md5",hash.hex(d,16)))
+          r=ffi_free(d)
+          r=ffi_free(m)
+        }
+        ?how==10{
+          wants=true
+          s:=sasl(h,pw,b+4,n-4)
+          ?s!="proved"{^s}
+          proved=true
+          ok=true
+        }
+        ?ok==false{^"the server wants a way to sign in that is not known here"}
+      }
+    }
+  }
+  ^""
+}
+/// asks for TLS on a fresh line: 1 yes, 0 the server has none, -1 gone
+f/ask_tls(fd:I)>I/io{
+  b:=ffi_mem(8)
+  r:=put4(b,0,8)
+  r=put4(b,4,80877103)
+  ok:=net.send(fd,b,8)
+  k:=0-1
+  ?net.ready(fd,1,20000)==true{?c0("read",[fd,b,1])==1{
+    v:=mem_be(b,0,1)
+    ?v==83{k=1}
+    ?v==78{k=0}
+  }}
+  r=ffi_free(b)
+  ^k
+}
+f/reach(c:L[S],secure:B,must:B)>I/io,fs{
+  h:=ffi_mem(48)
+  r:=c0("memset",[h,0,48])
+  host:=or(get(c,2),"127.0.0.1")
+  fd:=0-1
+  port:=or(get(c,3),"5432")
+  ok:=true
+  i:=0
+  @i<str_len(port){
+    ?str_contains("0123456789",str_slice(port,i,i+1))==false{ok=false}
+    i=i+1
+  }
+  r=p(h,0,fd)
+  ?ok==false{^wrong(h,str_concat("not a port: ",port))}
+  fd=net.dial(host,json_parse(port),20000)
+  r=p(h,0,fd)
+  ?fd<0{^wrong(h,str_join(["connection to ",host,":",port," failed: ",net.why()],""))}
+  ?secure==true{
+    k:=ask_tls(fd)
+    ?k<0{^wrong(h,"the server closed the connection")}
+    ?k==0{?must==true{^wrong(h,"the server has no TLS")}}
+    ?k==1{
+      mode:="require"
+      ?str_find(opt(c,"tls"),"verify-")==0{mode="verify"}
+      o:=tls.open(fd,host,mode,opt(c,"ca"),opt(c,"cert"),opt(c,"key"))
+      r=p(h,0,get(o,0))
+      r=p(h,16,get(o,1))
+      s:=tls.greeting(get(o,0))
+      ?s!="ok"{^wrong(h,str_concat("TLS: ",s))}
+      r=p(h,32,1)
+    }
+  }
+  r=p(h,8,net.reader(g(h,0),30000))
+  s:=sign_in(h,c)
+  ?s!=""{^wrong(h,s)}
+  /// a query may take as long as it wants
+  r=p(g(h,8),40,0-1)
+  ^h
+}
+.f/open(c:L[S])>I/io,fs{
+  t:=or(opt(c,"tls"),"prefer")
+  ?t=="disable"{^reach(c,false,false)}
+  ?t=="allow"{
+    h:=reach(c,false,false)
+    ?trouble(h)==""{^h}
+    k:=reach(c,true,true)
+    ?trouble(k)!=""{
+      r:=close(k)
+      ^h
+    }
+    r:=close(h)
+    ^k
+  }
+  must:=t!="prefer"
+  h:=reach(c,true,must)
+  /// prefer: a server whose TLS we cannot speak is still a server
+  ?must==false{?str_find(trouble(h),"TLS: ")==0{
+    r:=close(h)
+    ^reach(c,false,false)
+  }}
+  ^h
+}
+
+/// ---- questions ---------------------------------------------------------------------------------
+
+/// a value as JSON by its type: whole numbers, decimals, booleans; the rest is text
+f/value(kind:I,s:S)>S{
+  ?kind==20{^s}
+  ?kind==21{^s}
+  ?kind==23{^s}
+  ?kind==26{^s}
+  ?kind==16{
+    ?s=="t"{^"true"}
+    ^"false"
+  }
+  num:=kind==1700
+  ?kind==700{num=true}
+  ?kind==701{num=true}
+  ?num==true{^jobs.exact(s)}
+  ^jobs.raw([s])
+}
+/// names and types of the columns, ["?"] when the message is broken; a second one with the same name gets a number, or one would hide the other
+f/columns(b:I,n:I)>L[S]/io{
+  ?n<2{^["?"]}
+  k:=mem_be(b,0,2)
+  out:=[]
+  at:=2
+  i:=0
+  @i<k{
+    ?at>=n{^["?"]}
+    z:=c0("memchr",[b+at,0,n-at])
+    ?z==0{^["?"]}
+    ?z+19>b+n{^["?"]}
+    s:=ffi_str(b+at)
+    at=at+str_len(s)+1
+    kind:=mem_be(b,at+6,4)
+    at=at+18
+    name:=s
+    t:=2
+    j:=0
+    @j<len(out){
+      ?get(out,j)==name{
+        name=str_join([s," (",str_int(t),")"],"")
+        t=t+1
+        j=0
+      }:{j=j+2}
+    }
+    out=push(push(out,name),str_int(kind))
+    i=i+1
+  }
+  ^out
+}
+/// "" when it is broken
+f/row(b:I,n:I,heads:L[S],kinds:L[I])>S/io{
+  ?n<2{^""}
+  k:=mem_be(b,0,2)
+  ?k!=len(heads){^""}
+  at:=2
+  one:=[]
+  i:=0
+  @i<k{
+    ?at+4>n{^""}
+    l:=int4(b,at)
+    at=at+4
+    v:="null"
+    ?l>=0{
+      ?at+l>n{^""}
+      v=value(get(kinds,i),text_of(b+at,l))
+      at=at+l
+    }
+    one=push(one,str_concat(get(heads,i),v))
+    i=i+1
+  }
+  ^str_join(["{",str_join(one,","),"}"],"")
+}
+f/broken(h:I)>L[S]/io{
+  r:=wrong(h,"the server sent something that is not right")
+  ^["1","the server sent something that is not right"]
+}
+/// everything until the server is ready again. data: what to send when it asks for a COPY
+f/answers(h:I,q:S,data:S)>L[S]/io{
+  rows:=[]
+  heads:=[]
+  kinds:=[]
+  any:=false
+  last:="[]"
+  bad:=""
+  @true==true{
+    a:=hear(h)
+    k:=get(a,0)
+    b:=get(a,1)
+    n:=get(a,2)
+    ?k==0{
+      r:=wrong(h,"the server closed the connection")
+      ?bad!=""{^["1",bad]}
+      ^["1","the server closed the connection"]
+    }
+    /// Z: ready
+    ?k==90{
+      ?bad!=""{^["1",bad]}
+      ^["0",last]
+    }
+    ?k==69{?bad==""{bad=refusal(b,n,q)}}
+    ?k==84{
+      cs:=columns(b,n)
+      ?len(cs)==1{^broken(h)}
+      heads=[]
+      kinds=[]
+      i:=0
+      @i<len(cs){
+        heads=push(heads,str_concat(jobs.raw([get(cs,i)]),":"))
+        kinds=push(kinds,json_parse(get(cs,i+1)))
+        i=i+2
+      }
+      rows=[]
+      any=true
+    }
+    ?k==68{
+      one:=row(b,n,heads,kinds)
+      ?one==""{^broken(h)}
+      rows=push(rows,one)
+    }
+    ?k==67{?text_of(b,n)=="ROLLBACK"{?str_find(str_upper(str_trim(q)),"COMMIT")==0{
+      ?bad==""{bad="ERROR:  the transaction had failed before: nothing was saved, everything was rolled back"}
+    }}}
+    ?k==67{?any==true{
+      last=str_join(["[",str_join(rows,","),"]"],"")
+      any=false
+    }}
+    /// COPY to us: its lines are rows of one column
+    ?k==72{
+      rows=[]
+      any=true
+    }
+    ?k==100{rows=push(rows,str_join(["{\"copy\":",jobs.raw([str_replace(text_of(b,n),"\n","")]),"}"],""))}
+    /// COPY from us
+    ?k==71{
+      ok:=true
+      ?data==""{ok=tell_text(h,"f","there is no data to copy")}:{
+        at:=0
+        z:=str_len(data)
+        @at<z{
+          e:=at+65536
+          ?e>z{e=z}
+          s:=str_slice(data,at,e)
+          d:=c0("strdup",[s])
+          ok=tell(h,"d",d,e-at)
+          r:=ffi_free(d)
+          at=e
+        }
+        ok=tell(h,"c",0,0)
+      }
+    }
+  }
+  ^["0",last]
+}
+.f/query(h:I,q:S)>L[S]/io{
+  ?trouble(h)!=""{^["1",trouble(h)]}
+  ?tell_text(h,"Q",q)==false{^["1","the server closed the connection"]}
+  ^answers(h,q,"")
+}
+.f/run(c:L[S],q:S)>L[S]/io,fs{
+  h:=open(c)
+  a:=query(h,q)
+  r:=close(h)
+  ^a
+}
+
+/// ---- files of pg_dump -------------------------------------------------------------------------------
+
+/// what comes before each COPY goes as it is; its data after it. Stops at the first mistake
+.f/script(c:L[S],text0:S)>L[S]/io,fs{
+  h:=open(c)
+  ?trouble(h)!=""{
+    a:=["1",trouble(h)]
+    r:=close(h)
+    ^a
+  }
+  text:=str_concat("\n",str_replace(text0,"\r\n","\n"))
+  out:=["0","[]"]
+  go:=true
+  @go==true{
+    k:=str_find(text," FROM stdin;\n")
+    ?k<0{
+      go=false
+      out=plain(h,text)
+    }:{
+      /// back to the start of that line
+      head:=str_slice(text,0,k)
+      xs:=str_split(head,"\n")
+      line:=get(xs,len(xs)-1)
+      ?str_find(line,"COPY ")!=0{
+        go=false
+        out=["1",str_concat("this file has something that is not known here: ",str_slice(line,0,80))]
+      }:{
+        out=plain(h,str_slice(head,0,k-str_len(line)))
+        ?get(out,0)=="0"{
+          rest:=str_slice(text,k+12,str_len(text))
+          e:=str_find(rest,"\n\\.\n")
+          ?e<0{out=["1","the data of a COPY does not end"]}:{
+            data:=str_slice(rest,1,e+1)
+            q:=str_concat(line," FROM stdin;")
+            ok:=tell_text(h,"Q",q)
+            /// a table without rows: one COPY that ends at once
+            ?data==""{out=empty_copy(h,q)}:{out=answers(h,q,data)}
+            text=str_slice(rest,e+3,str_len(rest))
+          }
+        }
+        ?get(out,0)!="0"{go=false}
+      }
+    }
+  }
+  r:=close(h)
+  ^out
+}
+f/empty_copy(h:I,q:S)>L[S]/io{
+  a:=hear(h)
+  @get(a,0)!=71{
+    ?get(a,0)==0{^["1","the server closed the connection"]}
+    ?get(a,0)==69{
+      s:=refusal(get(a,1),get(a,2),q)
+      x:=answers(h,q,"")
+      ^["1",s]
+    }
+    a=hear(h)
+  }
+  ok:=tell(h,"c",0,0)
+  ^answers(h,q,"")
+}
+f/plain(h:I,s:S)>L[S]/io{
+  xs:=str_split(s,"\n")
+  out:=[]
+  i:=0
+  @i<len(xs){
+    l:=get(xs,i)
+    ?str_slice(l,0,1)=="\\"{
+      /// marks that new versions of pg_dump put around the file
+      known:=str_find(l,"\\restrict ")==0
+      ?str_find(l,"\\unrestrict ")==0{known=true}
+      ?known==false{^["1",str_concat("this command of the PostgreSQL client is not known here: ",str_slice(l,0,60))]}
+    }:{out=push(out,l)}
+    i=i+1
+  }
+  t:=str_trim(str_join(out,"\n"))
+  ?t==""{^["0","[]"]}
+  ^query(h,t)
+}
+
+/// postgresql://user:password@host:port/database?sslmode=x  as a connection
+.f/address(url:S)>L[S]{
+  s:=url
+  k:=str_find(s,"://")
+  ?k>=0{s=str_slice(s,k+3,str_len(s))}
+  mode:=""
+  k=str_find(s,"?")
+  ?k>=0{
+    xs:=str_split(str_slice(s,k+1,str_len(s)),"&")
+    i:=0
+    @i<len(xs){
+      ?str_find(get(xs,i),"sslmode=")==0{mode=str_concat("tls=",str_slice(get(xs,i),8,str_len(get(xs,i))))}
+      i=i+1
+    }
+    s=str_slice(s,0,k)
+  }
+  db:=""
+  k=str_find(s,"/")
+  ?k>=0{
+    db=str_slice(s,k+1,str_len(s))
+    s=str_slice(s,0,k)
+  }
+  user:=""
+  pw:=""
+  xs:=str_split(s,"@")
+  ?len(xs)>1{
+    s=get(xs,len(xs)-1)
+    who:=str_join(list_slice(xs,0,len(xs)-1),"@")
+    k=str_find(who,":")
+    ?k<0{user=who}:{
+      user=str_slice(who,0,k)
+      pw=str_slice(who,k+1,str_len(who))
+    }
+  }
+  port:=""
+  k=str_find(s,":")
+  ?k>=0{
+    port=str_slice(s,k+1,str_len(s))
+    s=str_slice(s,0,k)
+  }
+  ^["","postgres",s,port,plain_text(db),plain_text(user),plain_text(pw),"",mode]
+}
+/// %41 -> A
+f/plain_text(s:S)>S{
+  xs:=str_split(s,"%")
+  out:=[get(xs,0)]
+  i:=1
+  @i<len(xs){
+    t:=get(xs,i)
+    v:=0-1
+    ?str_len(t)>=2{v=str_hex(t,0,2)}
+    ?v>0{?v<128{
+      out=push(out,str_concat(str_chr(v),str_slice(t,2,str_len(t))))
+    }}
+    ?v<1{out=push(out,str_concat("%",t))}
+    ?v>127{out=push(out,str_concat("%",t))}
+    i=i+1
+  }
+  ^str_join(out,"")
+}

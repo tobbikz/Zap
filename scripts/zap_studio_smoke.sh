@@ -29,11 +29,10 @@ printf '[[session]]\nid="lab"\nname="Lab"\nkind="ssh"\nhost="10.0.0.5"\nuser="op
 printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -L ] && spec=$2; shift; done\nexec python3 -m http.server "${spec%%%%:*}" --bind 127.0.0.1 >/dev/null 2>&1\n' > "$ZAP_STUDIO_SSH"; chmod +x "$ZAP_STUDIO_SSH"
 printf 'create table restored_t(a integer);\ninsert into restored_t values(7);\n' > "${ZAP_STUDIO_SMOKE}_restore.sql"
 printf 'a,b\n1,x\n' > "${ZAP_STUDIO_SMOKE}_golden.csv"
-# connection options: tunnel + TLS + role through fake psql / mysql / ssh on PATH
+# connection options: tunnel + TLS + role through fake mysql / ssh on PATH
 SC="$T/zap_studio_smoke_opts_$$"; mkdir -p "$SC/bin"
-printf '#!/bin/sh\necho "PGSSLMODE=$PGSSLMODE $*" > "%s/psql.args"\nprintf "ok\\n1\\n"\n' "$SC" > "$SC/bin/psql"
 printf '#!/bin/sh\necho "$*" > "%s/mysql.args"\nprintf "ok\\n1\\n"\n' "$SC" > "$SC/bin/mysql"
-chmod +x "$SC/bin/psql" "$SC/bin/mysql"
+chmod +x "$SC/bin/mysql"
 printf 'pgx|postgres|db.internal|5432|app|u|pw||tls=require;role=viewer;ssh=-p 2222 me@bastion\nmyx|mysql|db2|3306|app|u|pw||tls=verify-ca\n' > "$SC/conns"
 python3 "$LYNDB/tools/latticed.py" --port "$LAT_PORT" --home "$LAT_HOME" >"$T/zap_studio_smoke_latticed.log" 2>&1 &
 dpid=$!
@@ -112,8 +111,7 @@ grep -q "CREATE TABLE" "${ZAP_STUDIO_SMOKE}_dump.sql"
 pgx() { ZAP_STUDIO_CONNS="$SC/conns" ZAP_STUDIO_ACTIVE="$SC/active" PATH="$SC/bin:$PATH" "${LYN_BIN:-lyn}" --eval "$ROOT/studio/db.lyn" "$@"; }
 echo pgx > "$SC/active"
 [ "$(pgx conn_role)" = viewer ]
-pgx status >/dev/null
-grep -q 'PGSSLMODE=require -h 127.0.0.1 -p [0-9]* -U u -d app' "$SC/psql.args"
+pgx status >/dev/null || true   # the fake tunnel is not a database
 "${LYN_BIN:-lyn}" --eval "$ROOT/studio/bridge.lyn" call list | grep -q '^tun_'
 echo myx > "$SC/active"; pgx status >/dev/null
 grep -q -- '--ssl-mode=VERIFY_CA -h db2 -P 3306' "$SC/mysql.args"

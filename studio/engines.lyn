@@ -2,6 +2,8 @@ m/engines
 i/net
 i/http
 i/hash
+i/tls
+i/scram
 i/proc
 i/sys
 i/jobs
@@ -96,31 +98,40 @@ f/firsts(a:L[S])>L[S]{
 
 /// ---- connections ----------------------------------------------------------------------------
 
-/// [in, out, process, why]. With TLS a small Python program carries the bytes, until Lyn has its own
-f/open(c:L[S],host:S,at:S,secure:B)>L[I]/io{
-  ?secure==false{
-    fd:=net.dial(host,json_parse(at),20000)
-    ^[fd,fd,0]
+/// [fd, fd, process]. With TLS a process of ours sits between: std/tls.lyn
+f/open(c:L[S],host:S,at:S,secure:B)>L[I]/io,fs{
+  fd:=net.dial(host,json_parse(at),20000)
+  ?fd<0{^[fd,fd,0]}
+  ?secure==false{^[fd,fd,0]}
+  o:=tls.open(fd,host,checks(c,host),opt(c,"ca"),opt(c,"cert"),opt(c,"key"))
+  ^[get(o,0),get(o,0),get(o,1)]
+}
+/// how much to ask of a certificate. A token for the real services only goes to them, said or not
+f/checks(c:L[S],host:S)>S{
+  t:=opt(c,"tls")
+  ?str_find(t,"verify-")==0{^"verify"}
+  h:=str_concat(".",str_lower(host))
+  xs:=[".googleapis.com",".snowflakecomputing.com"]
+  i:=0
+  @i<len(xs){
+    k:=str_len(h)-str_len(get(xs,i))
+    ?k>=0{?str_slice(h,k,str_len(h))==get(xs,i){^"verify"}}
+    i=i+1
   }
-  here:=sys.join(or(env_get("ZAP_ROOT"),"."),"studio/tls_pipe.py")
-  p:=proc.start(["python3",here,host,at,or(opt(c,"tls"),"require")],[str_concat("ZE_CA=",opt(c,"ca")),str_concat("ZE_CERT=",opt(c,"cert")),str_concat("ZE_KEY=",opt(c,"key"))],0)
-  ^[get(p,2),get(p,1),get(p,0)]
+  ^"require"
 }
 /// "" when the line is up, else why not
-f/up(o:L[I],h:I)>S/io{
+f/up(o:L[I])>S/io{
   ?get(o,0)<0{^str_concat("connection failed: ",net.why())}
   ?get(o,2)==0{^""}
-  s:=net.line(h)
+  s:=tls.greeting(get(o,0))
   ?s=="ok"{^""}
   ^str_concat("connection failed: ",or(s,"no TLS"))
 }
 f/shut(o:L[I])>I/io{
   r:=0
   ?get(o,0)>=0{r=net.close(get(o,0))}
-  ?get(o,2)!=0{
-    r=net.close(get(o,1))
-    r=proc.stop(get(o,2))
-  }
+  ?get(o,2)>0{r=proc.stop(get(o,2))}
   ^r
 }
 f/strict(c:L[S])>B{^one_of(opt(c,"tls"),"require verify-ca verify-full")}
@@ -140,34 +151,16 @@ f/base(c:L[S],usual:S,safe:S)>S{
 f/web(c:L[S],method:S,url:S,heads:L[S],body:S)>L[S]/io{
   a:=http.address(url)
   o:=open(c,get(a,1),get(a,2),get(a,0)=="https")
-  ?get(o,0)<0{^["0",str_concat("connection failed: ",net.why())]}
-  ?get(o,2)!=0{
-    /// one byte at a time: what follows the first line belongs to the answer
-    s:=greeting(get(o,0))
-    ?s!="ok"{
-      r:=shut(o)
-      ^["0",str_concat("connection failed: ",or(s,"no TLS"))]
-    }
+  s:=up(o)
+  ?s!=""{
+    r:=shut(o)
+    ^["0",s]
   }
   host:=get(a,1)
   ?one_of(get(a,2),"80 443")==false{host=str_join([host,get(a,2)],":")}
   out:=http.ask(get(o,0),get(o,1),method,host,or(get(a,3),"/"),heads,body,120000)
   r:=shut(o)
   ^out
-}
-f/greeting(fd:I)>S/io{
-  b:=ffi_mem(2)
-  out:=[]
-  go:=net.ready(fd,1,30000)
-  @go==true{
-    ?proc.read(fd,b,1)<=0{go=false}:{
-      ?mem_be(b,0,1)==10{go=false}:{
-        r:=ffi_put(b,1,1,0)
-        out=push(out,ffi_str(b))
-      }
-    }
-  }
-  ^str_join(out,"")
 }
 f/basic(user:S,pass:S)>S/io{^str_concat("Authorization: Basic ",hash.text64(str_join([user,pass],":")))}
 /// no status: the reason. Else "NAME HTTP 500: body"
@@ -382,9 +375,8 @@ f/as_type(t:S,ty:S)>S{
   s:=json_parse(t)
   k:=str_upper(ty)
   ?one_of(k,"INTEGER INT64 FLOAT FLOAT64 FIXED REAL")==true{
-    /// only what is a number as it stands: 1E400 or NaN stay as text
-    ?json_ok(s)==true{?str_contains("-0123456789",str_slice(s,0,1))==true{^s}}
-    ^t
+    /// 1E400 or NaN stay as text, and what a number would round
+    ^jobs.exact(s)
   }
   ?one_of(k,"BOOLEAN BOOL")==true{
     ?str_lower(s)=="true"{^"true"}
@@ -807,7 +799,7 @@ f/tell(o:L[I],h:I,a:L[S])>S/io{
   ^resp(h)
 }
 f/redis_start(c:L[S],o:L[I],h:I,db:S)>S/io{
-  s:=up(o,h)
+  s:=up(o)
   ?s!=""{^str_concat("!",s)}
   ?get(c,6)!=""{
     a:=["AUTH"]
@@ -1248,15 +1240,6 @@ f/ask(o:L[I],h:I,db:S,fields:L[S])>L[S]/io{
   ?jobs.field(d,"ok","0")!="1"{^bad(str_concat("mongo: ",jobs.field(d,"errmsg",str_slice(s,0,300))))}
   ^good(s)
 }
-f/part(s:S,k:S)>S{
-  xs:=str_split(s,",")
-  i:=0
-  @i<len(xs){
-    ?str_find(get(xs,i),str_concat(k,"="))==0{^str_slice(get(xs,i),str_len(k)+1,str_len(get(xs,i)))}
-    i=i+1
-  }
-  ^""
-}
 f/bin(s:S)>S/io{^pairs([pair("$bin",jobs.raw([hash.text64(s)]))])}
 f/bin_text(t:S)>S/io{
   m:=hash.from64(jobs.field(object(t),"$bin",""))
@@ -1264,8 +1247,7 @@ f/bin_text(t:S)>S/io{
   r:=ffi_free(get(m,0))
   ^s
 }
-/// SCRAM: proves the password without sending it, and checks that the server knows it too
-f/scram(c:L[S],o:L[I],h:I,kind:I)>L[S]/io{
+f/scram_in(c:L[S],o:L[I],h:I,kind:I)>L[S]/io{
   db:=or(env_get("ZE_AUTHDB"),"admin")
   mech:="SCRAM-SHA-256"
   pw:=get(c,6)
@@ -1273,45 +1255,17 @@ f/scram(c:L[S],o:L[I],h:I,kind:I)>L[S]/io{
     mech="SCRAM-SHA-1"
     pw=hash.text(5,str_join([get(c,5),":mongo:",pw],""))
   }
-  z:=hash.size(kind)
-  m:=ffi_mem(24)
-  ?c0("getrandom",[m,18,0])!=18{^bad("no random numbers")}
-  nonce:=hash.base64(m,18)
-  first:=str_join(["n=",str_replace(str_replace(get(c,5),"=","=3D"),",","=2C"),",r=",nonce],"")
-  a:=ask(o,h,db,[pair("saslStart","1"),pair("mechanism",jobs.raw([mech])),pair("payload",bin(str_concat("n,,",first))),pair("autoAuthorize","1")])
+  m:=scram.start(get(c,5))
+  a:=ask(o,h,db,[pair("saslStart","1"),pair("mechanism",jobs.raw([mech])),pair("payload",bin(str_concat("n,,",get(m,0)))),pair("autoAuthorize","1")])
   ?failed(a)==true{^a}
   d:=object(get(a,1))
-  srv:=bin_text(value(d,"payload"))
-  their:=part(srv,"r")
-  /// it must go on from our number, and ask for real work
-  ?str_find(their,nonce)!=0{^bad("mongo: the server did not answer our question")}
-  rounds:=0
-  ?json_ok(part(srv,"i"))==true{rounds=json_parse(part(srv,"i"))}
-  ?rounds<4096{^bad("mongo: the server asks for too few rounds")}
-  ?rounds>10000000{^bad("mongo: the server asks for too many rounds")}
-  salt:=hash.from64(part(srv,"s"))
-  p:=c0("strdup",[pw])
-  salted:=hash.stretch(kind,p,str_len(pw),get(salt,0),get(salt,1),rounds)
-  w1:=c0("strdup",["Client Key"])
-  w2:=c0("strdup",["Server Key"])
-  ck:=hash.mac(kind,salted,z,w1,10)
-  sk:=hash.mac(kind,salted,z,w2,10)
-  stored:=hash.of(kind,ck,z)
-  rest:=str_concat("c=biws,r=",their)
-  msg:=str_join([first,srv,rest],",")
-  mm:=c0("strdup",[msg])
-  sig:=hash.mac(kind,stored,z,mm,str_len(msg))
-  r:=mem_xor(ck,sig,z)
-  proof:=hash.base64(ck,z)
-  sv:=hash.mac(kind,sk,z,mm,str_len(msg))
-  want:=hash.base64(sv,z)
-  r=c0("memset",[salted,0,z])
-  r=c0("memset",[p,0,str_len(pw)])
+  q:=scram.answer(kind,pw,get(m,0),get(m,1),bin_text(value(d,"payload")))
+  ?get(q,0)!=""{^bad(str_concat("mongo: ",get(q,0)))}
   id:=value(d,"conversationId")
-  a=ask(o,h,db,[pair("saslContinue","1"),pair("conversationId",id),pair("payload",bin(str_join([rest,",p=",proof],"")))])
+  a=ask(o,h,db,[pair("saslContinue","1"),pair("conversationId",id),pair("payload",bin(get(q,1)))])
   ?failed(a)==true{^a}
   d=object(get(a,1))
-  ?part(bin_text(value(d,"payload")),"v")!=want{^bad("mongo: the server does not know the password")}
+  ?scram.part(bin_text(value(d,"payload")),"v")!=get(q,2){^bad("mongo: the server does not know the password")}
   turn:=0
   @jobs.field(d,"done","false")!="true"{
     turn=turn+1
@@ -1323,16 +1277,16 @@ f/scram(c:L[S],o:L[I],h:I,kind:I)>L[S]/io{
   ^good("")
 }
 f/sign_in(c:L[S],o:L[I],h:I)>L[S]/io{
-  s:=up(o,h)
+  s:=up(o)
   ?s!=""{^bad(s)}
   ?get(c,5)==""{^good("")}
   ?get(c,6)==""{^good("")}
-  a:=scram(c,o,h,256)
+  a:=scram_in(c,o,h,256)
   ?failed(a)==false{^a}
   /// only when the server has no SHA-256 for this user
   low:=str_lower(get(a,1))
   old:=str_contains(low,"mechanism")
-  ?old==true{^scram(c,o,h,1)}
+  ?old==true{^scram_in(c,o,h,1)}
   ^a
 }
 /// every document of a cursor, 500 at most
