@@ -4,6 +4,7 @@ i/proc
 i/jobs
 i/engines
 i/pg
+i/my
 
 /// Connections and the databases behind them: which one is active, how each driver is asked, and
 /// what the explorer shows. Every answer is one line of JSON shaped like Lattice's zap.sql reply.
@@ -153,22 +154,6 @@ f/pick(v:S,other:S)>S{
   ?v==""{^other}
   ^v
 }
-/// flags of the client programs that take the connection as arguments
-.f/mysql_tls(c:L[S])>L[S]{
-  t:=opt(c,"tls")
-  m:=""
-  ?t=="disable"{m="DISABLED"}
-  ?t=="allow"{m="PREFERRED"}
-  ?t=="require"{m="REQUIRED"}
-  ?t=="verify-ca"{m="VERIFY_CA"}
-  ?t=="verify-full"{m="VERIFY_IDENTITY"}
-  ?m==""{^[]}
-  out:=[str_concat("--ssl-mode=",m)]
-  ?opt(c,"ca")!=""{out=push(out,str_concat("--ssl-ca=",opt(c,"ca")))}
-  ?opt(c,"cert")!=""{out=push(out,str_concat("--ssl-cert=",opt(c,"cert")))}
-  ?opt(c,"key")!=""{out=push(out,str_concat("--ssl-key=",opt(c,"key")))}
-  ^out
-}
 .f/also(a:L[S],b:L[S])>L[S]{
   out:=a
   i:=0
@@ -183,54 +168,7 @@ f/pick(v:S,other:S)>S{
   ^also([program,"-h",pick(get(c,2),"127.0.0.1"),"-p",pick(get(c,3),"5432"),"-U",pick(get(c,5),"postgres"),"-d",pick(get(c,4),"postgres")],more)
 }
 .f/pg_env(c:L[S])>L[S]{^[str_concat("PGPASSWORD=",get(c,6))]}
-.f/mysql(program:L[S],c:L[S],more:L[S])>L[S]{
-  a:=also(also(program,mysql_tls(c)),["-h",pick(get(c,2),"127.0.0.1"),"-P",pick(get(c,3),"3306"),"-u",pick(get(c,5),"root")])
-  ^also(a,more)
-}
-.f/my_env(c:L[S])>L[S]{^[str_concat("MYSQL_PWD=",get(c,6))]}
-.f/my_db(c:L[S])>L[S]{
-  ?get(c,4)==""{^[]}
-  ^[get(c,4)]
-}
-/// clickhouse-client reads its certificates and the password from a file: what a program is called with can be seen by everybody
-f/ch_tls(c:L[S])>L[S]/io,fs{
-  t:=opt(c,"tls")
-  out:=["--secure"]
-  open:=false
-  ?t=="require"{out=push(out,"--accept-invalid-certificate")}:{?str_find(t,"verify-")!=0{
-    open=true
-    out=[]
-  }}
-  ca:=opt(c,"ca")
-  cert:=opt(c,"cert")
-  key:=opt(c,"key")
-  pw:=get(c,6)
-  all:=str_join([ca,cert,key,t,pw],"|")
-  ?pw==""{
-    ?open==true{^out}
-    ?str_join([ca,cert,key],"")==""{^out}
-  }
-  x:="<config>"
-  ?pw!=""{x=str_join([x,"<password>",str_replace(str_replace(pw,"&","&amp;"),"<","&lt;"),"</password>"],"")}
-  ?open==true{x=str_concat(x,"</config>\n")}:{
-    x=str_concat(x,"<openSSL><client><loadDefaultCAFile>true</loadDefaultCAFile>")
-    ?ca!=""{x=str_join([x,"<caConfig>",ca,"</caConfig>"],"")}
-    ?cert!=""{x=str_join([x,"<certificateFile>",cert,"</certificateFile>"],"")}
-    ?key!=""{x=str_join([x,"<privateKeyFile>",key,"</privateKeyFile>"],"")}
-    how:="relaxed"
-    ?t=="require"{how="none"}
-    x=str_join([x,"<verificationMode>",how,"</verificationMode></client></openSSL></config>\n"],"")
-  }
-  p:=sys.join(tmp(),str_join(["zap_chtls_",str_int(hash(all)),".xml"],""))
-  ok:=put_private(p,x)
-  ^push(out,str_concat("--config-file=",p))
-}
-.f/clickhouse(c:L[S],more:L[S])>L[S]/io,fs{
-  a:=also(also(["clickhouse-client"],ch_tls(c)),["--host",pick(get(c,2),"127.0.0.1"),"--port",pick(get(c,3),"9000"),"--user",pick(get(c,5),"default")])
-  ?get(c,4)!=""{a=also(a,["-d",get(c,4)])}
-  ^also(a,more)
-}
-.f/is_eng(c:L[S])>B{^str_contains(" chhttp elasticsearch trino bigquery snowflake redis mongo mssql ",str_join([" ",get(c,1)," "],""))}
+.f/is_eng(c:L[S])>B{^str_contains(" clickhouse chhttp elasticsearch trino bigquery snowflake redis mongo mssql ",str_join([" ",get(c,1)," "],""))}
 
 /// ---- programs that live beside us ----------------------------------------------------------
 
@@ -243,8 +181,13 @@ f/ch_tls(c:L[S])>L[S]/io,fs{
   d:=get(c,1)
   ?ssh==""{^c}
   ?str_contains(" sqlite duckdb lattice ",str_join([" ",d," "],""))==true{^c}
-  ports:=["postgres 5432","mysql 3306","clickhouse 9000","chhttp 8123","mssql 1433","redis 6379","mongo 27017","elasticsearch 9200","trino 8080"]
+  ports:=["postgres 5432","mysql 3306","clickhouse 8123","chhttp 8123","mssql 1433","redis 6379","mongo 27017","elasticsearch 9200","trino 8080"]
   port:=get(c,3)
+  /// Zap talks to ClickHouse in HTTP: that is the port to bring here
+  ?d=="clickhouse"{
+    ?port=="9000"{port="8123"}
+    ?port=="9440"{port="8443"}
+  }
   i:=0
   @i<len(ports){
     p:=str_split(get(ports,i)," ")
@@ -394,8 +337,7 @@ f/in_tx(c:L[S],q:S)>S/io,fs{
     ^wrap_json(o)
   }
   ?starts(o,["ERROR","FATAL","error:"])==true{^wrong(o)}
-  ?d=="postgres"{^wrap_json(o)}
-  ^wrap(jobs.rows(o,true))
+  ^wrap_json(o)
 }
 .f/query(c:L[S],q:S)>S/io,fs{
   d:=get(c,1)
@@ -422,14 +364,9 @@ f/in_tx(c:L[S],q:S)>S/io,fs{
     ^wrap_json(get(a,1))
   }
   ?d=="mysql"{
-    a=proc.run(mysql(["mysql","--comments"],c,also(my_db(c),["-B","-e",q])),my_env(c),"",0)
+    a=my.run(c,q)
     ?get(a,0)!="0"{^wrong(get(a,1))}
-    ^wrap(jobs.rows(get(a,1),true))
-  }
-  ?d=="clickhouse"{
-    a=proc.run(clickhouse(c,["--output_format_json_quote_64bit_integers=0","--format","JSONEachRow","-q",q]),[],"",0)
-    ?get(a,0)!="0"{^wrong(get(a,1))}
-    ^wrap_json(str_join(["[",str_join(lines(get(a,1)),","),"]"],""))
+    ^wrap_json(get(a,1))
   }
   ?is_eng(c)==true{
     a=engine(c,"sql",q)

@@ -22,14 +22,20 @@ Zap Studio as a **Lyn application**: product logic in `app/**/*.lyn`, language +
 - `lattice.sh`, `structure.sh` and `tools.sh` are `studio/db.lyn`, `drive.lyn`, `table.lyn` and `tools.lyn`: no shell, `jq`, `awk` or `sed` behind the window.
 - CSV and TSV values with zeros in front (`007`) stay as they are; before they were shown as `7`.
 
-- `engines.py` is `studio/engines.lyn` and `studio/mssql.lyn`: Lyn speaks Redis, MongoDB and HTTP itself. TLS is Lyn's own (`std/tls.lyn`): TLS 1.3 only, and without an outside review yet.
+- `engines.py` is `studio/engines.lyn` and `studio/mssql.lyn`: Lyn speaks Redis, MongoDB and HTTP itself. TLS is Lyn's own (`std/tls.lyn`): TLS 1.3 and 1.2, without an outside review yet.
 - PostgreSQL is asked in its own protocol by `studio/pg.lyn`: queries, manual transactions, cancelling, restoring and `brain_ask` no longer need `psql`. Encrypted by default when the server can; a server that asks for the password in the clear is refused unless the connection says `tls=disable`. Only `pg_dump` is still called, to dump.
+- MySQL and MariaDB are asked in their own protocol by `studio/my.lyn`: queries, manual transactions, restoring and dumping need neither `mysql` nor `mysqldump`. A server that asks for a file of this computer (`LOAD DATA LOCAL`) never gets one, and the password never travels without encryption.
+- The `clickhouse` driver no longer calls `clickhouse-client`: it goes over HTTP. A connection saved with the native port finds the HTTP one by itself.
+- The tests against real databases bring their servers without `tar`, `unzip`, `ar`, `cc` or `micromamba`: `studio/packages.lyn` chooses and installs packages of conda-forge, `studio/stub.lyn` writes the libraries that SQL Server asks for.
+- `tls=verify-ca` checks who signed the certificate but not the name in it, as in PostgreSQL and MySQL.
 - The webhook of the health check is sent by Lyn (`std/web.lyn`), not `curl`.
 - No shell and no C left in this repo: the tests against real databases are `studio/lab.lyn`, `e2e.lyn`, `e2e_tls.lyn` and `smoke.lyn`. `scripts/` is gone, and with it `jq`, `openssl` and `curl` in the tests. The smoke runs over PostgreSQL, no longer over Lattice.
 - `studio/lattice.lyn` is `studio/ide.lyn`: it serves every database, not only Lattice.
 
 ### Fixed
 
+- ClickHouse and Trino answers were cut at 2,000 and 500 rows without saying so.
+- Trino could tell Zap to go on asking at another server, and Zap would have sent the password there.
 - Queries, exports and other temporary files were in `/tmp` under fixed names that every user of the computer could read or take first. They are in a folder that only its owner can open.
 - The password of a ClickHouse connection was in the command line of its client, where everybody can see it.
 - The bridge could wait for ever when a program answered while another request was being served (6 of 80 runs of its test in parallel).

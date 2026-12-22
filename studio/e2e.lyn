@@ -3,12 +3,14 @@ i/e2e_kit
 i/lab
 i/jobs
 i/pg
+i/my
+i/web
 i/proc
 i/sys
 
 /// Zap against real databases: what the explorer asks, the SQL that Zap writes, cancelling, dumping and
 /// restoring, manual transactions. Start them first: lyn --eval studio/lab.lyn up
-///   lyn --eval studio/e2e.lyn [pg my ch dk sl ms redis mongo chh]
+///   lyn --eval studio/e2e.lyn [pg my ch dk sl redis mongo chh trino ms]
 
 f/t()>S{^"e2e_orders"}
 f/p(name:S)>S{^str_int(lab.port(name))}
@@ -61,16 +63,18 @@ f/fixtures(d:S)>S/io,fs{
 }
 f/here_pg(db:S,q:S)>L[S]/io,fs{^pg.run(["","postgres","127.0.0.1",p("pg"),db,"zap","","",""],q)}
 f/cli(a:L[S])>S/io,fs{^str_trim(get(proc.run_quiet(a,[],"",60000),1))}
-f/my(more:L[S])>S/io,fs{
-  a:=["mysql","--no-defaults","-h","127.0.0.1","-P",p("my"),"-u","root","-N","-B"]
-  i:=0
-  @i<len(more){
-    a=push(a,get(more,i))
-    i=i+1
-  }
-  ^cli(a)
+/// from outside Zap: a session of its own. One number, or what went wrong
+f/my_in(db:S,q:S)>S/io,fs{
+  a:=my.run(["","mysql","127.0.0.1",p("my"),db,"root","","",""],q)
+  ?get(a,0)!="0"{^get(a,1)}
+  xs:=json_parse(get(a,1))
+  ?len(xs)==0{^""}
+  ^str_int(map_or(get(xs,0),"n",0-1))
 }
-f/ch(q:S)>S/io,fs{^cli(["clickhouse-client","--port",p("ch"),"-q",q])}
+f/ch(q:S)>S/io,fs{
+  a:=web.fetch("POST",str_join(["http://127.0.0.1:",p("chh"),"/"],""),[],q,20000)
+  ^str_trim(get(a,1))
+}
 f/ms(db:S,q:S)>S/io,fs{^cli(["sqlcmd","-S",str_concat("127.0.0.1,",p("mssql")),"-U","sa","-P",ms_word(),"-C","-b","-h","-1","-W","-d",db,"-Q",str_concat("SET NOCOUNT ON; ",q)])}
 f/ms_word()>S/io{
   s:=env_get("ZAP_MSSQL_PASS")
@@ -86,7 +90,7 @@ f/fresh(c:S)>I/io,fs{
     a=here_pg("postgres","CREATE DATABASE e2e")
     a=here_pg("e2e","CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
   }
-  ?c=="my"{s=my(["-e","DROP DATABASE IF EXISTS e2e; CREATE DATABASE e2e"])}
+  ?c=="my"{s=my_in("","DROP DATABASE IF EXISTS e2e; CREATE DATABASE e2e")}
   ?c=="ch"{
     s=ch("DROP DATABASE IF EXISTS e2e")
     s=ch("CREATE DATABASE e2e")
@@ -100,7 +104,7 @@ f/running(d:S,mk:S)>S/io,fs{
     a:=here_pg("postgres",str_join(["SELECT count(*) AS n FROM pg_stat_activity WHERE query LIKE '%",mk,"%' AND query NOT LIKE '%pg_stat_activity%' AND state = 'active'"],""))
     ^str_replace(str_replace(get(a,1),"[{\"n\":",""),"}]","")
   }
-  ?d=="mysql"{^my(["-e",str_join(["SELECT count(*) FROM information_schema.processlist WHERE info LIKE '%",mk,"%' AND info NOT LIKE '%processlist%'"],"")])}
+  ?d=="mysql"{^my_in("",str_join(["SELECT count(*) AS n FROM information_schema.processlist WHERE info LIKE '%",mk,"%' AND info NOT LIKE '%processlist%'"],""))}
   ?d=="clickhouse"{^ch(str_join(["SELECT count() FROM system.processes WHERE query LIKE '%",mk,"%' AND query NOT LIKE '%system.processes%'"],""))}
   ?d=="mssql"{^ms("master",str_join(["SELECT count(*) FROM sys.dm_exec_requests r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t WHERE t.text LIKE '%",mk,"%' AND t.text NOT LIKE '%dm_exec_requests%'"],""))}
   ^"0"
@@ -459,7 +463,7 @@ f/outside_count(c:S)>S/io,fs{
     ^str_replace(str_replace(get(a,1),"[{\"n\":",""),"}]","")
   }
   ?c=="sl"{^cli(["sqlite3",e2e_kit.at("e2e.sqlite"),"SELECT count(*) FROM txt_t"])}
-  ^my(["e2e","-e","SELECT count(*) FROM txt_t"])
+  ^my_in("e2e","SELECT count(*) AS n FROM txt_t")
 }
 f/postgres_more()>I/io,fs{
   /// an aborted transaction does not say that it was saved
@@ -561,10 +565,10 @@ f/click_more()>I/io,fs{
   @i<20{
     r=sys.sleep_ms(100)
     i=i+1
-    ?programs("--user")>0{?programs("zappwseen")>0{i=20}}
+    ?ch("SELECT count() FROM system.processes WHERE user = 'zappw'")=="1"{i=20}
   }
   good:=programs("s3cret<&")==0
-  ?programs("zappwseen")==0{good=false}
+  ?ch("SELECT count() FROM system.processes WHERE user = 'zappw'")!="1"{good=false}
   x=e2e_kit.check("ch","password_not_in_the_command",good)
   s=e2e_kit.db(["job_cancel"])
   r=e2e_kit.use("chvca")
@@ -591,6 +595,8 @@ f/click_http()>I/io,fs{
     x=e2e_kit.check(c,"columns",e2e_kit.line_starts(e2e_kit.db(["columns","system.one"]),"dummy|"))
     i=i+1
   }
+  /// more rows than any limit of ours
+  r2:=e2e_kit.check("chh","every_row",len(e2e_kit.rows(e2e_kit.sql("SELECT number AS n FROM numbers(5000)")))==5000)
   ^0
 }
 f/redis()>I/io,fs{
@@ -633,6 +639,30 @@ f/mongo()>I/io,fs{
   x=e2e_kit.check("mongos","without_user_refused",e2e_kit.refused(e2e_kit.sql("find people {}")))
   r=e2e_kit.use("mongonoca")
   x=e2e_kit.check("mongos","unknown_ca_refused",str_contains(e2e_kit.why(e2e_kit.sql("ping")),"certificate"))
+  ^0
+}
+f/trino()>I/io,fs{
+  c:="trino"
+  r:=e2e_kit.use(c)
+  o:=e2e_kit.sql("SELECT 1 AS a, 'ñ' AS b, CAST(NULL AS varchar) AS c, DECIMAL '1.50' AS d, true AS e, 9007199254740993 AS f")
+  r=ok(c,"connect",o)
+  good:=e2e_kit.value(o,"b")=="ñ"
+  ?str_contains(o,"\"c\":null")==false{good=false}
+  ?str_contains(o,"\"e\":true")==false{good=false}
+  ?str_contains(o,"9007199254740993")==false{good=false}
+  good=e2e_kit.check(c,"types",good)
+  r=e2e_kit.note(good,o)
+  x:=e2e_kit.check(c,"error_json",str_contains(e2e_kit.why(e2e_kit.sql("SELECT nope")),"cannot be resolved"))
+  x=e2e_kit.check(c,"dbs",e2e_kit.has_line(e2e_kit.db(["dbs"]),"tpch"))
+  x=e2e_kit.check(c,"schemas",e2e_kit.has_line(e2e_kit.db(["schemas","tpch"]),"tiny"))
+  x=e2e_kit.check(c,"tables",e2e_kit.has_line(e2e_kit.db(["tables","tpch.tiny"]),"nation"))
+  x=e2e_kit.check(c,"columns",e2e_kit.line_starts(e2e_kit.db(["columns","tpch.tiny.nation"]),"nationkey|"))
+  x=e2e_kit.check(c,"every_row",len(e2e_kit.rows(e2e_kit.sql("SELECT custkey, name FROM tpch.tiny.customer")))==1500)
+  o=e2e_kit.sql("DROP TABLE IF EXISTS memory.default.e2e")
+  r=ok(c,"create",e2e_kit.sql("CREATE TABLE memory.default.e2e (id bigint, t varchar)"))
+  r=ok(c,"insert",e2e_kit.sql("INSERT INTO memory.default.e2e VALUES (1, 'it''s;'), (2, NULL)"))
+  x=e2e_kit.check(c,"read_back",str_contains(e2e_kit.sql("SELECT * FROM memory.default.e2e ORDER BY id"),"[{\"id\":1,\"t\":\"it's;\"},{\"id\":2,\"t\":null}]"))
+  o=e2e_kit.sql("DROP TABLE memory.default.e2e")
   ^0
 }
 /// SQL Server: values of every kind there and back
@@ -730,6 +760,7 @@ f/main()>U/io,fs{
     str_join(["chpwbad|clickhouse|",l,p("ch"),"|default|zappw|no||"],""),
     str_join(["chh|chhttp|",l,p("chh"),"|default|default|||"],""),
     str_join(["chhs|chhttp|localhost|",p("chsh"),"|default|default|||tls=verify-full;ca=",ca],""),
+    str_join(["trino|trino|",l,p("trino"),"|tpch.tiny|zap|||"],""),
     str_join(["redis|redis|",l,p("redis"),"|0||||"],""),
     str_join(["mongo|mongo|",l,p("mongo"),"|e2edb||||"],""),
     str_join(["mongos|mongo|localhost|",p("mongos"),"|e2edb|zapadmin|s3cret||tls=verify-full;ca=",ca],""),
@@ -744,8 +775,19 @@ f/main()>U/io,fs{
     str_join(["zrt2",m,"zrt2|sa|",mp,"||tls=require"],""),
     str_join(["dk|duckdb||||||",d,"/e2e.duckdb|"],""),
     str_join(["sl|sqlite||||||",d,"/e2e.sqlite|"],"")])
-  xs:=e2e_kit.wants("pg my ch dk sl redis mongo chh ms")
+  /// the programs of the databases that Zap speaks itself: whoever calls one gets a failure
+  no:=e2e_kit.at("no")
+  r=sys.mkdir(no)
+  ps:=["psql","mysql","mysqldump","mysqladmin","clickhouse-client","redis-cli","mongosh","curl"]
   i:=0
+  @i<len(ps){
+    f:=e2e_kit.put(str_concat("no/",get(ps,i)),"#!/bin/false\n")
+    r=ffi_int(ffi_sym(0,"chmod"),[f,493])
+    i=i+1
+  }
+  r=set("PATH",str_join([no,env_get("PATH")],":"))
+  xs:=e2e_kit.wants("pg my ch dk sl redis mongo chh trino ms")
+  i=0
   @i<len(xs){
     w:=get(xs,i)
     at:=w
@@ -782,6 +824,7 @@ f/main()>U/io,fs{
         r=mssql_more()
       }
       ?w=="chh"{r=click_http()}
+      ?w=="trino"{r=trino()}
       ?w=="redis"{r=redis()}
       ?w=="mongo"{r=mongo()}
     }

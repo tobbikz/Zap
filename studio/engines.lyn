@@ -16,7 +16,8 @@ i/mssql
 /// `c` is a connection of drive.lyn. Points in names (logs-2026.12.20) are shown as U+2024, so that
 /// database.schema.table can be split.
 
-f/most()>I{^500}
+/// rows of an answer without a limit of its own: far more than anybody reads, and it still fits in memory
+f/most()>I{^100000}
 f/good(s:S)>L[S]{^["0",s]}
 f/bad(s:S)>L[S]{^["1",s]}
 f/failed(a:L[S])>B{^get(a,0)!="0"}
@@ -179,19 +180,27 @@ f/ch_sql(c:L[S],q:S)>L[S]/io{
   ?tag!=""{u=str_join([u,"&query_id=zapjob-",jobs.percent(tag)],"")}
   a:=web(c,"POST",u,[str_concat("X-ClickHouse-User: ",or(get(c,5),"default")),str_concat("X-ClickHouse-Key: ",get(c,6))],q)
   ?get(a,0)!="200"{^refused("ClickHouse",a,400)}
-  xs:=str_split(get(a,1),"\n")
-  out:=[]
-  i:=0
-  @i<len(xs){
-    s:=str_trim(get(xs,i))
-    ?s!=""{?len(out)<most()*4{
-      /// an error can come after the first rows, with status 200
-      ?json_ok(s)==false{^bad(str_concat("ClickHouse: ",str_slice(s,0,400)))}
-      out=push(out,s)
-    }}
-    i=i+1
-  }
-  ^rows(out)
+  /// one row in each line; a line end inside a value is written \n
+  t:=str_trim(get(a,1))
+  ?t==""{^good("[]")}
+  xs:=str_split(t,"\n")
+  s:=get(xs,len(xs)-1)
+  /// an error can come after the first rows, with status 200
+  ?json_ok(s)==false{^bad(str_concat("ClickHouse: ",str_slice(s,0,400)))}
+  ^good(str_join(["[",str_replace(t,"\n",","),"]"],""))
+}
+/// a connection to the native port, as one to the port of HTTP: asked in HTTP, the server says which one it is.
+/// With tls= it is never the open one: the usual distance between 9440 and 8443
+f/in_http(c:L[S])>L[S]/io{
+  p:=port(c,"9000")
+  d:=list_set(c,3,p)
+  a:=web(d,"GET",base(d,"9000","9440 8443"),[],"")
+  s:=get(a,1)
+  ?str_contains(s,"clickhouse-client program")==false{^d}
+  ?strict(c)==true{^list_set(d,3,str_int(json_parse(p)-997))}
+  k:=str_find(s,"use port ")
+  ?k<0{^d}
+  ^list_set(d,3,get(str_split(str_slice(s,k+9,str_len(s))," "),0))
 }
 f/ch(c:L[S],w:S,x:S)>L[S]/io{
   ?w=="dbs"{^firsts(ch_sql(c,"SHOW DATABASES"))}
@@ -365,7 +374,7 @@ f/zip(cols:L[S],types:L[S],data:L)>L[S]{
       one=push(one,pair(get(cols,j),t))
       j=j+1
     }
-    ?i<most(){out=push(out,pairs(one))}
+    out=push(out,pairs(one))
     i=i+1
   }
   ^rows(out)
@@ -463,15 +472,14 @@ f/trino_sql(c:L[S],q:S)>L[S]/io{
     next=jobs.field(d,"nextUri","")
     ?next=="null"{next=""}
     ?next!=""{
-      ?len(data)>=most(){
-        /// enough: the server can stop
+      /// only its path: another server must not get the password
+      next=str_concat(base(c,"8080","443 8443"),get(http.address(next),3))
+      ?now_ms()-t0>120000{
         a=web(c,"DELETE",next,h,"")
-        next=""
-      }:{
-        ?now_ms()-t0>120000{^bad("Trino query did not finish within 120 s")}
-        r:=sys.sleep_ms(50)
-        a=web(c,"GET",next,h,"")
+        ^bad("Trino query did not finish within 120 s")
       }
+      r:=sys.sleep_ms(5)
+      a=web(c,"GET",next,h,"")
     }
   }
   ?len(cols)==0{^good("[{\"status\":\"OK\"}]")}
@@ -1599,6 +1607,7 @@ f/mongo(c:L[S],w:S,x:S)>L[S]/io{
 .f/run(c:L[S],w:S,x:S)>L[S]/io,fs{
   d:=get(c,1)
   ?d=="chhttp"{^ch(c,w,x)}
+  ?d=="clickhouse"{^ch(in_http(c),w,x)}
   ?d=="elasticsearch"{^es(c,w,x)}
   ?d=="trino"{^trino(c,w,x)}
   ?d=="bigquery"{^bq(c,w,x)}

@@ -360,11 +360,7 @@ f/ffi_mode(p:S)>S/io{
 }
 /// options of a connection: tunnel, role, encryption, seen from outside
 f/options()>I/io,fs{
-  bin:=e2e_kit.at("bin")
-  r:=sys.mkdirs(bin)
-  p:=fake("bin/mysql",str_join(["  r:=write_file(\"",e2e_kit.at("mysql.args"),"\",str_join(args(),\" \"))\n  print(\"ok\\n1\")"],""))
-  was:=env_get("PATH")
-  r=set("PATH",str_join([bin,was],":"))
+  r:=0
   r=e2e_kit.conns([str_join(["tun|postgres|db.internal|5432|app|u|pw||tls=require;role=viewer;ssh=-p 2222 me@bastion"],""),"myx|mysql|db2|3306|app|u|pw||tls=verify-ca"])
   r=e2e_kit.use("tun")
   x:=e2e_kit.check("options","role",e2e_kit.db(["conn_role"])=="viewer")
@@ -372,10 +368,7 @@ f/options()>I/io,fs{
   x=e2e_kit.check("options","tunnel_is_open",e2e_kit.line_starts(e2e_kit.run("bridge.lyn",["call","list"]),"tun_"))
   x=e2e_kit.check("options","listed",str_contains(e2e_kit.db(["conn_list"]),"|tls=require;role=viewer;ssh=-p 2222 me@bastion"))
   r=e2e_kit.use("myx")
-  s=e2e_kit.db(["status"])
-  r=file("mysql.args","mysql_checks_the_certificate","--ssl-mode=VERIFY_CA -h db2 -P 3306")
   x=e2e_kit.check("options","role_usual",e2e_kit.db(["conn_role"])=="admin")
-  r=set("PATH",was)
   ^0
 }
 f/main()>U/io,fs{
