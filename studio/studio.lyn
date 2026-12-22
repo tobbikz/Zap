@@ -48,7 +48,7 @@ i/createform
   a = zui.tw(a, cv, x0 + 270 - 38, 46, 26, 1, 16, 400, zui.dim(), "⟳")
   a = zui.hl(a, cv, x0, 72, 269)
   ?nt==0{
-    a = zui.emptys(a, cv, x0, 130, 269, "d", "Not connected", "Connect to a Lattice server|to browse your databases.")
+    a = zui.emptys(a, cv, x0, 130, 269, "d", "Not connected", zcore.empty_hint(sp))
     a = zui.pbtn(a, cv, "connect", x0 + 77, 270, 116, 30, zui.accent(), zui.accent_h(), zui.accent_p())
     ^zui.tw(a, cv, x0 + 77, 270 + 7, 116, 1, 12, 600, "#ffffff", "Connect")
   }
@@ -855,7 +855,9 @@ i/createform
   f = gui.reg(f, "side", on * 270, 230)
   ?mreg(mo, 4)==1{
     f = gui.group_r(f, cv, 0 - 270, 0, 255, "side", "", "")
-    f = explorer(f, cv, ch, tree, nt, tsel, toff, conn, sp)
+    exs := (sp)
+    ?nt==0{ exs = (chip) }
+    f = explorer(f, cv, ch, tree, nt, tsel, toff, conn, exs)
     f = gui.group_end(f, cv)
   }
   f = zui.strip(f, cv, 38, ch - 38 - 24, on)
@@ -1331,6 +1333,9 @@ f/main()>U/io,fs{
   cols := ""
   nm2 := ""
   ll := ""
+  /// the connection that is active, before anybody asks for it
+  drvn = ide.drv()
+  ?drvn!="lattice"{ chip = str_concat("not connected  ", ide.conn_active()) }
   thm = ide.theme_get()
   ?thm==2{ thn = ide.theme_name() }
   km = ide.trim_nl(ide.tool("keymap"))

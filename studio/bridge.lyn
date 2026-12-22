@@ -40,7 +40,7 @@ f/keep(s:S)>I/io{^c("strdup",[s])}
 f/path()>S/io{
   s:=env_get("ZAP_STUDIO_BRIDGE")
   ?s!=""{^s}
-  ^str_join(["/tmp/zap_studio_bridge_",str_int(c("getuid",[])),".sock"],"")
+  ^sys.join(sys.own_tmp("zap_studio"),"bridge.sock")
 }
 f/kind_name(k:I)>S{^get(["","Framed","Framed","Term","Sql","Tunnel","Nvim"],k)}
 
@@ -287,14 +287,16 @@ f/pump(h:I,ms:I)>I/io,fs{
   r:=0
   @j<len(got){
     fd:=get(got,j)
-    ?fd==g(h,0){r=serve_one(h)}:{
+    /// serving somebody may have read this one meanwhile: reading it again would wait for ever
+    ?len(proc.ready([fd],0))==0{fd=0-1}
+    ?fd>=0{?fd==g(h,0){r=serve_one(h)}:{
       i=0
       @i<g(h,16){
         s=g(g(h,8),i*8)
         ?g(s,32)==fd{?g(s,72)==0{r=hear(s)}}
         i=i+1
       }
-    }
+    }}
     j=j+1
   }
   ^len(got)
@@ -724,11 +726,6 @@ f/sql_open(h:I,a:L[S])>S/io{
   base:=sys.base(get(argv,0))
   how:=str_concat(".print ",mark())
   rows:=1
-  /// mysql writes it twice: the name of the column, then the value
-  ?base=="mysql"{
-    how=str_join(["SELECT '",mark(),"';"],"")
-    rows=2
-  }
   r:=mem_ints(s,136,rows,keep(how))
   ^"opened"
 }
@@ -839,7 +836,7 @@ f/tunnel(h:I,id:S,w:L[S])>S/io,fs{
   ^str_concat("error: timed out waiting for 127.0.0.1:",str_int(port))
 }
 f/nvim_start(h:I,a:L[S])>S/io,fs{
-  sock:=str_join(["/tmp/zap_studio_nvim_",str_int(c("getuid",[])),"_",str_int(name_id(get(a,0))),".sock"],"")
+  sock:=sys.join(sys.own_tmp("zap_studio"),str_join(["nvim_",str_int(name_id(get(a,0))),".sock"],""))
   r:=c("unlink",[sock])
   argv:=["nvim","--headless","--clean","--listen",sock]
   ?len(a)>1{?get(a,1)!=""{argv=push(argv,get(a,1))}}

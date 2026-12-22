@@ -2591,3 +2591,13 @@ i/createform
   }
   ^out
 }
+
+/// what the empty navigator says: the name of the active connection, that comes after "not connected  "
+.f/empty_hint(chip:S)>S{
+  k:=str_find(chip,"not connected  ")
+  nm:=str_slice(chip,15,str_len(chip))
+  ?k!=0{ nm="" }
+  ?str_len(nm)>28{ nm=str_concat(str_slice(nm,0,26),"...") }
+  ?nm==""{ ^"Press Connect|to browse your databases." }
+  ^str_join(["Press Connect to browse|",nm],"")
+}

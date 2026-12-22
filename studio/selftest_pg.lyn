@@ -4,7 +4,7 @@ i/pg
 i/sys
 
 /// pg.lyn against a small PostgreSQL server of its own, that also lies when it is told to.
-/// Prints SELFTEST pg_NAME=ok for each check. Real servers: scripts/zap_engines_e2e.sh pg
+/// Prints SELFTEST pg_NAME=ok for each check. Real servers: lyn --eval studio/e2e.lyn pg
 
 f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
 /// a message: its letter and its body in hex

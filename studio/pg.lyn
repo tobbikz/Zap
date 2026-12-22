@@ -16,7 +16,7 @@ i/jobs
 f/c0(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
-f/opt(c:L[S],name:S)>S{
+.f/opt(c:L[S],name:S)>S{
   xs:=str_split(get(c,8),";")
   i:=0
   k:=str_concat(name,"=")
@@ -26,7 +26,7 @@ f/opt(c:L[S],name:S)>S{
   }
   ^""
 }
-f/or(a:S,b:S)>S{
+.f/or(a:S,b:S)>S{
   ?a==""{^b}
   ^a
 }
@@ -299,6 +299,7 @@ f/reach(c:L[S],secure:B,must:B)>I/io,fs{
     ?k==1{
       mode:="require"
       ?str_find(opt(c,"tls"),"verify-")==0{mode="verify"}
+      ?opt(c,"tls")=="verify-ca"{mode="verify-ca"}
       o:=tls.open(fd,host,mode,opt(c,"ca"),opt(c,"cert"),opt(c,"key"))
       r=p(h,0,get(o,0))
       r=p(h,16,get(o,1))
@@ -340,21 +341,61 @@ f/reach(c:L[S],secure:B,must:B)>I/io,fs{
 
 /// ---- questions ---------------------------------------------------------------------------------
 
-/// a value as JSON by its type: whole numbers, decimals, booleans; the rest is text
-f/value(kind:I,s:S)>S{
-  ?kind==20{^s}
-  ?kind==21{^s}
-  ?kind==23{^s}
-  ?kind==26{^s}
-  ?kind==16{
-    ?s=="t"{^"true"}
-    ^"false"
+/// how a value is written in JSON, by its type: 1 whole numbers, 2 yes or no, 3 other numbers, 0 text
+f/how(kind:I)>I{
+  ?str_contains(" 20 21 23 26 ",str_join([" ",str_int(kind)," "],""))==true{^1}
+  ?kind==16{^2}
+  ?str_contains(" 700 701 1700 ",str_join([" ",str_int(kind)," "],""))==true{^3}
+  ^0
+}
+/// the answer grows in memory: 0 where  8 used  16 room
+.f/room(o:I,n:I)>I/io{
+  need:=g(o,8)+n
+  ?need<=g(o,16){^0}
+  k:=need*2
+  t:=c0("realloc",[g(o,0),k])
+  r:=p(o,0,t)
+  ^p(o,16,k)
+}
+.f/add(o:I,s:S)>I/io{
+  n:=str_len(s)
+  r:=room(o,n)
+  r=c0("memcpy",[g(o,0)+g(o,8),s,n])
+  ^p(o,8,g(o,8)+n)
+}
+/// the columns as mem_row wants them: 0 where, 8 how many, 16 bytes in their names
+f/shape(cs:L[S])>I/io{
+  hows:=[]
+  i:=0
+  @i<len(cs)/2{
+    hows=push(hows,how(json_parse(get(cs,i*2+1))))
+    i=i+1
   }
-  num:=kind==1700
-  ?kind==700{num=true}
-  ?kind==701{num=true}
-  ?num==true{^jobs.exact(s)}
-  ^jobs.raw([s])
+  ^shaped(cs,hows)
+}
+/// cs: a name in every second place; hows: how to write each column
+.f/shaped(cs:L[S],hows:L[I])>I/io{
+  n:=len(cs)/2
+  w:=ffi_mem(24+n*24)
+  sum:=0
+  i:=0
+  @i<n{
+    s:=str_concat(jobs.raw([get(cs,i*2)]),":")
+    r:=mem_ints(w,24+i*24,c0("strdup",[s]),str_len(s),get(hows,i))
+    sum=sum+str_len(s)
+    i=i+1
+  }
+  r:=mem_ints(w,0,w+24,n,sum)
+  ^w
+}
+.f/unshape(w:I)>I/io{
+  ?w==0{^0}
+  i:=0
+  @i<g(w,8){
+    r:=ffi_free(g(w,24+i*24))
+    i=i+1
+  }
+  ^ffi_free(w)
 }
 /// names and types of the columns, ["?"] when the message is broken; a second one with the same name gets a number, or one would hide the other
 f/columns(b:I,n:I)>L[S]/io{
@@ -387,105 +428,115 @@ f/columns(b:I,n:I)>L[S]/io{
   }
   ^out
 }
-/// "" when it is broken
-f/row(b:I,n:I,heads:L[S],kinds:L[I])>S/io{
-  ?n<2{^""}
-  k:=mem_be(b,0,2)
-  ?k!=len(heads){^""}
-  at:=2
-  one:=[]
-  i:=0
-  @i<k{
-    ?at+4>n{^""}
-    l:=int4(b,at)
-    at=at+4
-    v:="null"
-    ?l>=0{
-      ?at+l>n{^""}
-      v=value(get(kinds,i),text_of(b+at,l))
-      at=at+l
-    }
-    one=push(one,str_concat(get(heads,i),v))
-    i=i+1
-  }
-  ^str_join(["{",str_join(one,","),"}"],"")
-}
 f/broken(h:I)>L[S]/io{
   r:=wrong(h,"the server sent something that is not right")
   ^["1","the server sent something that is not right"]
 }
 /// everything until the server is ready again. data: what to send when it asks for a COPY
 f/answers(h:I,q:S,data:S)>L[S]/io{
-  rows:=[]
-  heads:=[]
-  kinds:=[]
+  o:=ffi_mem(24)
+  r:=mem_ints(o,0,ffi_mem(4096),0,4096)
+  a:=collect(h,q,data,o)
+  r=ffi_free(g(o,0))
+  r=ffi_free(o)
+  ^a
+}
+/// the rows that are waiting, as JSON at the end of o. How many, -1 when one is broken
+f/rows_now(h:I,w:I,o:I)>I/io{
+  s:=g(h,8)
+  j:=ffi_mem(80)
+  r:=mem_ints(j,0,g(o,0)+g(o,8),g(o,0)+g(o,16),net.at(s),net.at(s)+net.have(s),g(w,0))
+  r=mem_ints(j,40,g(w,8),g(w,16),g(o,8),68,0)
+  /// a small room fills at once: as much again as what is waiting
+  ?g(o,16)-g(o,8)<net.have(s)*2{
+    r=room(o,net.have(s)*3+4096)
+    r=mem_ints(j,0,g(o,0)+g(o,8),g(o,0)+g(o,16))
+  }
+  n:=mem_rows(j)
+  r=net.skip(s,g(j,16)-net.at(s))
+  r=p(o,8,g(j,0)-g(o,0))
+  r=ffi_free(j)
+  ^n
+}
+f/collect(h:I,q:S,data:S,o:I)>L[S]/io{
+  w:=0
+  r:=0
   any:=false
   last:="[]"
   bad:=""
   @true==true{
+    /// every row that is here already, in one step
+    ?any==true{?w!=0{?rows_now(h,w,o)<0{^broken(h)}}}
     a:=hear(h)
     k:=get(a,0)
     b:=get(a,1)
     n:=get(a,2)
-    ?k==0{
-      r:=wrong(h,"the server closed the connection")
-      ?bad!=""{^["1",bad]}
-      ^["1","the server closed the connection"]
-    }
-    /// Z: ready
-    ?k==90{
-      ?bad!=""{^["1",bad]}
-      ^["0",last]
-    }
-    ?k==69{?bad==""{bad=refusal(b,n,q)}}
-    ?k==84{
-      cs:=columns(b,n)
-      ?len(cs)==1{^broken(h)}
-      heads=[]
-      kinds=[]
-      i:=0
-      @i<len(cs){
-        heads=push(heads,str_concat(jobs.raw([get(cs,i)]),":"))
-        kinds=push(kinds,json_parse(get(cs,i+1)))
-        i=i+2
-      }
-      rows=[]
-      any=true
-    }
+    /// D: a row that was not whole then: back to it, with room
     ?k==68{
-      one:=row(b,n,heads,kinds)
-      ?one==""{^broken(h)}
-      rows=push(rows,one)
-    }
-    ?k==67{?text_of(b,n)=="ROLLBACK"{?str_find(str_upper(str_trim(q)),"COMMIT")==0{
-      ?bad==""{bad="ERROR:  the transaction had failed before: nothing was saved, everything was rolled back"}
-    }}}
-    ?k==67{?any==true{
-      last=str_join(["[",str_join(rows,","),"]"],"")
-      any=false
-    }}
-    /// COPY to us: its lines are rows of one column
-    ?k==72{
-      rows=[]
-      any=true
-    }
-    ?k==100{rows=push(rows,str_join(["{\"copy\":",jobs.raw([str_replace(text_of(b,n),"\n","")]),"}"],""))}
-    /// COPY from us
-    ?k==71{
-      ok:=true
-      ?data==""{ok=tell_text(h,"f","there is no data to copy")}:{
-        at:=0
-        z:=str_len(data)
-        @at<z{
-          e:=at+65536
-          ?e>z{e=z}
-          s:=str_slice(data,at,e)
-          d:=c0("strdup",[s])
-          ok=tell(h,"d",d,e-at)
-          r:=ffi_free(d)
-          at=e
+      ?any==false{^broken(h)}
+      ?w==0{^broken(h)}
+      r=net.skip(g(h,8),0-n-5)
+      r=room(o,n*6+g(w,16)+g(w,8)*8+64)
+      ?rows_now(h,w,o)<1{^broken(h)}
+    }:{
+      ?k==0{
+        r=wrong(h,"the server closed the connection")
+        ?bad!=""{^["1",bad]}
+        ^["1","the server closed the connection"]
+      }
+      /// Z: ready
+      ?k==90{
+        r=unshape(w)
+        ?bad!=""{^["1",bad]}
+        ^["0",last]
+      }
+      ?k==69{?bad==""{bad=refusal(b,n,q)}}
+      /// T: the columns of what comes
+      ?k==84{
+        cs:=columns(b,n)
+        ?len(cs)==1{^broken(h)}
+        r=unshape(w)
+        w=shape(cs)
+        any=true
+      }
+      /// C: that is all
+      ?k==67{
+        ?text_of(b,n)=="ROLLBACK"{?str_find(str_upper(str_trim(q)),"COMMIT")==0{
+          ?bad==""{bad="ERROR:  the transaction had failed before: nothing was saved, everything was rolled back"}
+        }}
+        ?any==true{
+          r=room(o,1)
+          r=ffi_put(g(o,0),g(o,8),1,0)
+          last=str_join(["[",ffi_str(g(o,0)),"]"],"")
+          any=false
         }
-        ok=tell(h,"c",0,0)
+      }
+      /// H: COPY to us, its lines are rows of one column
+      ?k==72{any=true}
+      ?k==100{
+        ?g(o,8)>0{r=add(o,",")}
+        r=add(o,str_join(["{\"copy\":",jobs.raw([str_replace(text_of(b,n),"\n","")]),"}"],""))
+      }
+      ?str_contains(" 84 67 72 ",str_join([" ",str_int(k)," "],""))==true{
+        r=p(o,8,0)
+      }
+      /// G: COPY from us
+      ?k==71{
+        ok:=true
+        ?data==""{ok=tell_text(h,"f","there is no data to copy")}:{
+          at:=0
+          z:=str_len(data)
+          @at<z{
+            e:=at+65536
+            ?e>z{e=z}
+            s:=str_slice(data,at,e)
+            d:=c0("strdup",[s])
+            ok=tell(h,"d",d,e-at)
+            r=ffi_free(d)
+            at=e
+          }
+          ok=tell(h,"c",0,0)
+        }
       }
     }
   }

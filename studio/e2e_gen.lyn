@@ -4,7 +4,7 @@ i/zcore
 i/createform
 
 /// prints the SQL Studio generates for the driver in $E2E_DRV, one `@@name` block each
-/// (used by scripts/zap_engines_e2e.sh to run it against real engines)
+/// (used by e2e.lyn to run it against real engines)
 f/main()>U/io{
   blk := env_get("E2E_BLOCK")
   ?blk=="alt_add"{ print(zcore.alter_sql(env_get("E2E_DRV"), env_get("E2E_PATH"), "add", "extra_c TEXT")) }
