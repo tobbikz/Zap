@@ -27,6 +27,7 @@ Zap Studio as a **Lyn application**: product logic in `app/**/*.lyn`, language +
 - MySQL and MariaDB are asked in their own protocol by `studio/my.lyn`: queries, manual transactions, restoring and dumping need neither `mysql` nor `mysqldump`. A server that asks for a file of this computer (`LOAD DATA LOCAL`) never gets one, and the password never travels without encryption.
 - The `clickhouse` driver no longer calls `clickhouse-client`: it goes over HTTP. A connection saved with the native port finds the HTTP one by itself.
 - The tests against real databases bring their servers without `tar`, `unzip`, `ar`, `cc` or `micromamba`: `studio/packages.lyn` chooses and installs packages of conda-forge, `studio/stub.lyn` writes the libraries that SQL Server asks for.
+- When the program of the window ends by itself, Studio ends too, with a message. Before, it stayed behind with a whole processor.
 - A window with nothing to do waits for the next event instead of asking 30 times each second: 0.9 % of a CPU at rest, and it was 7.2 %.
 - `db.lyn` and `bridge.lyn` are kept ready as one file each in our temporary folder (`studio/kept.lyn`): a call takes 2 ms and not 42. They are made again when Lyn or a file of ours is newer.
 - `tls=verify-ca` checks who signed the certificate but not the name in it, as in PostgreSQL and MySQL.
