@@ -5251,7 +5251,15 @@ f/main()>U/io,fs{
     }
     n = (n + 1)
     /// something counts turns, or there is something to paint: every 30 ms. If not, until the window has news
-    ?str_len(smoke) + str_len(ts) + str_len(inj) + dirty + jb + jdone + har>0{ sleep_ms(30) }:{ r = gui.send(gui.wait(gui.begin(), 1000)) }
+    ?str_len(smoke) + str_len(ts) + str_len(inj) + dirty + jb + jdone + har>0{ sleep_ms(30) }:{
+      r = gui.send(gui.wait(gui.begin(), 1000))
+      /// the program of the window ended by itself: nobody can see us, and asking again would take a whole processor
+      ?r=="no host"{
+        ?txm==1{ wr = ide.run("tx_rollback") }
+        print("zap: the window ended by itself. Your tabs are as they were the last time that you closed it")
+        exit(1)
+      }
+    }
   }
   ?txm==1{ wr = ide.run("tx_rollback") }
   r = gui.send(gui.edit_get(gui.begin(), "sql"))
