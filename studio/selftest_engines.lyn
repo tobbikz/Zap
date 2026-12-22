@@ -177,7 +177,7 @@ f/main()>U/io,fs{
   r=check("bigquery",engines.run(k,"sql","select 1;"),"0 [{\"id\":1,\"ok\":true,\"at\":\"2026-12-22 00:00:00 UTC\"},{\"id\":null,\"ok\":null,\"at\":null}]")
   r=check("trino",engines.run(at("trino",s,"","",""),"sql","bad"),"1 Trino: line 1:1: mismatched input")
   k=at("snowflake",s,"A.B","","t")
-  r=check("snowflake",engines.run(k,"sql","select 1"),"0 [{\"ID\":12345678901234567890123,\"N\":\"7\"}]")
+  r=check("snowflake",engines.run(k,"sql","select 1"),"0 [{\"ID\":\"12345678901234567890123\",\"N\":\"7\"}]")
   r=check("snowflake_error",engines.run(k,"sql","BAD"),"1 Snowflake: SQL compilation error")
   r=c("kill",[get(s,0),9])
 }

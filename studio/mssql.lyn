@@ -111,7 +111,7 @@ f/cell(t:S)>S{
   ?str_slice(s,0,1)=="-"{s=str_slice(s,1,str_len(s))}
   /// 007 is a code, not the number 7
   ?str_len(s)>1{?str_slice(s,0,1)=="0"{?str_slice(s,1,2)!="."{^jobs.raw([t])}}}
-  ?s!=""{?only(s,"0123456789.")==true{?json_ok(t)==true{^t}}}
+  ?s!=""{?only(s,"0123456789.")==true{?json_ok(t)==true{^jobs.exact(t)}}}
   ^jobs.raw([t])
 }
 /// what sqlcmd prints as a table -> JSON rows

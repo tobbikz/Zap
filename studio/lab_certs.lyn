@@ -1,0 +1,107 @@
+m/lab_certs
+i/hash
+i/big
+i/sys
+
+/// Certificates for tests, made here: P-256 keys, ECDSA with SHA-256, ten years.
+///   lab_certs.authority(dir,"ca","zap-test-ca")        DIR/ca.pem and DIR/ca.key
+///   lab_certs.issue(dir,"srv","localhost","server",dir/ca)     srv.crt, srv.key and srv.pem (both)
+///   lab_certs.issue(dir,"client","zapclient","client",dir/ca)
+/// They are for servers of this computer that live for a while: never for anything else.
+
+/// everything here is hexadecimal: a tag, how long, and what
+f/der(tag:S,body:S)>S{
+  n:=str_len(body)/2
+  ?n<128{^str_join([tag,byte(n),body],"")}
+  ?n<256{^str_join([tag,"81",byte(n),body],"")}
+  ^str_join([tag,"82",byte(n/256),byte(n-n/256*256),body],"")
+}
+f/byte(n:I)>S{
+  d:="0123456789abcdef"
+  a:=n/16
+  b:=n-a*16
+  ^str_concat(str_slice(d,a,a+1),str_slice(d,b,b+1))
+}
+f/text(tag:S,s:S)>S/io{^der(tag,hash.hex(ffi_call(ffi_sym(0,"strdup"),[s]),str_len(s)))}
+f/name(cn:S)>S/io{^der("30",der("31",der("30",str_concat("0603550403",text("0c",cn)))))}
+f/how()>S{^"300a06082a8648ce3d040302"}
+f/key_kind()>S{^"301306072a8648ce3d020106082a8648ce3d030107"}
+f/extension(oid:S,must:B,body:S)>S{
+  c:=""
+  ?must==true{c="0101ff"}
+  ^der("30",str_join([oid,c,der("04",body)],""))
+}
+/// an empty file that only its owner can open, before a key is in it
+f/alone(path:S)>I/io{
+  old:=sys.unlink(path)
+  ^sys.close(ffi_int(ffi_sym(0,"open"),[path,577,384]))
+}
+f/save(path:S,what:S,h:S)>I/io,fs{
+  b:=hash.base64(hash.from_hex(h),str_len(h)/2)
+  out:=[str_join(["-----BEGIN ",what,"-----"],"")]
+  i:=0
+  @i<str_len(b){
+    e:=i+64
+    ?e>str_len(b){e=str_len(b)}
+    out=push(out,str_slice(b,i,e))
+    i=e
+  }
+  out=push(out,str_join(["-----END ",what,"-----"],""))
+  r:=alone(path)
+  done:=write_file(path,str_concat(str_join(out,"\n"),"\n"))
+  ^r
+}
+/// signer: the hexadecimal of its key
+f/mark(public:S)>S/io{^hash.hex(hash.of(1,hash.from_hex(public),65),20)}
+f/build(dir:S,file:S,cn:S,by:S,signer0:S,top0:S,kind:S)>L[S]/io,fs{
+  k:=big.p256(0)
+  secret:=hash.hex(get(k,0),32)
+  public:=hash.hex(get(k,1),65)
+  signer:=signer0
+  ?signer==""{signer=secret}
+  top:=top0
+  ?top==""{top=public}
+  now:=sys.now()
+  exts:=""
+  ?kind=="authority"{exts=str_concat(extension("0603551d13",true,"30030101ff"),extension("0603551d0f",true,"03020106"))}
+  ?kind=="server"{exts=extension("0603551d11",false,der("30",str_concat(text("82","localhost"),"87047f000001")))}
+  ?kind=="client"{exts=str_concat(extension("0603551d25",false,"300a06082b06010505070302"),extension("0603551d0f",true,"03020780"))}
+  exts=str_join([exts,extension("0603551d0e",false,der("04",mark(public))),extension("0603551d23",false,der("30",der("80",mark(top))))],"")
+  shape:="%y%m%d%H%M%SZ"
+  life:=str_concat(text("17",sys.time_text(now-86400,shape)),text("17",sys.time_text(now+86400*3650,shape)))
+  n:=ffi_mem(8)
+  r:=ffi_call(ffi_sym(0,"getrandom"),[n,8,0])
+  /// a serial number is positive
+  r=ffi_put(n,0,1,mem_be(n,0,1)/2+1)
+  r=0
+  serial:=hash.hex(n,8)
+  ?mem_be(n,0,1)>127{serial=str_concat("40",str_slice(serial,2,16))}
+  own:=der("30",str_concat(key_kind(),der("03",str_concat("00",public))))
+  tbs:=der("30",str_join(["a003020102",der("02",serial),how(),name(by),der("30",life),name(cn),own,der("a3",der("30",exts))],""))
+  s:=big.ec_sign(32,256,hash.from_hex(signer),32,hash.from_hex(tbs),str_len(tbs)/2)
+  whole:=der("30",str_join([tbs,how(),der("03",str_concat("00",hash.hex(get(s,0),get(s,1))))],""))
+  end:=".crt"
+  ?kind=="authority"{end=".pem"}
+  r=save(sys.join(dir,str_concat(file,end)),"CERTIFICATE",whole)
+  key:=der("30",str_join(["020101",der("04",secret),"a00a06082a8648ce3d030107",der("a1",der("03",str_concat("00",public)))],""))
+  /// PKCS #8: the form that every server reads
+  key=der("30",str_join(["020100",key_kind(),der("04",key)],""))
+  r=save(sys.join(dir,str_concat(file,".key")),"PRIVATE KEY",key)
+  ^[secret,public]
+}
+.f/authority(dir:S,file:S,cn:S)>I/io,fs{
+  s:=build(dir,file,cn,cn,"","","authority")
+  p:=sys.join(dir,str_concat(file,".secret"))
+  r:=alone(p)
+  done:=write_file(p,str_join([cn,get(s,0),get(s,1)],"\n"))
+  ^0
+}
+/// by: the path of the authority without its end
+.f/issue(dir:S,file:S,cn:S,kind:S,by:S)>I/io,fs{
+  a:=str_split(read_file(str_concat(by,".secret")),"\n")
+  s:=build(dir,file,cn,get(a,0),get(a,1),get(a,2),kind)
+  p:=sys.join(dir,file)
+  r:=alone(str_concat(p,".pem"))
+  done:=write_file(str_concat(p,".pem"),str_concat(read_file(str_concat(p,".key")),read_file(str_concat(p,".crt"))))
+  ^0
+}

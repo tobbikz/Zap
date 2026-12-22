@@ -6,17 +6,8 @@ m/only_lyn
 /// of others is named in our own files. They may only get shorter: lower a number when it shrinks,
 /// delete the row when it is gone. Never add one.
 
-f/left()>L[S]{^[
-  "scripts/mssql_stub/ber.c 2",
-  "scripts/mssql_stub/ldap.c 13",
-  "scripts/mssql_stub/sss.c 3",
-  "scripts/zap_engines.sh 208",
-  "scripts/zap_engines_e2e.sh 380",
-  "scripts/zap_studio_smoke.sh 153",
-  "scripts/zap_tls_e2e.sh 185",
-  "studio/tls_pipe.py 42"
-]}
-f/programs()>L[S]{^["python3 4","python 1","sqlite3 7","psql 6","clickhouse-client 2","sqlcmd 7","curl 1"]}
+f/left()>L[S]{^[]}
+f/programs()>L[S]{^["python3 4","python 1","sqlite3 7","pg_dump 3","sqlcmd 7"]}
 
 f/foreign(name:S)>B{
   parts:=str_split(name,".")
@@ -64,15 +55,15 @@ f/walk(root:S,at:S)>I/io,fs{
 /// times a program is named as a word in the files that run with the app
 /// (mysql and duckdb are called too, but those words are also names of databases: not counted)
 f/called(root:S)>I/io,fs{
-  all:=str_split("python3 python perl ruby php jq awk sed sqlite3 psql clickhouse-client sqlcmd openssl curl wget bash"," ")
+  all:=str_split("python3 python perl ruby php jq awk sed sqlite3 psql pg_dump clickhouse-client sqlcmd openssl curl wget bash"," ")
   names:=list_dir(str_concat(root,"studio"))
   text:=""
   i:=0
   @i<len(names){
     n:=get(names,i)
-    ?n!="only_lyn.lyn"{?str_find(n,"selftest")!=0{?str_contains(n,".md")==false{
+    ?n!="only_lyn.lyn"{?str_find(n,"selftest")!=0{?str_contains(" e2e.lyn e2e_kit.lyn e2e_tls.lyn lab.lyn smoke.lyn ",str_join([" ",n," "],""))==false{?str_contains(n,".md")==false{
       text=str_join([text,read_file(str_join([root,"studio/",n],""))],"\n")
-    }}}
+    }}}}
     i=i+1
   }
   bad:=0

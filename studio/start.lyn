@@ -37,7 +37,7 @@ f/lattice(db:S,host:S,port:S)>I/io,fs{
   ping:=["python3",client,"--host",host,"--port",port,"--kind","chat.ping"]
   ?quiet(ping)==0{^0}
   ?file_exists(daemon)==false{^0}
-  home:=or("LAT_HOME",sys.join(or("TMPDIR","/tmp"),"zap_studio_lattice"))
+  home:=or("LAT_HOME",sys.join(sys.own_tmp("zap_studio"),"lattice"))
   r:=sys.mkdirs(home)
   p:=proc.start(["python3",daemon,"--port",port,"--home",home],[],3)
   i:=0
@@ -68,7 +68,7 @@ f/main()>U/io,fs{
   r=set("LAT_HOST",or("LAT_HOST","127.0.0.1"))
   r=set("LAT_PORT",or("LAT_PORT","17540"))
   r=set("LAT_INTENT_CLIENT",or("LAT_INTENT_CLIENT",sys.join(db,"tools/intent_tcp_client.py")))
-  r=set("LYN_GUI_DIR",or("LYN_GUI_DIR",sys.join(or("XDG_RUNTIME_DIR","/tmp"),"zap_studio_gui")))
+  r=set("LYN_GUI_DIR",or("LYN_GUI_DIR",sys.join(sys.own_tmp("zap_studio"),"gui")))
   /// a real window unless asked otherwise, whatever this shell had
   r=set("LYN_GUI","")
   ?len(a)>0{?get(a,0)=="--headless"{r=set("LYN_GUI","dump")}}
