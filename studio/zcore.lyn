@@ -1,5 +1,5 @@
 m/zcore
-i/lattice
+i/ide
 i/createform
 
 /// Zap core logic ported from the Rust Zap (archive/rust-v1/ide-db): query params, paging,
@@ -69,7 +69,7 @@ i/createform
 
 /// value as a SQL literal: NULL / true / false / numbers stay bare, text is quoted
 .f/sql_lit(v: S) > S {
-  t := lattice.lower(v)
+  t := ide.lower(v)
   ?t=="null"{ ^"NULL" }
   ?t=="true"{ ^"true" }
   ?t=="false"{ ^"false" }
@@ -104,7 +104,7 @@ i/createform
             nm = str_slice(sql, i + 1, e)
             ?str_contains(seen, str_concat("|", str_concat(nm, "|")))==0{
               seen = str_concat(seen, str_concat(nm, "|"))
-              out = lattice.joinl(out, nm)
+              out = ide.joinl(out, nm)
             }
             i = (e - 1)
           }
@@ -117,7 +117,7 @@ i/createform
           nm = str_slice(sql, i + 1, e)
           ?str_contains(seen, str_concat("|", str_concat(nm, "|")))==0{
             seen = str_concat(seen, str_concat(nm, "|"))
-            out = lattice.joinl(out, nm)
+            out = ide.joinl(out, nm)
           }
           i = (e - 1)
         }
@@ -131,12 +131,12 @@ i/createform
 /// prompt seed `name=,other=` for the parameter dialog
 .f/param_seed(sql: S) > S {
   ps := params(sql)
-  k := lattice.nlines(ps)
+  k := ide.nlines(ps)
   j := 0
   out := ""
   @j<k{
     ?j>0{ out = str_concat(out, ",") }
-    out = str_concat(out, str_concat(lattice.nth(ps, j), "="))
+    out = str_concat(out, str_concat(ide.nth(ps, j), "="))
     j = j + 1
   }
   ^out
@@ -167,15 +167,15 @@ i/createform
     }
     i = i + 1
   }
-  k := lattice.nparts(starts, ",")
+  k := ide.nparts(starts, ",")
   s := 0
   e0 := 0
   eq := 0
   a := 0
   @a<k{
-    s = json_parse(lattice.part(starts, ",", a))
+    s = json_parse(ide.part(starts, ",", a))
     e0 = (n)
-    ?a<(k - 1){ e0 = (json_parse(lattice.part(starts, ",", a + 1)) - 1) }
+    ?a<(k - 1){ e0 = (json_parse(ide.part(starts, ",", a + 1)) - 1) }
     eq = (s)
     @eq<e0{
       ?str_slice(input, eq, eq + 1)=="="{
@@ -261,11 +261,11 @@ i/createform
 /// the same SELECT limited to one page (page is 0-based); an existing LIMIT / OFFSET is replaced
 .f/paginate(sql: S, page: I, size: I) > S {
   b := strip_semi(sql)
-  lq := lattice.lower(b)
-  k := lattice.index_of(lq, " limit ")
+  lq := ide.lower(b)
+  k := ide.index_of(lq, " limit ")
   ?k>=0{ b = str_slice(b, 0, k) }
   ?k<0{
-    k2 := lattice.index_of(lq, "\nlimit ")
+    k2 := ide.index_of(lq, "\nlimit ")
     ?k2>=0{ b = str_slice(b, 0, k2) }
   }
   b = strip_semi(b)
@@ -275,20 +275,20 @@ i/createform
 /// the same SELECT capped at the first `n` rows (engines without OFFSET: Lattice pages client-side with `drop_rows`)
 .f/limit_only(sql: S, n: I) > S {
   b := strip_semi(sql)
-  lq := lattice.lower(b)
-  k := lattice.index_of(lq, " limit ")
+  lq := ide.lower(b)
+  k := ide.index_of(lq, " limit ")
   ?k>=0{ b = strip_semi(str_slice(b, 0, k)) }
   ^str_concat(b, str_concat(" LIMIT ", str_int(n)))
 }
 
 /// the grid without its first `k` data rows (header and type lines stay)
 .f/drop_rows(tsv: S, k: I) > S {
-  tsv = lattice.trim_nl(tsv)
-  n := lattice.nlines(tsv)
+  tsv = ide.trim_nl(tsv)
+  n := ide.nlines(tsv)
   r := (2 + k)
-  out := lattice.joinl(lattice.nth(tsv, 0), lattice.nth(tsv, 1))
+  out := ide.joinl(ide.nth(tsv, 0), ide.nth(tsv, 1))
   @r<n{
-    out = lattice.joinl(out, lattice.nth(tsv, r))
+    out = ide.joinl(out, ide.nth(tsv, r))
     r = r + 1
   }
   ^out
@@ -307,15 +307,15 @@ i/createform
 
 /// 1 for DROP / TRUNCATE / ALTER ... DROP / DELETE or UPDATE without WHERE (any statement of the text)
 .f/is_destructive(sql: S) > I {
-  l := lattice.lower(sql)
-  ?lattice.index_of(l, "drop ")>=0{ ^1 }
-  ?lattice.index_of(l, "truncate ")>=0{ ^1 }
-  ?lattice.index_of(l, "delete from")>=0{
-    ?lattice.index_of(l, " where ")<0{ ^1 }
+  l := ide.lower(sql)
+  ?ide.index_of(l, "drop ")>=0{ ^1 }
+  ?ide.index_of(l, "truncate ")>=0{ ^1 }
+  ?ide.index_of(l, "delete from")>=0{
+    ?ide.index_of(l, " where ")<0{ ^1 }
   }
-  ?lattice.index_of(l, "update ")>=0{
-    ?lattice.index_of(l, " set ")>=0{
-      ?lattice.index_of(l, " where ")<0{ ^1 }
+  ?ide.index_of(l, "update ")>=0{
+    ?ide.index_of(l, " set ")>=0{
+      ?ide.index_of(l, " where ")<0{ ^1 }
     }
   }
   ^0
@@ -371,9 +371,9 @@ i/createform
 /// ---- PII mask (email -> a***@d.com, 8+ digit runs -> ****1234) --------------------------------------
 
 .f/mask_cell(s: S) > S {
-  at := lattice.index_of(s, "@")
+  at := ide.index_of(s, "@")
   ?at>0{
-    ?lattice.index_of(s, ".")>at{ ^str_concat(str_slice(s, 0, 1), str_concat("***", str_slice(s, at, str_len(s)))) }
+    ?ide.index_of(s, ".")>at{ ^str_concat(str_slice(s, 0, 1), str_concat("***", str_slice(s, at, str_len(s)))) }
   }
   n := str_len(s)
   ?n>=8{
@@ -392,24 +392,24 @@ i/createform
 
 /// CSV of the grid (header + rows; NULL stays empty)
 .f/to_csv(tsv: S) > S {
-  tsv = lattice.trim_nl(tsv)
-  n := lattice.nlines(tsv)
+  tsv = ide.trim_nl(tsv)
+  n := ide.nlines(tsv)
   r := 0
   c := 0
   k := 0
   line := ""
   cell := ""
   out := ""
-  hdr := lattice.nth(tsv, 0)
-  nc := lattice.nparts(hdr, "\t")
+  hdr := ide.nth(tsv, 0)
+  nc := ide.nparts(hdr, "\t")
   ln2 := ""
   @r<n{
     ?r!=1{
-      line = lattice.nth(tsv, r)
+      line = ide.nth(tsv, r)
       c = 0
       ln2 = ""
       @c<nc{
-        cell = lattice.part(line, "\t", c)
+        cell = ide.part(line, "\t", c)
         ?r>1{ ?cell=="NULL"{ cell = "" } }
         ?c>0{ ln2 = str_concat(ln2, ",") }
         ln2 = str_concat(ln2, csv_cell(cell))
@@ -439,11 +439,11 @@ i/createform
 
 /// JSON array of row objects
 .f/to_json(tsv: S) > S {
-  tsv = lattice.trim_nl(tsv)
-  n := lattice.nlines(tsv)
-  hdr := lattice.nth(tsv, 0)
-  tys := lattice.nth(tsv, 1)
-  nc := lattice.nparts(hdr, "\t")
+  tsv = ide.trim_nl(tsv)
+  n := ide.nlines(tsv)
+  hdr := ide.nth(tsv, 0)
+  tys := ide.nth(tsv, 1)
+  nc := ide.nparts(hdr, "\t")
   r := 2
   c := 0
   line := ""
@@ -451,17 +451,17 @@ i/createform
   obj := ""
   out := ""
   @r<n{
-    line = lattice.nth(tsv, r)
+    line = ide.nth(tsv, r)
     c = 0
     obj = ""
     @c<nc{
-      cell = lattice.part(line, "\t", c)
+      cell = ide.part(line, "\t", c)
       ?c>0{ obj = str_concat(obj, ", ") }
-      obj = str_concat(obj, str_concat(json_str(lattice.part(hdr, "\t", c)), ": "))
+      obj = str_concat(obj, str_concat(json_str(ide.part(hdr, "\t", c)), ": "))
       ?cell=="NULL"{ obj = str_concat(obj, "null") }
       ?cell!="NULL"{
-        ?lattice.part(tys, "\t", c)=="n"{ obj = str_concat(obj, cell) }
-        ?lattice.part(tys, "\t", c)!="n"{ obj = str_concat(obj, json_str(cell)) }
+        ?ide.part(tys, "\t", c)=="n"{ obj = str_concat(obj, cell) }
+        ?ide.part(tys, "\t", c)!="n"{ obj = str_concat(obj, json_str(cell)) }
       }
       c = c + 1
     }
@@ -474,12 +474,12 @@ i/createform
 
 /// tab-separated names as `a, b, c`
 .f/joinc(hdr: S) > S {
-  nc := lattice.nparts(hdr, "\t")
+  nc := ide.nparts(hdr, "\t")
   j := 0
   out := ""
   @j<nc{
     ?j>0{ out = str_concat(out, ", ") }
-    out = str_concat(out, lattice.part(hdr, "\t", j))
+    out = str_concat(out, ide.part(hdr, "\t", j))
     j = j + 1
   }
   ^out
@@ -487,11 +487,11 @@ i/createform
 
 /// one INSERT per row
 .f/to_inserts(tsv: S, table: S) > S {
-  tsv = lattice.trim_nl(tsv)
-  n := lattice.nlines(tsv)
-  hdr := lattice.nth(tsv, 0)
-  tys := lattice.nth(tsv, 1)
-  nc := lattice.nparts(hdr, "\t")
+  tsv = ide.trim_nl(tsv)
+  n := ide.nlines(tsv)
+  hdr := ide.nth(tsv, 0)
+  tys := ide.nth(tsv, 1)
+  nc := ide.nparts(hdr, "\t")
   cols := str_concat("(", str_concat(joinc(hdr), ")"))
   r := 2
   c := 0
@@ -501,16 +501,16 @@ i/createform
   out := ""
   ln3 := ""
   @r<n{
-    line = lattice.nth(tsv, r)
+    line = ide.nth(tsv, r)
     c = 0
     vals = ""
     @c<nc{
-      cell = lattice.part(line, "\t", c)
+      cell = ide.part(line, "\t", c)
       ?c>0{ vals = str_concat(vals, ", ") }
       ?cell=="NULL"{ vals = str_concat(vals, "NULL") }
       ?cell!="NULL"{
-        ?lattice.part(tys, "\t", c)=="n"{ vals = str_concat(vals, cell) }
-        ?lattice.part(tys, "\t", c)!="n"{ vals = str_concat(vals, str_concat("'", str_concat(esc(cell), "'"))) }
+        ?ide.part(tys, "\t", c)=="n"{ vals = str_concat(vals, cell) }
+        ?ide.part(tys, "\t", c)!="n"{ vals = str_concat(vals, str_concat("'", str_concat(esc(cell), "'"))) }
       }
       c = c + 1
     }
@@ -525,13 +525,13 @@ i/createform
 /// ---- CREATE TABLE codegen (from "name type" lines) --------------------------------------------------------
 
 .f/create_table(table: S, cols: S) > S {
-  n := lattice.nlines(cols)
+  n := ide.nlines(cols)
   j := 0
   out := str_concat("CREATE TABLE ", str_concat(table, " (\n"))
   ln := ""
   @j<n{
-    ln = lattice.nth(cols, j)
-    out = str_concat(out, str_concat("  ", str_concat(lattice.part(ln, " ", 0), str_concat(" ", lattice.part(ln, " ", 1)))))
+    ln = ide.nth(cols, j)
+    out = str_concat(out, str_concat("  ", str_concat(ide.part(ln, " ", 0), str_concat(" ", ide.part(ln, " ", 1)))))
     ?j<(n - 1){ out = str_concat(out, ",") }
     out = str_concat(out, "\n")
     j = j + 1
@@ -542,8 +542,8 @@ i/createform
 /// ---- column stats (selection strip): rows, nulls, distinct, min / max (numbers) of column `c` --------------
 
 .f/col_stats(tsv: S, c: I) > S {
-  tsv = lattice.trim_nl(tsv)
-  n := lattice.nlines(tsv)
+  tsv = ide.trim_nl(tsv)
+  n := ide.nlines(tsv)
   r := 2
   cell := ""
   nulls := 0
@@ -555,9 +555,9 @@ i/createform
   sm := 0
   nn := 0
   v := 0
-  ?lattice.part(lattice.nth(tsv, 1), "\t", c)=="n"{ isn = 1 }
+  ?ide.part(ide.nth(tsv, 1), "\t", c)=="n"{ isn = 1 }
   @r<n{
-    cell = lattice.part(lattice.nth(tsv, r), "\t", c)
+    cell = ide.part(ide.nth(tsv, r), "\t", c)
     ?cell=="NULL"{ nulls = nulls + 1 }
     ?cell!="NULL"{
       ?str_contains(dist, str_concat("|", str_concat(cell, "|")))==0{
@@ -592,28 +592,28 @@ i/createform
 
 /// the grid with `mask_cell` applied to every text cell of the data rows
 .f/mask_grid(tsv: S) > S {
-  tsv = lattice.trim_nl(tsv)
-  n := lattice.nlines(tsv)
-  tys := lattice.nth(tsv, 1)
-  nc := lattice.nparts(lattice.nth(tsv, 0), "\t")
+  tsv = ide.trim_nl(tsv)
+  n := ide.nlines(tsv)
+  tys := ide.nth(tsv, 1)
+  nc := ide.nparts(ide.nth(tsv, 0), "\t")
   r := 2
   c := 0
   line := ""
   ln4 := ""
   cell := ""
-  out := lattice.joinl(lattice.nth(tsv, 0), lattice.nth(tsv, 1))
+  out := ide.joinl(ide.nth(tsv, 0), ide.nth(tsv, 1))
   @r<n{
-    line = lattice.nth(tsv, r)
+    line = ide.nth(tsv, r)
     ln4 = ""
     c = 0
     @c<nc{
-      cell = lattice.part(line, "\t", c)
-      ?lattice.part(tys, "\t", c)=="s"{ cell = mask_cell(cell) }
+      cell = ide.part(line, "\t", c)
+      ?ide.part(tys, "\t", c)=="s"{ cell = mask_cell(cell) }
       ?c>0{ ln4 = str_concat(ln4, "\t") }
       ln4 = str_concat(ln4, cell)
       c = c + 1
     }
-    out = lattice.joinl(out, ln4)
+    out = ide.joinl(out, ln4)
     r = r + 1
   }
   ^out
@@ -629,8 +629,8 @@ i/createform
     t = str_slice(t, 1, str_len(t))
   }
   ?is_num(t)==0{ ^0 }
-  ip := lattice.part(t, ".", 0)
-  fp := lattice.part(t, ".", 1)
+  ip := ide.part(t, ".", 0)
+  fp := ide.part(t, ".", 1)
   ?str_len(ip)==0{ ip = "0" }
   fp = str_concat(fp, "00")
   v := (json_parse(ip) * 100 + json_parse(str_slice(fp, 0, 2)))
@@ -642,10 +642,10 @@ i/createform
 .f/sin_deg(t: I) > I {
   tb := "0 17 35 52 70 87 105 122 139 156 174 191 208 225 242 259 276 292 309 326 342 358 375 391 407 423 438 454 469 485 500 515 530 545 559 574 588 602 616 629 643 656 669 682 695 707 719 731 743 755 766 777 788 799 809 819 829 839 848 857 866 875 883 891 899 906 914 921 927 934 940 946 951 956 961 966 970 974 978 982 985 988 990 993 995 996 998 999 999 1000 1000"
   a := (t - (t / 360) * 360)
-  ?a<=90{ ^json_parse(lattice.part(tb, " ", a)) }
-  ?a<=180{ ^json_parse(lattice.part(tb, " ", 180 - a)) }
-  ?a<=270{ ^0 - json_parse(lattice.part(tb, " ", a - 180)) }
-  ^0 - json_parse(lattice.part(tb, " ", 360 - a))
+  ?a<=90{ ^json_parse(ide.part(tb, " ", a)) }
+  ?a<=180{ ^json_parse(ide.part(tb, " ", 180 - a)) }
+  ?a<=270{ ^0 - json_parse(ide.part(tb, " ", a - 180)) }
+  ^0 - json_parse(ide.part(tb, " ", 360 - a))
 }
 
 /// "12.5" for 1250
@@ -670,11 +670,11 @@ i/createform
 /// ---- ER diagram layout ----------------------------------------------------------------------------------------
 /// model lines: `T|table|col:type,col:type` and `E|table|col|reftable|refcol`
 
-.f/er_cardh(cols: S) > I { ^(36 + 18 * lattice.nparts(cols, ",")) }
+.f/er_cardh(cols: S) > I { ^(36 + 18 * ide.nparts(cols, ",")) }
 
 /// `H|<total height>` then one `x|y|w|h|name` per table (cards are 220 wide, flowing into columns of the width `w`)
 .f/er_layout(model: S, w: I) > S {
-  n := lattice.nlines(model)
+  n := ide.nlines(model)
   ncol := ((w - 24) / 280)
   ?ncol<1{ ncol = 1 }
   k := 0
@@ -683,14 +683,14 @@ i/createform
   names := ""
   ln := ""
   @k<n{
-    ln = lattice.nth(model, k)
-    ?lattice.part(ln, "|", 0)=="T"{
+    ln = ide.nth(model, k)
+    ?ide.part(ln, "|", 0)=="T"{
       ?nt>0{
         hs = str_concat(hs, ",")
         names = str_concat(names, ",")
       }
-      hs = str_concat(hs, str_int(er_cardh(lattice.part(ln, "|", 2))))
-      names = str_concat(names, lattice.part(ln, "|", 1))
+      hs = str_concat(hs, str_int(er_cardh(ide.part(ln, "|", 2))))
+      names = str_concat(names, ide.part(ln, "|", 1))
       nt = nt + 1
     }
     k = k + 1
@@ -709,7 +709,7 @@ i/createform
     @c<ncol{
       i = (r * ncol + c)
       ?i<nt{
-        hh = json_parse(lattice.part(hs, ",", i))
+        hh = json_parse(ide.part(hs, ",", i))
         ?hh>m{ m = (hh) }
       }
       c = c + 1
@@ -724,7 +724,7 @@ i/createform
   @i<nt{
     r = (i / ncol)
     c = (i - r * ncol)
-    out = lattice.joinl(out, str_concat(str_int(12 + c * 280), str_concat("|", str_concat(lattice.part(ys, ",", r), str_concat("|220|", str_concat(lattice.part(hs, ",", i), str_concat("|", lattice.part(names, ",", i))))))))
+    out = ide.joinl(out, str_concat(str_int(12 + c * 280), str_concat("|", str_concat(ide.part(ys, ",", r), str_concat("|220|", str_concat(ide.part(hs, ",", i), str_concat("|", ide.part(names, ",", i))))))))
     i = i + 1
   }
   ^out
@@ -732,10 +732,10 @@ i/createform
 
 /// index of the table `name` in a layout (lines after the `H|` line), -1 when absent
 .f/er_find(layout: S, name: S) > I {
-  n := lattice.nlines(layout)
+  n := ide.nlines(layout)
   k := 1
   @k<n{
-    ?lattice.part(lattice.nth(layout, k), "|", 4)==name{ ^(k - 1) }
+    ?ide.part(ide.nth(layout, k), "|", 4)==name{ ^(k - 1) }
     k = k + 1
   }
   ^0 - 1
@@ -743,21 +743,21 @@ i/createform
 
 /// column position of `col` inside table `t` of the model (0 when absent)
 .f/er_colidx(model: S, t: S, col: S) > I {
-  n := lattice.nlines(model)
+  n := ide.nlines(model)
   k := 0
   ln := ""
   cs := ""
   j := 0
   nc := 0
   @k<n{
-    ln = lattice.nth(model, k)
-    ?lattice.part(ln, "|", 0)=="T"{
-      ?lattice.part(ln, "|", 1)==t{
-        cs = lattice.part(ln, "|", 2)
-        nc = lattice.nparts(cs, ",")
+    ln = ide.nth(model, k)
+    ?ide.part(ln, "|", 0)=="T"{
+      ?ide.part(ln, "|", 1)==t{
+        cs = ide.part(ln, "|", 2)
+        nc = ide.nparts(cs, ",")
         j = 0
         @j<nc{
-          ?lattice.part(lattice.part(cs, ",", j), ":", 0)==col{ ^j }
+          ?ide.part(ide.part(cs, ",", j), ":", 0)==col{ ^j }
           j = j + 1
         }
       }
@@ -769,14 +769,14 @@ i/createform
 
 /// 1 when `col` of table `t` is the source of a foreign key edge
 .f/er_isfk(model: S, t: S, col: S) > I {
-  n := lattice.nlines(model)
+  n := ide.nlines(model)
   k := 0
   ln := ""
   @k<n{
-    ln = lattice.nth(model, k)
-    ?lattice.part(ln, "|", 0)=="E"{
-      ?lattice.part(ln, "|", 1)==t{
-        ?lattice.part(ln, "|", 2)==col{ ^1 }
+    ln = ide.nth(model, k)
+    ?ide.part(ln, "|", 0)=="E"{
+      ?ide.part(ln, "|", 1)==t{
+        ?ide.part(ln, "|", 2)==col{ ^1 }
       }
     }
     k = k + 1
@@ -788,12 +788,12 @@ i/createform
 
 /// type of `name` in "name|type" lines, "\u0001" when the column is absent
 .f/col_type(cols: S, name: S) > S {
-  n := lattice.nlines(cols)
+  n := ide.nlines(cols)
   k := 0
   ln := ""
   @k<n{
-    ln = lattice.nth(cols, k)
-    ?lattice.part(ln, "|", 0)==name{ ^lattice.part(ln, "|", 1) }
+    ln = ide.nth(cols, k)
+    ?ide.part(ln, "|", 0)==name{ ^ide.part(ln, "|", 1) }
     k = k + 1
   }
   ^"\u0001"
@@ -802,39 +802,39 @@ i/createform
 /// DDL that makes table `tb` (columns `cb`) match `ta` (columns `ca`); drops stay commented out
 .f/schema_diff(ta: S, ca: S, tb: S, cb: S) > S {
   out := str_concat("-- schema diff: make ", str_concat(tb, str_concat(" match ", ta)))
-  n := lattice.nlines(ca)
+  n := ide.nlines(ca)
   k := 0
   nm := ""
   ty := ""
   tb2 := ""
   same := 1
   @k<n{
-    nm = lattice.part(lattice.nth(ca, k), "|", 0)
-    ty = lattice.part(lattice.nth(ca, k), "|", 1)
+    nm = ide.part(ide.nth(ca, k), "|", 0)
+    ty = ide.part(ide.nth(ca, k), "|", 1)
     tb2 = col_type(cb, nm)
     ?tb2=="\u0001"{
-      out = lattice.joinl(out, str_concat("ALTER TABLE ", str_concat(tb, str_concat(" ADD COLUMN ", str_concat(nm, str_concat(" ", str_concat(ty, ";")))))))
+      out = ide.joinl(out, str_concat("ALTER TABLE ", str_concat(tb, str_concat(" ADD COLUMN ", str_concat(nm, str_concat(" ", str_concat(ty, ";")))))))
       same = 0
     }
     ?tb2!="\u0001"{
       ?tb2!=ty{
-        out = lattice.joinl(out, str_concat("-- column ", str_concat(nm, str_concat(" differs: ", str_concat(ta, str_concat("=", str_concat(ty, str_concat(" ", str_concat(tb, str_concat("=", tb2))))))))))
+        out = ide.joinl(out, str_concat("-- column ", str_concat(nm, str_concat(" differs: ", str_concat(ta, str_concat("=", str_concat(ty, str_concat(" ", str_concat(tb, str_concat("=", tb2))))))))))
         same = 0
       }
     }
     k = k + 1
   }
-  n = lattice.nlines(cb)
+  n = ide.nlines(cb)
   k = 0
   @k<n{
-    nm = lattice.part(lattice.nth(cb, k), "|", 0)
+    nm = ide.part(ide.nth(cb, k), "|", 0)
     ?col_type(ca, nm)=="\u0001"{
-      out = lattice.joinl(out, str_concat("-- ALTER TABLE ", str_concat(tb, str_concat(" DROP COLUMN ", str_concat(nm, ";")))))
+      out = ide.joinl(out, str_concat("-- ALTER TABLE ", str_concat(tb, str_concat(" DROP COLUMN ", str_concat(nm, ";")))))
       same = 0
     }
     k = k + 1
   }
-  ?same==1{ out = lattice.joinl(out, "-- identical columns") }
+  ?same==1{ out = ide.joinl(out, "-- identical columns") }
   ^out
 }
 
@@ -843,7 +843,7 @@ i/createform
   s1 := str_concat("-- rows only in ", str_concat(ta, str_concat("\nSELECT * FROM ", str_concat(ta, str_concat(" EXCEPT SELECT * FROM ", str_concat(tb, ";"))))))
   s2 := str_concat("-- rows only in ", str_concat(tb, str_concat("\nSELECT * FROM ", str_concat(tb, str_concat(" EXCEPT SELECT * FROM ", str_concat(ta, ";"))))))
   s3 := str_concat("-- row counts\nSELECT (SELECT COUNT(*) FROM ", str_concat(ta, str_concat(") AS a_rows, (SELECT COUNT(*) FROM ", str_concat(tb, ") AS b_rows;"))))
-  ^lattice.joinl(lattice.joinl(s1, s2), s3)
+  ^ide.joinl(ide.joinl(s1, s2), s3)
 }
 
 /// ---- markdown export ---------------------------------------------------------------------------------------------
@@ -853,7 +853,7 @@ i/createform
   c := 0
   v := ""
   @c<nc{
-    v = lattice.part(ln, "\t", c)
+    v = ide.part(ln, "\t", c)
     out = str_concat(out, str_concat(" ", str_concat(v, " |")))
     c = c + 1
   }
@@ -861,10 +861,10 @@ i/createform
 }
 
 .f/to_markdown(tsv: S) > S {
-  tsv = lattice.trim_nl(tsv)
-  n := lattice.nlines(tsv)
-  hdr := lattice.nth(tsv, 0)
-  nc := lattice.nparts(hdr, "\t")
+  tsv = ide.trim_nl(tsv)
+  n := ide.nlines(tsv)
+  hdr := ide.nth(tsv, 0)
+  nc := ide.nparts(hdr, "\t")
   out := md_row(hdr, nc)
   sep := "|"
   c := 0
@@ -872,10 +872,10 @@ i/createform
     sep = str_concat(sep, " --- |")
     c = c + 1
   }
-  out = lattice.joinl(out, sep)
+  out = ide.joinl(out, sep)
   r := 2
   @r<n{
-    out = lattice.joinl(out, md_row(lattice.nth(tsv, r), nc))
+    out = ide.joinl(out, md_row(ide.nth(tsv, r), nc))
     r = r + 1
   }
   ^out
@@ -885,7 +885,7 @@ i/createform
 
 /// first alphabetic word of a statement, lower case, skipping blank and `--` comment lines
 .f/first_word(st: S) > S {
-  n := lattice.nlines(st)
+  n := ide.nlines(st)
   k := 0
   ln := ""
   i := 0
@@ -893,7 +893,7 @@ i/createform
   j := 0
   w := ""
   @k<n{
-    ln = lattice.nth(st, k)
+    ln = ide.nth(st, k)
     m = str_len(ln)
     i = 0
     @i<m{
@@ -910,7 +910,7 @@ i/createform
     ?m<0{
       i = (0 - m - 1)
       ?str_slice(ln, i, i + 2)!="--"{
-        w = lattice.lower(str_slice(ln, i, str_len(ln)))
+        w = ide.lower(str_slice(ln, i, str_len(ln)))
         j = 0
         @j<str_len(w){
           ?is_idch(str_slice(w, j, j + 1))==0{ ^str_slice(w, 0, j) }
@@ -926,11 +926,11 @@ i/createform
 
 /// 1 when every statement only reads (select / with / show / explain / describe / values / pragma)
 .f/is_read_only(sql: S) > I {
-  n := lattice.stmt_count(sql)
+  n := ide.stmt_count(sql)
   k := 0
   w := ""
   @k<n{
-    w = first_word(lattice.stmt_nth(sql, k))
+    w = first_word(ide.stmt_nth(sql, k))
     ?w=="select"{ k = k + 1 }
     ?w=="with"{ k = k + 1 }
     ?w=="show"{ k = k + 1 }
@@ -977,13 +977,13 @@ i/createform
 
 .f/ty_map(d: S, t: S) > S {
   tb := "int|integer|int|integer|i64|Int64\nbigint|bigint|bigint|integer|i64|Int64\ntext|text|text|text|text|String\nreal|double precision|double|real|f64|Float64\nbool|boolean|tinyint(1)|integer|bool|UInt8\ndate|date|date|text|text|Date\ntimestamp|timestamp|datetime|text|text|DateTime"
-  n := lattice.nlines(tb)
+  n := ide.nlines(tb)
   k := 0
   ln := ""
-  tl := lattice.lower(t)
+  tl := ide.lower(t)
   @k<n{
-    ln = lattice.nth(tb, k)
-    ?lattice.part(ln, "|", 0)==tl{ ^lattice.part(ln, "|", drv_tcol(d)) }
+    ln = ide.nth(tb, k)
+    ?ide.part(ln, "|", 0)==tl{ ^ide.part(ln, "|", drv_tcol(d)) }
     k = k + 1
   }
   ^t
@@ -991,15 +991,15 @@ i/createform
 
 /// `table NAME col:type ...` | `index TABLE COL` | `view NAME SELECT ...` | `schema NAME` | `database NAME` -> DDL for driver `d`
 .f/create_obj(d: S, spec: S) > S {
-  kind := lattice.part(spec, " ", 0)
-  nm := lattice.part(spec, " ", 1)
+  kind := ide.part(spec, " ", 0)
+  nm := ide.part(spec, " ", 1)
   ?kind=="schema"{
     ?d=="mysql"{ ^str_concat("CREATE DATABASE ", str_concat(nm, ";\n")) }
     ^str_concat("CREATE SCHEMA ", str_concat(nm, ";\n"))
   }
   ?kind=="database"{ ^str_concat("CREATE DATABASE ", str_concat(nm, ";\n")) }
   ?kind=="index"{
-    cn := lattice.part(spec, " ", 2)
+    cn := ide.part(spec, " ", 2)
     ^str_concat("CREATE INDEX idx_", str_concat(nm, str_concat("_", str_concat(cn, str_concat(" ON ", str_concat(nm, str_concat(" (", str_concat(cn, ");\n"))))))))
   }
   ?kind=="view"{
@@ -1007,7 +1007,7 @@ i/createform
     ^str_concat("CREATE VIEW ", str_concat(nm, str_concat(" AS ", str_concat(q, ";\n"))))
   }
   ?kind=="table"{
-    nc := lattice.nparts(spec, " ")
+    nc := ide.nparts(spec, " ")
     out := str_concat("CREATE TABLE ", str_concat(nm, " (\n"))
     k := 2
     tok := ""
@@ -1015,9 +1015,9 @@ i/createform
     ct := ""
     ln := ""
     @k<nc{
-      tok = lattice.part(spec, " ", k)
-      cn2 = lattice.part(tok, ":", 0)
-      ct = ty_map(d, lattice.part(tok, ":", 1))
+      tok = ide.part(spec, " ", k)
+      cn2 = ide.part(tok, ":", 0)
+      ct = ty_map(d, ide.part(tok, ":", 1))
       ln = str_concat("  ", str_concat(cn2, str_concat(" ", ct)))
       ?cn2=="id"{ ln = str_concat(ln, " PRIMARY KEY") }
       out = str_concat(out, ln)
@@ -1033,29 +1033,29 @@ i/createform
 /// ---- record view: one row as `column = value` lines (DBeaver's Record mode) ------------------------------------------
 
 .f/record_text(tsv: S, row: I) > S {
-  tsv = lattice.trim_nl(tsv)
-  n := lattice.nlines(tsv)
+  tsv = ide.trim_nl(tsv)
+  n := ide.nlines(tsv)
   ?n<3{ ^"No rows: run a query first." }
   r := row
   ?r<0{ r = 0 }
   ?r>(n - 3){ r = n - 3 }
-  hdr := lattice.nth(tsv, 0)
-  tys := lattice.nth(tsv, 1)
-  ln := lattice.nth(tsv, r + 2)
-  nc := lattice.nparts(hdr, "\t")
+  hdr := ide.nth(tsv, 0)
+  tys := ide.nth(tsv, 1)
+  ln := ide.nth(tsv, r + 2)
+  nc := ide.nparts(hdr, "\t")
   out := str_concat("Row ", str_concat(str_int(r + 1), str_concat(" of ", str_int(n - 2))))
   c := 0
   w := 0
   @c<nc{
-    ?str_len(lattice.part(hdr, "\t", c))>w{ w = str_len(lattice.part(hdr, "\t", c)) }
+    ?str_len(ide.part(hdr, "\t", c))>w{ w = str_len(ide.part(hdr, "\t", c)) }
     c = c + 1
   }
   c = 0
   nm := ""
   @c<nc{
-    nm = lattice.part(hdr, "\t", c)
+    nm = ide.part(hdr, "\t", c)
     @str_len(nm)<w{ nm = str_concat(nm, " ") }
-    out = lattice.joinl(out, str_concat(nm, str_concat("  ", lattice.part(ln, "\t", c))))
+    out = ide.joinl(out, str_concat(nm, str_concat("  ", ide.part(ln, "\t", c))))
     c = c + 1
   }
   ^out
@@ -1072,17 +1072,17 @@ i/createform
 
 /// CREATE TABLE (generic types from the n/s row) followed by one INSERT per row
 .f/dump(tsv: S, table: S) > S {
-  tsv = lattice.trim_nl(tsv)
-  hdr := lattice.nth(tsv, 0)
-  tys := lattice.nth(tsv, 1)
-  nc := lattice.nparts(hdr, "\t")
+  tsv = ide.trim_nl(tsv)
+  hdr := ide.nth(tsv, 0)
+  tys := ide.nth(tsv, 1)
+  nc := ide.nparts(hdr, "\t")
   out := str_concat("CREATE TABLE ", str_concat(table, " (\n"))
   c := 0
   ty := ""
   @c<nc{
     ty = "text"
-    ?lattice.part(tys, "\t", c)=="n"{ ty = "numeric" }
-    out = str_concat(out, str_concat("  ", str_concat(lattice.part(hdr, "\t", c), str_concat(" ", ty))))
+    ?ide.part(tys, "\t", c)=="n"{ ty = "numeric" }
+    out = str_concat(out, str_concat("  ", str_concat(ide.part(hdr, "\t", c), str_concat(" ", ty))))
     ?c<(nc - 1){ out = str_concat(out, ",") }
     out = str_concat(out, "\n")
     c = c + 1
@@ -1093,14 +1093,14 @@ i/createform
 
 /// keep only depth-0 nodes of the explorer tree, closed
 .f/collapse_all(tree: S) > S {
-  n := lattice.nlines(tree)
+  n := ide.nlines(tree)
   k := 0
   out := ""
   ln := ""
   @k<n{
-    ln = lattice.nth(tree, k)
-    ?lattice.part(ln, "|", 0)=="0"{
-      out = lattice.joinl(out, str_concat(lattice.part(ln, "|", 0), str_concat("|", str_concat(lattice.part(ln, "|", 1), str_concat("|", str_concat(lattice.part(ln, "|", 2), str_concat("|", str_concat(lattice.part(ln, "|", 3), "|0|"))))))))
+    ln = ide.nth(tree, k)
+    ?ide.part(ln, "|", 0)=="0"{
+      out = ide.joinl(out, str_concat(ide.part(ln, "|", 0), str_concat("|", str_concat(ide.part(ln, "|", 1), str_concat("|", str_concat(ide.part(ln, "|", 2), str_concat("|", str_concat(ide.part(ln, "|", 3), "|0|"))))))))
     }
     k = k + 1
   }
@@ -1109,8 +1109,8 @@ i/createform
 
 /// INSERT with every column NULL (to be filled in)
 .f/blank_insert(table: S, tsv: S) > S {
-  hdr := lattice.nth(tsv, 0)
-  nc := lattice.nparts(hdr, "\t")
+  hdr := ide.nth(tsv, 0)
+  nc := ide.nparts(hdr, "\t")
   vals := "NULL"
   c := 1
   @c<nc{
@@ -1124,8 +1124,8 @@ i/createform
 
 /// `tsv` with the cell (data row `row`, column `col`) replaced by `val`
 .f/set_cell(tsv: S, row: I, col: I, val: S) > S {
-  tsv = lattice.trim_nl(tsv)
-  n := lattice.nlines(tsv)
+  tsv = ide.trim_nl(tsv)
+  n := ide.nlines(tsv)
   k := 0
   out := ""
   ln := ""
@@ -1133,21 +1133,21 @@ i/createform
   c := 0
   nl := ""
   @k<n{
-    ln = lattice.nth(tsv, k)
+    ln = ide.nth(tsv, k)
     ?k==(row + 2){
-      nc = lattice.nparts(ln, "\t")
+      nc = ide.nparts(ln, "\t")
       nl = ""
       c = 0
       @c<nc{
         ?c==col{ nl = str_concat(nl, val) }
-        ?c!=col{ nl = str_concat(nl, lattice.part(ln, "\t", c)) }
+        ?c!=col{ nl = str_concat(nl, ide.part(ln, "\t", c)) }
         ?c<(nc - 1){ nl = str_concat(nl, "\t") }
         c = c + 1
       }
       ln = (nl)
     }
     ?k==0{ out = (ln) }
-    ?k>0{ out = lattice.joinl(out, ln) }
+    ?k>0{ out = ide.joinl(out, ln) }
     k = k + 1
   }
   ^out
@@ -1162,7 +1162,7 @@ i/createform
   k := 0
   @k<n{
     ?k==0{ out = "-" }
-    ?k>0{ out = lattice.joinl(out, "-") }
+    ?k>0{ out = ide.joinl(out, "-") }
     k = k + 1
   }
   ^out
@@ -1170,7 +1170,7 @@ i/createform
 
 /// data row whose first column is `key`, or -1 (one pass over the text)
 .f/row_of_key(tsv: S, key: S) > I {
-  t2 := str_concat("\n", str_concat(lattice.trim_nl(tsv), "\n"))
+  t2 := str_concat("\n", str_concat(ide.trim_nl(tsv), "\n"))
   ?str_contains(t2, str_concat("\n", str_concat(key, "\t")))==0{
     ?str_contains(t2, str_concat("\n", str_concat(key, "\n")))==0{ ^(0 - 1) }
   }
@@ -1204,37 +1204,37 @@ i/createform
 
 .f/pg_count_i(pg: S) > I {
   ?str_len(pg)==0{ ^0 }
-  n := lattice.nlines(pg)
+  n := ide.nlines(pg)
   k := 0
   c := 0
   @k<n{
-    ?lattice.part(lattice.nth(pg, k), "\t", 0)=="i"{ c = c + 1 }
+    ?ide.part(ide.nth(pg, k), "\t", 0)=="i"{ c = c + 1 }
     k = k + 1
   }
   ^c
 }
 
 /// number of data rows that came from the server (the staged new rows are the last ones)
-.f/pg_base(tsv: S, pg: S) > I { ^(lattice.nlines(lattice.trim_nl(tsv)) - 2 - pg_count_i(pg)) }
+.f/pg_base(tsv: S, pg: S) > I { ^(ide.nlines(ide.trim_nl(tsv)) - 2 - pg_count_i(pg)) }
 
 /// `|row.col|` per edited cell and `|iROW|` per staged new row: what the grid paints as modified
 .f/pg_marks(tsv: S, pg: S) > S {
   out := "|"
   ?str_len(pg)==0{ ^out }
-  n := lattice.nlines(pg)
+  n := ide.nlines(pg)
   base := pg_base(tsv, pg)
   k := 0
   ln := ""
   t := ""
   r := 0
   @k<n{
-    ln = lattice.nth(pg, k)
-    t = lattice.part(ln, "\t", 0)
+    ln = ide.nth(pg, k)
+    t = ide.part(ln, "\t", 0)
     ?t=="u"{
-      r = pg_row(tsv, lattice.part(ln, "\t", 1), lattice.part(ln, "\t", 2), lattice.part(ln, "\t", 4))
-      ?r>=0{ out = str_concat(out, str_concat(str_int(r), str_concat(".", str_concat(lattice.part(ln, "\t", 2), "|")))) }
+      r = pg_row(tsv, ide.part(ln, "\t", 1), ide.part(ln, "\t", 2), ide.part(ln, "\t", 4))
+      ?r>=0{ out = str_concat(out, str_concat(str_int(r), str_concat(".", str_concat(ide.part(ln, "\t", 2), "|")))) }
     }
-    ?t=="i"{ out = str_concat(out, str_concat("i", str_concat(str_int(base + json_parse(lattice.part(ln, "\t", 1))), "|"))) }
+    ?t=="i"{ out = str_concat(out, str_concat("i", str_concat(str_int(base + json_parse(ide.part(ln, "\t", 1))), "|"))) }
     k = k + 1
   }
   ^out
@@ -1243,20 +1243,20 @@ i/createform
 /// put every staged edit onto a freshly built grid (rows found by key; staged new rows appended from `pnew`)
 .f/pg_show(tsv: S, pg: S, pnew: S) > S {
   ?str_len(pg)==0{ ^tsv }
-  n := lattice.nlines(pg)
+  n := ide.nlines(pg)
   k := 0
   ln := ""
   t := ""
   r := 0
   cur := tsv
   @k<n{
-    ln = lattice.nth(pg, k)
-    t = lattice.part(ln, "\t", 0)
+    ln = ide.nth(pg, k)
+    t = ide.part(ln, "\t", 0)
     ?t=="u"{
-      r = row_of_key(cur, lattice.part(ln, "\t", 1))
-      ?r>=0{ cur = set_cell(cur, r, json_parse(lattice.part(ln, "\t", 2)), lattice.part(ln, "\t", 4)) }
+      r = row_of_key(cur, ide.part(ln, "\t", 1))
+      ?r>=0{ cur = set_cell(cur, r, json_parse(ide.part(ln, "\t", 2)), ide.part(ln, "\t", 4)) }
     }
-    ?t=="i"{ cur = lattice.joinl(lattice.trim_nl(cur), lattice.nth(pnew, json_parse(lattice.part(ln, "\t", 1)))) }
+    ?t=="i"{ cur = ide.joinl(ide.trim_nl(cur), ide.nth(pnew, json_parse(ide.part(ln, "\t", 1)))) }
     k = k + 1
   }
   ^cur
@@ -1264,29 +1264,29 @@ i/createform
 
 /// revert the grid effect of one `pg` line
 .f/pg_apply(tsv: S, ln: S) > S {
-  t := lattice.part(ln, "\t", 0)
+  t := ide.part(ln, "\t", 0)
   r := 0
   ?t=="u"{
-    r = pg_row(tsv, lattice.part(ln, "\t", 1), lattice.part(ln, "\t", 2), lattice.part(ln, "\t", 4))
+    r = pg_row(tsv, ide.part(ln, "\t", 1), ide.part(ln, "\t", 2), ide.part(ln, "\t", 4))
     ?r<0{ ^tsv }
-    ^set_cell(tsv, r, json_parse(lattice.part(ln, "\t", 2)), lattice.part(ln, "\t", 3))
+    ^set_cell(tsv, r, json_parse(ide.part(ln, "\t", 2)), ide.part(ln, "\t", 3))
   }
-  ?t=="i"{ ^drop_last(lattice.trim_nl(tsv)) }
+  ?t=="i"{ ^drop_last(ide.trim_nl(tsv)) }
   ^tsv
 }
 
 .f/pg_undo_last(tsv: S, pg: S) > S {
   ?str_len(pg)==0{ ^tsv }
-  ^pg_apply(tsv, lattice.nth(pg, lattice.nlines(pg) - 1))
+  ^pg_apply(tsv, ide.nth(pg, ide.nlines(pg) - 1))
 }
 
 .f/pg_undo_all(tsv: S, pg: S) > S {
   ?str_len(pg)==0{ ^tsv }
-  k := lattice.nlines(pg)
+  k := ide.nlines(pg)
   cur := tsv
   @k>0{
     k = k - 1
-    cur = pg_apply(cur, lattice.nth(pg, k))
+    cur = pg_apply(cur, ide.nth(pg, k))
   }
   ^cur
 }
@@ -1296,11 +1296,11 @@ i/createform
   ?str_len(pg)==0{ ^(0 - 1) }
   nn := rn - pg_base(tsv, pg)
   ?nn<0{ ^(0 - 1) }
-  n := lattice.nlines(pg)
+  n := ide.nlines(pg)
   k := 0
   want := str_concat("i\t", str_int(nn))
   @k<n{
-    ?lattice.nth(pg, k)==want{ ^k }
+    ?ide.nth(pg, k)==want{ ^k }
     k = k + 1
   }
   ^(0 - 1)
@@ -1308,18 +1308,18 @@ i/createform
 
 /// INSERT for data row `rn` of the grid (text columns are quoted, NULL stays NULL)
 .f/row_insert(table: S, tsv: S, rn: I) > S {
-  hdr := lattice.nth(tsv, 0)
-  ty := lattice.nth(tsv, 1)
-  ln := lattice.nth(tsv, rn + 2)
-  nc := lattice.nparts(hdr, "\t")
+  hdr := ide.nth(tsv, 0)
+  ty := ide.nth(tsv, 1)
+  ln := ide.nth(tsv, rn + 2)
+  nc := ide.nparts(hdr, "\t")
   vals := ""
   v := ""
   c := 0
   @c<nc{
-    v = lattice.part(ln, "\t", c)
+    v = ide.part(ln, "\t", c)
     ?v!="NULL"{
-      ?lattice.part(ty, "\t", c)=="s"{ v = str_concat("'", str_concat(esc(v), "'")) }
-      ?lattice.part(ty, "\t", c)!="s"{ v = sql_lit(v) }
+      ?ide.part(ty, "\t", c)=="s"{ v = str_concat("'", str_concat(esc(v), "'")) }
+      ?ide.part(ty, "\t", c)!="s"{ v = sql_lit(v) }
     }
     ?c==0{ vals = (v) }
     ?c>0{ vals = str_concat(vals, str_concat(", ", v)) }
@@ -1341,12 +1341,12 @@ i/createform
 
 /// all lines but the last
 .f/drop_last(t: S) > S {
-  n := lattice.nlines(t)
+  n := ide.nlines(t)
   k := 0
   out := ""
   @k<(n - 1){
-    ?k==0{ out = lattice.nth(t, 0) }
-    ?k>0{ out = lattice.joinl(out, lattice.nth(t, k)) }
+    ?k==0{ out = ide.nth(t, 0) }
+    ?k>0{ out = ide.joinl(out, ide.nth(t, k)) }
     k = k + 1
   }
   ^out
@@ -1354,9 +1354,9 @@ i/createform
 
 /// clipboard TSV rows (no header) -> one INSERT per row into `table (hdr columns)`
 .f/paste_inserts(table: S, hdr: S, text: S) > S {
-  text = lattice.trim_nl(text)
-  n := lattice.nlines(text)
-  nc := lattice.nparts(hdr, "\t")
+  text = ide.trim_nl(text)
+  n := ide.nlines(text)
+  nc := ide.nparts(hdr, "\t")
   cols := str_concat("(", str_concat(joinc(hdr), ")"))
   out := ""
   k := 0
@@ -1364,15 +1364,15 @@ i/createform
   ln := ""
   vals := ""
   @k<n{
-    ln = lattice.nth(text, k)
+    ln = ide.nth(text, k)
     vals = ""
     c = 0
     @c<nc{
       ?c>0{ vals = str_concat(vals, ", ") }
-      vals = str_concat(vals, sql_lit(lattice.part(ln, "\t", c)))
+      vals = str_concat(vals, sql_lit(ide.part(ln, "\t", c)))
       c = c + 1
     }
-    ?lattice.is_blank(ln)==0{ out = lattice.joinl(out, str_concat("INSERT INTO ", str_concat(table, str_concat(" ", str_concat(cols, str_concat(" VALUES (", str_concat(vals, ");"))))))) }
+    ?ide.is_blank(ln)==0{ out = ide.joinl(out, str_concat("INSERT INTO ", str_concat(table, str_concat(" ", str_concat(cols, str_concat(" VALUES (", str_concat(vals, ");"))))))) }
     k = k + 1
   }
   ^out
@@ -1389,14 +1389,14 @@ i/createform
 
 /// per-column null %, distinct count and numeric min / max of the result
 .f/quality_strip(tsv: S) > S {
-  tsv = lattice.trim_nl(tsv)
-  n := lattice.nlines(tsv)
+  tsv = ide.trim_nl(tsv)
+  n := ide.nlines(tsv)
   ?n<3{ ^"quality: no rows" }
   nr := (n - 2)
   ns := nr
   ?ns>2000{ ns = 2000 }
-  hdr := lattice.nth(tsv, 0)
-  nc := lattice.nparts(hdr, "\t")
+  hdr := ide.nth(tsv, 0)
+  nc := ide.nparts(hdr, "\t")
   out := str_concat("== Quality strip - ", str_concat(str_int(nr), " rows =="))
   ?ns<nr{ out = str_concat(out, str_concat(" (sampled ", str_concat(str_int(ns), ")"))) }
   c := 0
@@ -1419,11 +1419,11 @@ i/createform
     hn = 0
     r = 0
     @r<ns{
-      v = lattice.part(lattice.nth(tsv, r + 2), "\t", c)
+      v = ide.part(ide.nth(tsv, r + 2), "\t", c)
       ?v=="NULL"{ nulls = nulls + 1 }
       ?v!="NULL"{
         ?capd==0{
-          ?lattice.index_of(dist, str_concat("|", str_concat(v, "|")))<0{
+          ?ide.index_of(dist, str_concat("|", str_concat(v, "|")))<0{
             ?nd>=1000{ capd = 1 }
             ?nd<1000{
               dist = str_concat(dist, str_concat(v, "|"))
@@ -1444,11 +1444,11 @@ i/createform
       }
       r = r + 1
     }
-    line = str_concat("  ", str_concat(lattice.part(hdr, "\t", c), str_concat(": null=", str_concat(pct1(nulls, ns), "% distinct="))))
+    line = str_concat("  ", str_concat(ide.part(hdr, "\t", c), str_concat(": null=", str_concat(pct1(nulls, ns), "% distinct="))))
     ?capd==1{ line = str_concat(line, ">=1000") }
     ?capd==0{ line = str_concat(line, str_int(nd)) }
     ?hn==1{ line = str_concat(line, str_concat(" min=", str_concat(unfixed(mn), str_concat(" max=", unfixed(mx2))))) }
-    out = lattice.joinl(out, line)
+    out = ide.joinl(out, line)
     c = c + 1
   }
   ^out
@@ -1456,21 +1456,21 @@ i/createform
 
 /// lines of an EXPLAIN that mention bytes / slots / cost / estimates / billing
 .f/explain_cost_hint(text: S) > S {
-  n := lattice.nlines(text)
+  n := ide.nlines(text)
   k := 0
   l := ""
   out := ""
   @k<n{
-    l = lattice.lower(lattice.nth(text, k))
-    ?lattice.index_of(l, "bytes")>=0{ out = lattice.joinl(out, lattice.nth(text, k)) }
-    ?lattice.index_of(l, "bytes")<0{
-      ?lattice.index_of(l, "slot")>=0{ out = lattice.joinl(out, lattice.nth(text, k)) }
-      ?lattice.index_of(l, "slot")<0{
-        ?lattice.index_of(l, "cost=")>=0{ out = lattice.joinl(out, lattice.nth(text, k)) }
-        ?lattice.index_of(l, "cost=")<0{
-          ?lattice.index_of(l, "estimated")>=0{ out = lattice.joinl(out, lattice.nth(text, k)) }
-          ?lattice.index_of(l, "estimated")<0{
-            ?lattice.index_of(l, "billing")>=0{ out = lattice.joinl(out, lattice.nth(text, k)) }
+    l = ide.lower(ide.nth(text, k))
+    ?ide.index_of(l, "bytes")>=0{ out = ide.joinl(out, ide.nth(text, k)) }
+    ?ide.index_of(l, "bytes")<0{
+      ?ide.index_of(l, "slot")>=0{ out = ide.joinl(out, ide.nth(text, k)) }
+      ?ide.index_of(l, "slot")<0{
+        ?ide.index_of(l, "cost=")>=0{ out = ide.joinl(out, ide.nth(text, k)) }
+        ?ide.index_of(l, "cost=")<0{
+          ?ide.index_of(l, "estimated")>=0{ out = ide.joinl(out, ide.nth(text, k)) }
+          ?ide.index_of(l, "estimated")<0{
+            ?ide.index_of(l, "billing")>=0{ out = ide.joinl(out, ide.nth(text, k)) }
           }
         }
       }
@@ -1478,7 +1478,7 @@ i/createform
     k = k + 1
   }
   ?str_len(out)==0{ ^"No bytes / slot / cost lines found in the EXPLAIN output (the engine may omit them in text format)." }
-  ^lattice.joinl("== Cost / bytes from EXPLAIN ==", out)
+  ^ide.joinl("== Cost / bytes from EXPLAIN ==", out)
 }
 
 .f/cdc_lag_sql(d: S) > S {
@@ -1490,8 +1490,8 @@ i/createform
 .f/privilege_audit_sql(d: S, role: S) > S {
   ?str_len(role)==0{ ^"-- role name required\n" }
   r := esc(role)
-  u := lattice.part(role, "@", 0)
-  h := lattice.part(role, "@", 1)
+  u := ide.part(role, "@", 0)
+  h := ide.part(role, "@", 1)
   ?str_len(h)==0{ h = "%" }
   ?d=="postgres"{
     a := str_concat("-- Privilege audit for '", str_concat(r, "' (table grants + role memberships + flags)\n"))
@@ -1512,33 +1512,33 @@ i/createform
 
 /// FK edges of the loaded ER model (`E|table|col|reftable|refcol` lines) touching `focus`
 .f/lineage(erm: S, focus: S) > S {
-  n := lattice.nlines(erm)
+  n := ide.nlines(erm)
   k := 0
   ln := ""
   hits := 0
   out := str_concat("== Column lineage sketch - ", str_concat(focus, " =="))
   @k<n{
-    ln = lattice.nth(erm, k)
-    ?lattice.part(ln, "|", 0)=="E"{
-      ?lattice.part(ln, "|", 1)==focus{
-        out = lattice.joinl(out, str_concat("  ", str_concat(lattice.part(ln, "|", 1), str_concat(".", str_concat(lattice.part(ln, "|", 2), str_concat(" -> ", str_concat(lattice.part(ln, "|", 3), str_concat(".", str_concat(lattice.part(ln, "|", 4), "  (FK, N:1)")))))))))
+    ln = ide.nth(erm, k)
+    ?ide.part(ln, "|", 0)=="E"{
+      ?ide.part(ln, "|", 1)==focus{
+        out = ide.joinl(out, str_concat("  ", str_concat(ide.part(ln, "|", 1), str_concat(".", str_concat(ide.part(ln, "|", 2), str_concat(" -> ", str_concat(ide.part(ln, "|", 3), str_concat(".", str_concat(ide.part(ln, "|", 4), "  (FK, N:1)")))))))))
         hits = hits + 1
       }
-      ?lattice.part(ln, "|", 1)!=focus{
-        ?lattice.part(ln, "|", 3)==focus{
-          out = lattice.joinl(out, str_concat("  ", str_concat(lattice.part(ln, "|", 1), str_concat(".", str_concat(lattice.part(ln, "|", 2), str_concat(" -> ", str_concat(lattice.part(ln, "|", 3), str_concat(".", str_concat(lattice.part(ln, "|", 4), "  (FK, N:1)")))))))))
+      ?ide.part(ln, "|", 1)!=focus{
+        ?ide.part(ln, "|", 3)==focus{
+          out = ide.joinl(out, str_concat("  ", str_concat(ide.part(ln, "|", 1), str_concat(".", str_concat(ide.part(ln, "|", 2), str_concat(" -> ", str_concat(ide.part(ln, "|", 3), str_concat(".", str_concat(ide.part(ln, "|", 4), "  (FK, N:1)")))))))))
           hits = hits + 1
         }
       }
     }
     k = k + 1
   }
-  ?hits==0{ out = lattice.joinl(out, "  (no FK edges: show the ER diagram of the schema first)") }
-  ^lattice.joinl(out, "Best effort: only foreign keys, no query parsing.")
+  ?hits==0{ out = ide.joinl(out, "  (no FK edges: show the ER diagram of the schema first)") }
+  ^ide.joinl(out, "Best effort: only foreign keys, no query parsing.")
 }
 
 .f/phys_name(s: S) > S {
-  l := lattice.lower(s)
+  l := ide.lower(s)
   n := str_len(l)
   k := 0
   out := ""
@@ -1573,7 +1573,7 @@ i/createform
     ?is_idch(c)==0{ up = 1 }
     ?is_idch(c)==1{
       ?c!="_"{
-        ix = lattice.index_of(lo, c)
+        ix = ide.index_of(lo, c)
         ?up==1{
           ?ix>=0{ c = str_slice(hi, ix, ix + 1) }
         }
@@ -1588,7 +1588,7 @@ i/createform
 }
 
 .f/has(t: S, sub: S) > I {
-  ?lattice.index_of(lattice.lower(t), sub)>=0{ ^1 }
+  ?ide.index_of(ide.lower(t), sub)>=0{ ^1 }
   ^0
 }
 
@@ -1619,7 +1619,7 @@ i/createform
 /// `cols` = one `name|type` per line; lang "rust" or "ts"
 .f/codegen_struct(lang: S, table: S, cols: S) > S {
   nm := pascal(table)
-  n := lattice.nlines(cols)
+  n := ide.nlines(cols)
   k := 0
   c := ""
   t := ""
@@ -1627,8 +1627,8 @@ i/createform
   ?lang=="ts"{
     out := str_concat("export interface ", str_concat(nm, " {\n"))
     @k<n{
-      c = lattice.part(lattice.nth(cols, k), "|", 0)
-      t = lattice.part(lattice.nth(cols, k), "|", 1)
+      c = ide.part(ide.nth(cols, k), "|", 0)
+      t = ide.part(ide.nth(cols, k), "|", 1)
       out = str_concat(out, str_concat("  ", str_concat(c, str_concat(": ", str_concat(ts_type(t), ";\n")))))
       k = k + 1
     }
@@ -1636,9 +1636,9 @@ i/createform
   }
   out2 := str_concat("#[derive(Debug, Clone)]\npub struct ", str_concat(nm, " {\n"))
   @k<n{
-    c = lattice.part(lattice.nth(cols, k), "|", 0)
-    t = lattice.part(lattice.nth(cols, k), "|", 1)
-    f = lattice.lower(c)
+    c = ide.part(ide.nth(cols, k), "|", 0)
+    t = ide.part(ide.nth(cols, k), "|", 1)
+    f = ide.lower(c)
     ?f=="type"{ f = "r#type" }
     ?f=="match"{ f = "r#match" }
     ?f=="ref"{ f = "r#ref" }
@@ -1653,12 +1653,12 @@ i/createform
 
 /// compare the result grid with a golden CSV (comma separated, header first)
 .f/golden_diff(tsv: S, csv: S) > S {
-  tsv = lattice.trim_nl(tsv)
-  csv = lattice.trim_nl(csv)
-  hdr := lattice.nth(tsv, 0)
-  nc := lattice.nparts(hdr, "\t")
-  nr := (lattice.nlines(tsv) - 2)
-  ng := (lattice.nlines(csv) - 1)
+  tsv = ide.trim_nl(tsv)
+  csv = ide.trim_nl(csv)
+  hdr := ide.nth(tsv, 0)
+  nc := ide.nparts(hdr, "\t")
+  nr := (ide.nlines(tsv) - 2)
+  ng := (ide.nlines(csv) - 1)
   ?nr<0{ nr = 0 }
   ?ng<0{ ng = 0 }
   bad := 0
@@ -1670,48 +1670,48 @@ i/createform
   @r<nr{
     c = 0
     @c<nc{
-      got = lattice.part(lattice.nth(tsv, r + 2), "\t", c)
+      got = ide.part(ide.nth(tsv, r + 2), "\t", c)
       exp = ""
-      ?r<ng{ exp = lattice.part(lattice.nth(csv, r + 1), ",", c) }
+      ?r<ng{ exp = ide.part(ide.nth(csv, r + 1), ",", c) }
       ?got!=exp{
         bad = bad + 1
-        ?bad<=40{ out = lattice.joinl(out, str_concat("row ", str_concat(str_int(r), str_concat(" col ", str_concat(lattice.part(hdr, "\t", c), str_concat(": got=", str_concat(got, str_concat(" expected=", exp)))))))) }
+        ?bad<=40{ out = ide.joinl(out, str_concat("row ", str_concat(str_int(r), str_concat(" col ", str_concat(ide.part(hdr, "\t", c), str_concat(": got=", str_concat(got, str_concat(" expected=", exp)))))))) }
       }
       c = c + 1
     }
-    ?r>=ng{ out = lattice.joinl(out, str_concat("row ", str_concat(str_int(r), ": extra in result"))) }
+    ?r>=ng{ out = ide.joinl(out, str_concat("row ", str_concat(str_int(r), ": extra in result"))) }
     r = r + 1
   }
   r = nr
   @r<ng{
     bad = bad + 1
-    ?bad<=40{ out = lattice.joinl(out, str_concat("row ", str_concat(str_int(r), ": missing in result"))) }
+    ?bad<=40{ out = ide.joinl(out, str_concat("row ", str_concat(str_int(r), ": missing in result"))) }
     r = r + 1
   }
   ?bad==0{ ^str_concat("GOLDEN PASS - ", str_concat(str_int(nr), " rows match")) }
-  ^lattice.joinl(str_concat("GOLDEN FAIL - ", str_concat(str_int(bad), " mismatches")), out)
+  ^ide.joinl(str_concat("GOLDEN FAIL - ", str_concat(str_int(bad), " mismatches")), out)
 }
 
 /// pins = one `name|rows` per line
 .f/fanout_assert(pins: S) > S {
-  n := lattice.nlines(pins)
+  n := ide.nlines(pins)
   ?str_len(pins)==0{ ^"fan-out assert: no pinned results (palette: QA: pin this result)" }
-  first := lattice.part(lattice.nth(pins, 0), "|", 1)
+  first := ide.part(ide.nth(pins, 0), "|", 1)
   ok := 1
   out := "== Fan-out rowcount assert =="
   k := 0
   mk := ""
   @k<n{
     mk = "OK"
-    ?lattice.part(lattice.nth(pins, k), "|", 1)!=first{
+    ?ide.part(ide.nth(pins, k), "|", 1)!=first{
       mk = "DIFF"
       ok = 0
     }
-    out = lattice.joinl(out, str_concat("  ", str_concat(lattice.part(lattice.nth(pins, k), "|", 0), str_concat(": ", str_concat(lattice.part(lattice.nth(pins, k), "|", 1), str_concat(" ", mk))))))
+    out = ide.joinl(out, str_concat("  ", str_concat(ide.part(ide.nth(pins, k), "|", 0), str_concat(": ", str_concat(ide.part(ide.nth(pins, k), "|", 1), str_concat(" ", mk))))))
     k = k + 1
   }
-  ?ok==1{ ^lattice.joinl(out, "PASS - all equal") }
-  ^lattice.joinl(out, "FAIL - rowcounts differ")
+  ?ok==1{ ^ide.joinl(out, "PASS - all equal") }
+  ^ide.joinl(out, "FAIL - rowcounts differ")
 }
 
 .f/diagnose_pack(obj: S, explain: S, stats: S, now: S) > S {
@@ -1756,17 +1756,17 @@ i/createform
 
 /// session id from the cursor row: first column named pid / id / session_id / spid / query_id
 .f/session_id(tsv: S, row: I) > S {
-  hdr := lattice.nth(tsv, 0)
-  nc := lattice.nparts(hdr, "\t")
+  hdr := ide.nth(tsv, 0)
+  nc := ide.nparts(hdr, "\t")
   c := 0
   h := ""
   @c<nc{
-    h = lattice.lower(lattice.part(hdr, "\t", c))
-    ?h=="pid"{ ^lattice.part(lattice.nth(tsv, row + 2), "\t", c) }
-    ?h=="id"{ ^lattice.part(lattice.nth(tsv, row + 2), "\t", c) }
-    ?h=="session_id"{ ^lattice.part(lattice.nth(tsv, row + 2), "\t", c) }
-    ?h=="spid"{ ^lattice.part(lattice.nth(tsv, row + 2), "\t", c) }
-    ?h=="query_id"{ ^lattice.part(lattice.nth(tsv, row + 2), "\t", c) }
+    h = ide.lower(ide.part(hdr, "\t", c))
+    ?h=="pid"{ ^ide.part(ide.nth(tsv, row + 2), "\t", c) }
+    ?h=="id"{ ^ide.part(ide.nth(tsv, row + 2), "\t", c) }
+    ?h=="session_id"{ ^ide.part(ide.nth(tsv, row + 2), "\t", c) }
+    ?h=="spid"{ ^ide.part(ide.nth(tsv, row + 2), "\t", c) }
+    ?h=="query_id"{ ^ide.part(ide.nth(tsv, row + 2), "\t", c) }
     c = c + 1
   }
   ^""
@@ -1790,11 +1790,11 @@ i/createform
   ^str_concat("-- ", str_concat(d, " has no server sessions to kill\n"))
 }
 
-.f/last_of(p: S) > S { ^lattice.part(p, ".", lattice.nparts(p, ".") - 1) }
+.f/last_of(p: S) > S { ^ide.part(p, ".", ide.nparts(p, ".") - 1) }
 
 /// `db.schema.table` -> `db.schema` ("" when there is no dot)
 .f/parent_of(p: S) > S {
-  ?lattice.nparts(p, ".")<2{ ^"" }
+  ?ide.nparts(p, ".")<2{ ^"" }
   ^str_slice(p, 0, str_len(p) - str_len(last_of(p)) - 1)
 }
 
@@ -1809,8 +1809,8 @@ i/createform
 .f/qname(d: S, p: S) > S {
   t := last_of(p)
   s := ""
-  n := lattice.nparts(p, ".")
-  ?n>=2{ s = lattice.part(p, ".", n - 2) }
+  n := ide.nparts(p, ".")
+  ?n>=2{ s = ide.part(p, ".", n - 2) }
   ?d=="mysql"{
     ?str_len(s)>0{ ^str_concat("`", str_concat(s, str_concat("`.`", str_concat(t, "`")))) }
     ^str_concat("`", str_concat(t, "`"))
@@ -1852,8 +1852,8 @@ i/createform
 
 /// ASCII histogram of query durations; `msl` = one integer millisecond value per line, newest first
 .f/timing_histogram(msl: S) > S {
-  msl = lattice.trim_nl(msl)
-  n := lattice.nlines(msl)
+  msl = ide.trim_nl(msl)
+  n := ide.nlines(msl)
   ?str_len(msl)==0{ ^"no timed queries yet - run some SQL first" }
   ?n>40{ n = 40 }
   e0 := 10
@@ -1882,7 +1882,7 @@ i/createform
   used := 0
   s := ""
   @k<n{
-    s = lattice.nth(msl, k)
+    s = ide.nth(msl, k)
     ?is_num(s)==1{
       v = json_parse(s)
       ?v>0{
@@ -1931,17 +1931,17 @@ i/createform
   ?c8>top{ top = (c8) }
   ?c9>top{ top = (c9) }
   out := str_concat("query timing - last ", str_concat(str_int(used), " runs (ms)"))
-  out = lattice.joinl(out, hrow("<=10", c0, top))
-  out = lattice.joinl(out, hrow("11-50", c1, top))
-  out = lattice.joinl(out, hrow("51-100", c2, top))
-  out = lattice.joinl(out, hrow("101-250", c3, top))
-  out = lattice.joinl(out, hrow("251-500", c4, top))
-  out = lattice.joinl(out, hrow("501-1000", c5, top))
-  out = lattice.joinl(out, hrow("1001-2500", c6, top))
-  out = lattice.joinl(out, hrow("2501-5000", c7, top))
-  out = lattice.joinl(out, hrow("5001-10000", c8, top))
-  out = lattice.joinl(out, hrow(">10000", c9, top))
-  ^lattice.joinl(out, str_concat("avg ", str_concat(str_int(sum / used), str_concat(" ms, max ", str_concat(str_int(mx), " ms")))))
+  out = ide.joinl(out, hrow("<=10", c0, top))
+  out = ide.joinl(out, hrow("11-50", c1, top))
+  out = ide.joinl(out, hrow("51-100", c2, top))
+  out = ide.joinl(out, hrow("101-250", c3, top))
+  out = ide.joinl(out, hrow("251-500", c4, top))
+  out = ide.joinl(out, hrow("501-1000", c5, top))
+  out = ide.joinl(out, hrow("1001-2500", c6, top))
+  out = ide.joinl(out, hrow("2501-5000", c7, top))
+  out = ide.joinl(out, hrow("5001-10000", c8, top))
+  out = ide.joinl(out, hrow(">10000", c9, top))
+  ^ide.joinl(out, str_concat("avg ", str_concat(str_int(sum / used), str_concat(" ms, max ", str_concat(str_int(mx), " ms")))))
 }
 
 .f/hrow(label: S, c: I, top: I) > S {
@@ -1955,7 +1955,7 @@ i/createform
 
 /// value of `key` inside a plan line, up to the next space or `)`
 .f/plan_field(line: S, key: S) > S {
-  i := lattice.index_of(line, key)
+  i := ide.index_of(line, key)
   ?i<0{ ^"" }
   rest := str_slice(line, i + str_len(key), str_len(line))
   n := str_len(rest)
@@ -1976,19 +1976,19 @@ i/createform
 
 /// text after the last ".." (the end of a cost / time range)
 .f/range_end(s: S) > S {
-  i := lattice.index_of(s, "..")
+  i := ide.index_of(s, "..")
   ?i<0{ ^s }
   ^str_slice(s, i + 2, str_len(s))
 }
 
 .f/before(s: S, sep: S) > S {
-  i := lattice.index_of(s, sep)
+  i := ide.index_of(s, sep)
   ?i<0{ ^s }
   ^str_slice(s, 0, i)
 }
 
 .f/after(s: S, sep: S) > S {
-  i := lattice.index_of(s, sep)
+  i := ide.index_of(s, sep)
   ?i<0{ ^"" }
   ^str_slice(s, i + str_len(sep), str_len(s))
 }
@@ -2007,9 +2007,9 @@ i/createform
 /// node name of a plan line: cut at " (cost=" / " (actual" and drop the "->" arrow
 .f/plan_node(line: S) > S {
   t := str_slice(line, lead(line), str_len(line))
-  i := lattice.index_of(t, " (cost=")
+  i := ide.index_of(t, " (cost=")
   ?i>=0{ t = str_slice(t, 0, i) }
-  j := lattice.index_of(t, " (actual")
+  j := ide.index_of(t, " (actual")
   ?j>=0{ t = str_slice(t, 0, j) }
   ?str_slice(t, 0, 2)=="->"{ t = str_slice(t, 2, str_len(t)) }
   k := 0
@@ -2019,10 +2019,10 @@ i/createform
 
 /// tree view of an EXPLAIN result grid: sqlite (id / parent / detail rows) or text plans (postgres style)
 .f/explain_tree(d: S, tsv: S) > S {
-  tsv = lattice.trim_nl(tsv)
-  n := lattice.nlines(tsv)
+  tsv = ide.trim_nl(tsv)
+  n := ide.nlines(tsv)
   ?n<3{ ^"run Explain first: the grid is empty" }
-  hdr := lattice.nth(tsv, 0)
+  hdr := ide.nth(tsv, 0)
   out := "== Plan tree =="
   r := 2
   ln := ""
@@ -2031,19 +2031,19 @@ i/createform
   k := 0
   nd := 0
   pad := ""
-  ?lattice.part(hdr, "\t", 0)=="id"{
-    ?lattice.part(hdr, "\t", 1)=="parent"{
+  ?ide.part(hdr, "\t", 0)=="id"{
+    ?ide.part(hdr, "\t", 1)=="parent"{
       ids := "|"
       dps := "|"
       @r<n{
-        ln = lattice.nth(tsv, r)
-        par = lattice.part(ln, "\t", 1)
+        ln = ide.nth(tsv, r)
+        par = ide.part(ln, "\t", 1)
         dp = 0
         ?par!="0"{
-          i := lattice.index_of(ids, str_concat("|", str_concat(par, "|")))
-          ?i>=0{ dp = json_parse(lattice.part(dps, "|", lattice.nparts(str_slice(ids, 0, i + 1), "|") - 1)) + 1 }
+          i := ide.index_of(ids, str_concat("|", str_concat(par, "|")))
+          ?i>=0{ dp = json_parse(ide.part(dps, "|", ide.nparts(str_slice(ids, 0, i + 1), "|") - 1)) + 1 }
         }
-        ids = str_concat(ids, str_concat(lattice.part(ln, "\t", 0), "|"))
+        ids = str_concat(ids, str_concat(ide.part(ln, "\t", 0), "|"))
         dps = str_concat(dps, str_concat(str_int(dp), "|"))
         pad = ""
         k = 0
@@ -2051,7 +2051,7 @@ i/createform
           pad = str_concat(pad, "   ")
           k = k + 1
         }
-        out = lattice.joinl(out, str_concat(pad, str_concat("|- ", lattice.part(ln, "\t", 3))))
+        out = ide.joinl(out, str_concat(pad, str_concat("|- ", ide.part(ln, "\t", 3))))
         r = r + 1
       }
       ^out
@@ -2062,23 +2062,23 @@ i/createform
   v := 0
   t := ""
   @r<n{
-    ln = lattice.nth(tsv, r)
-    ?lattice.index_of(ln, "(cost=")>=0{
+    ln = ide.nth(tsv, r)
+    ?ide.index_of(ln, "(cost=")>=0{
       t = range_end(plan_field(ln, "actual time="))
       ?str_len(t)==0{ t = range_end(plan_field(ln, "cost=")) }
       v = fixed(t)
       ?v>mx{ mx = (v) }
-      nodes = lattice.joinl(nodes, str_concat(str_int(lead(ln) / 2), str_concat("|", str_concat(plan_node(ln), str_concat("|", str_concat(t, str_concat("|", str_int(v))))))))
+      nodes = ide.joinl(nodes, str_concat(str_int(lead(ln) / 2), str_concat("|", str_concat(plan_node(ln), str_concat("|", str_concat(t, str_concat("|", str_int(v))))))))
     }
     r = r + 1
   }
-  ?str_len(nodes)==0{ ^lattice.joinl(out, "(no cost lines found: this engine returns a plan the tree view cannot parse)") }
-  nd = lattice.nlines(nodes)
+  ?str_len(nodes)==0{ ^ide.joinl(out, "(no cost lines found: this engine returns a plan the tree view cannot parse)") }
+  nd = ide.nlines(nodes)
   k = 0
   w := 0
   @k<nd{
-    ln = lattice.nth(nodes, k)
-    dp = json_parse(lattice.part(ln, "|", 0))
+    ln = ide.nth(nodes, k)
+    dp = json_parse(ide.part(ln, "|", 0))
     pad = ""
     r = 0
     @r<dp{
@@ -2086,12 +2086,12 @@ i/createform
       r = r + 1
     }
     w = 0
-    ?mx>0{ w = (json_parse(lattice.part(ln, "|", 3)) * 24 / mx) }
+    ?mx>0{ w = (json_parse(ide.part(ln, "|", 3)) * 24 / mx) }
     ?w<1{ w = 1 }
-    out = lattice.joinl(out, str_concat(pad, str_concat("|- ", str_concat(padr(lattice.part(ln, "|", 1), 28), str_concat(" ", str_concat(padr(hashes(w), 24), str_concat(" ", lattice.part(ln, "|", 2))))))))
+    out = ide.joinl(out, str_concat(pad, str_concat("|- ", str_concat(padr(ide.part(ln, "|", 1), 28), str_concat(" ", str_concat(padr(hashes(w), 24), str_concat(" ", ide.part(ln, "|", 2))))))))
     k = k + 1
   }
-  ^lattice.joinl(out, "bars: relative actual time (or estimated cost when there is no ANALYZE)")
+  ^ide.joinl(out, "bars: relative actual time (or estimated cost when there is no ANALYZE)")
 }
 
 .f/all_digits(s: S) > I {
@@ -2099,7 +2099,7 @@ i/createform
   k := 0
   ?n==0{ ^0 }
   @k<n{
-    ?lattice.index_of("0123456789", str_slice(s, k, k + 1))<0{ ^0 }
+    ?ide.index_of("0123456789", str_slice(s, k, k + 1))<0{ ^0 }
     k = k + 1
   }
   ^1
@@ -2129,14 +2129,14 @@ i/createform
   ?str_len(spec)==0{ ^"" }
   col := defcol
   rg := spec
-  ?lattice.index_of(spec, " - ")>=0{
+  ?ide.index_of(spec, " - ")>=0{
     col = ztrim(before(spec, " - "))
     rg = ztrim(after(spec, " - "))
   }
   ?str_len(col)==0{ ^"" }
   c := tr_col(d, col)
-  rg = lattice.lower(rg)
-  ?lattice.index_of(rg, "..")>=0{
+  rg = ide.lower(rg)
+  ?ide.index_of(rg, "..")>=0{
     a := ztrim(before(rg, ".."))
     b := ztrim(after(rg, ".."))
     ?str_len(a)==0{ ^"" }
@@ -2180,17 +2180,17 @@ i/createform
 
 /// first column of the result header that looks like a timestamp
 .f/pick_time_col(tsv: S) > S {
-  hdr := lattice.nth(tsv, 0)
-  nc := lattice.nparts(hdr, "\t")
+  hdr := ide.nth(tsv, 0)
+  nc := ide.nparts(hdr, "\t")
   k := 0
   h := ""
   @k<nc{
-    h = lattice.lower(lattice.part(hdr, "\t", k))
-    ?has(h, "created")==1{ ^lattice.part(hdr, "\t", k) }
-    ?has(h, "_at")==1{ ^lattice.part(hdr, "\t", k) }
-    ?has(h, "time")==1{ ^lattice.part(hdr, "\t", k) }
-    ?has(h, "date")==1{ ^lattice.part(hdr, "\t", k) }
-    ?h=="ts"{ ^lattice.part(hdr, "\t", k) }
+    h = ide.lower(ide.part(hdr, "\t", k))
+    ?has(h, "created")==1{ ^ide.part(hdr, "\t", k) }
+    ?has(h, "_at")==1{ ^ide.part(hdr, "\t", k) }
+    ?has(h, "time")==1{ ^ide.part(hdr, "\t", k) }
+    ?has(h, "date")==1{ ^ide.part(hdr, "\t", k) }
+    ?h=="ts"{ ^ide.part(hdr, "\t", k) }
     k = k + 1
   }
   ^""
@@ -2231,12 +2231,12 @@ i/createform
 .f/roles() > S { ^"admin\neditor\nviewer" }
 
 .f/opt_get(opts: S, key: S) > S {
-  n := lattice.nparts(opts, ";")
+  n := ide.nparts(opts, ";")
   k := 0
   p := str_concat(key, "=")
   e := ""
   @k<n{
-    e = lattice.part(opts, ";", k)
+    e = ide.part(opts, ";", k)
     ?str_slice(e, 0, str_len(p))==p{ ^str_slice(e, str_len(p), str_len(e)) }
     k = k + 1
   }
@@ -2244,10 +2244,10 @@ i/createform
 }
 
 .f/idx_of(list: S, v: S) > I {
-  n := lattice.nlines(list)
+  n := ide.nlines(list)
   k := 0
   @k<n{
-    ?lattice.nth(list, k)==v{ ^k }
+    ?ide.nth(list, k)==v{ ^k }
     k = k + 1
   }
   ^0
@@ -2255,7 +2255,7 @@ i/createform
 
 .f/opts_make(ti: I, ri: I, ssh: S, ca: S, cert: S, key: S) > S {
   o := ""
-  ?ti>0{ o = str_concat("tls=", lattice.nth(tls_modes(), ti)) }
+  ?ti>0{ o = str_concat("tls=", ide.nth(tls_modes(), ti)) }
   ?str_len(ca)>0{
     ?str_len(o)>0{ o = str_concat(o, ";") }
     o = str_concat(o, str_concat("ca=", ca))
@@ -2270,7 +2270,7 @@ i/createform
   }
   ?ri>0{
     ?str_len(o)>0{ o = str_concat(o, ";") }
-    o = str_concat(o, str_concat("role=", lattice.nth(roles(), ri)))
+    o = str_concat(o, str_concat("role=", ide.nth(roles(), ri)))
   }
   ?str_len(ssh)>0{
     ?str_len(o)>0{ o = str_concat(o, ";") }
@@ -2281,7 +2281,7 @@ i/createform
 
 /// 1 for statements that change schema or privileges (blocked for the editor role)
 .f/is_ddl(sql: S) > I {
-  w := lattice.lower(first_word(sql))
+  w := ide.lower(first_word(sql))
   ?w=="create"{ ^1 }
   ?w=="alter"{ ^1 }
   ?w=="drop"{ ^1 }
@@ -2302,10 +2302,10 @@ i/createform
   out := ""
   i := 0
   e := ""
-  n := lattice.nparts(list, sep)
+  n := ide.nparts(list, sep)
   ?n<6{ n = 6 }
   @i<n{
-    e = lattice.part(list, sep, i)
+    e = ide.part(list, sep, i)
     ?i==k{ e = (v) }
     ?i>0{ out = str_concat(out, sep) }
     out = str_concat(out, e)
@@ -2321,9 +2321,9 @@ i/createform
   e := ""
   @i<6{
     e = pad
-    ?i<k{ e = lattice.part(list, sep, i) }
+    ?i<k{ e = ide.part(list, sep, i) }
     ?i>=k{
-      ?i<5{ e = lattice.part(list, sep, i + 1) }
+      ?i<5{ e = ide.part(list, sep, i + 1) }
     }
     ?i>0{ out = str_concat(out, sep) }
     out = str_concat(out, e)
@@ -2374,8 +2374,8 @@ i/createform
 }
 
 .f/path_schema(p: S) > S {
-  n := lattice.nparts(p, ".")
-  ?n>=2{ ^lattice.part(p, ".", n - 2) }
+  n := ide.nparts(p, ".")
+  ?n>=2{ ^ide.part(p, ".", n - 2) }
   ^""
 }
 
@@ -2400,7 +2400,7 @@ i/createform
   nw := ""
   i := 0
   ?kind=="add"{
-    i = lattice.index_of(sp, " ")
+    i = ide.index_of(sp, " ")
     ?i<0{
       col = (sp)
       ty = "TEXT"
@@ -2418,14 +2418,14 @@ i/createform
     ^str_concat("ALTER TABLE ", str_concat(ql, str_concat(" ADD COLUMN ", str_concat(ident_q(d, col), str_concat(" ", str_concat(ty, ";"))))))
   }
   ?kind=="drop"{
-    i = lattice.index_of(sp, " ")
+    i = ide.index_of(sp, " ")
     col = (sp)
     ?i>0{ col = str_slice(sp, 0, i) }
     ?createform.ident_ok(col)==0{ ^"ERR:column name: letters, digits, underscore only" }
     ^str_concat("ALTER TABLE ", str_concat(ql, str_concat(" DROP COLUMN ", str_concat(ident_q(d, col), ";"))))
   }
-  i = lattice.index_of(sp, "=")
-  ?i<0{ i = lattice.index_of(sp, " ") }
+  i = ide.index_of(sp, "=")
+  ?i<0{ i = ide.index_of(sp, " ") }
   ?i<0{ ^"ERR:rename as old=new" }
   col = createform.cftrim(str_slice(sp, 0, i))
   nw = createform.cftrim(str_slice(sp, i + 1, str_len(sp)))
@@ -2483,8 +2483,8 @@ i/createform
 /// ---- EXPLAIN visual: timeline + nested boxes + funnel ----------------------------------------------------------------
 
 .f/explain_boxes(tsv: S) > S {
-  tsv = lattice.trim_nl(tsv)
-  n := lattice.nlines(tsv)
+  tsv = ide.trim_nl(tsv)
+  n := ide.nlines(tsv)
   ?n<3{ ^"run Explain first: the grid is empty" }
   nodes := ""
   mx := 0
@@ -2493,29 +2493,29 @@ i/createform
   ln := ""
   r := 2
   @r<n{
-    ln = lattice.nth(tsv, r)
-    ?lattice.index_of(ln, "(cost=")>=0{
+    ln = ide.nth(tsv, r)
+    ?ide.index_of(ln, "(cost=")>=0{
       t = range_end(plan_field(ln, "actual time="))
       ?str_len(t)==0{ t = range_end(plan_field(ln, "cost=")) }
       v = fixed(t)
       ?v>mx{ mx = (v) }
-      nodes = lattice.joinl(nodes, str_concat(str_int(lead(ln) / 2), str_concat("|", str_concat(plan_node(ln), str_concat("|", str_concat(t, str_concat("|", str_int(v))))))))
+      nodes = ide.joinl(nodes, str_concat(str_int(lead(ln) / 2), str_concat("|", str_concat(plan_node(ln), str_concat("|", str_concat(t, str_concat("|", str_int(v))))))))
     }
     r = r + 1
   }
   ?str_len(nodes)==0{ ^"EXPLAIN visual: no cost lines found (the engine returned a plan this view cannot parse)" }
-  nd := lattice.nlines(nodes)
+  nd := ide.nlines(nodes)
   out := "== EXPLAIN visual: timeline + boxes + funnel =="
-  out = lattice.joinl(out, "")
-  out = lattice.joinl(out, "Timeline (relative actual time or cost):")
+  out = ide.joinl(out, "")
+  out = ide.joinl(out, "Timeline (relative actual time or cost):")
   k := 0
   dp := 0
   pad := ""
   w := 0
   j := 0
   @k<nd{
-    ln = lattice.nth(nodes, k)
-    dp = json_parse(lattice.part(ln, "|", 0))
+    ln = ide.nth(nodes, k)
+    dp = json_parse(ide.part(ln, "|", 0))
     pad = ""
     j = 0
     @j<dp{
@@ -2523,21 +2523,21 @@ i/createform
       j = j + 1
     }
     w = 0
-    ?mx>0{ w = (json_parse(lattice.part(ln, "|", 3)) * 28 / mx) }
+    ?mx>0{ w = (json_parse(ide.part(ln, "|", 3)) * 28 / mx) }
     ?w<1{ w = 1 }
-    out = lattice.joinl(out, str_concat(" ", str_concat(pad, str_concat("+- ", str_concat(padr(lattice.part(ln, "|", 1), 32), str_concat(" ", str_concat(padr(hashes(w), 28), str_concat(" ", lattice.part(ln, "|", 2)))))))))
+    out = ide.joinl(out, str_concat(" ", str_concat(pad, str_concat("+- ", str_concat(padr(ide.part(ln, "|", 1), 32), str_concat(" ", str_concat(padr(hashes(w), 28), str_concat(" ", ide.part(ln, "|", 2)))))))))
     k = k + 1
   }
-  out = lattice.joinl(out, "")
-  out = lattice.joinl(out, "Nested boxes:")
+  out = ide.joinl(out, "")
+  out = ide.joinl(out, "Nested boxes:")
   k = 0
   bw := 0
   ind := ""
   lab := ""
   dash := ""
   @k<nd{
-    ln = lattice.nth(nodes, k)
-    dp = json_parse(lattice.part(ln, "|", 0))
+    ln = ide.nth(nodes, k)
+    dp = json_parse(ide.part(ln, "|", 0))
     bw = (40 - dp * 2)
     ?bw<14{ bw = 14 }
     ind = ""
@@ -2552,15 +2552,15 @@ i/createform
       dash = str_concat(dash, "-")
       j = j + 1
     }
-    lab = str_concat(lattice.part(ln, "|", 1), str_concat("  ", lattice.part(ln, "|", 2)))
+    lab = str_concat(ide.part(ln, "|", 1), str_concat("  ", ide.part(ln, "|", 2)))
     ?str_len(lab)>(bw - 3){ lab = str_slice(lab, 0, bw - 3) }
-    out = lattice.joinl(out, str_concat(ind, str_concat("+", str_concat(dash, "+"))))
-    out = lattice.joinl(out, str_concat(ind, str_concat("| ", str_concat(padr(lab, bw - 1), "|"))))
-    out = lattice.joinl(out, str_concat(ind, str_concat("+", str_concat(dash, "+"))))
+    out = ide.joinl(out, str_concat(ind, str_concat("+", str_concat(dash, "+"))))
+    out = ide.joinl(out, str_concat(ind, str_concat("| ", str_concat(padr(lab, bw - 1), "|"))))
+    out = ide.joinl(out, str_concat(ind, str_concat("+", str_concat(dash, "+"))))
     k = k + 1
   }
-  out = lattice.joinl(out, "")
-  out = lattice.joinl(out, "Funnel (plan depth -> node count):")
+  out = ide.joinl(out, "")
+  out = ide.joinl(out, "Funnel (plan depth -> node count):")
   cnt := 0
   mxc := 1
   d2 := 0
@@ -2568,7 +2568,7 @@ i/createform
     cnt = 0
     k = 0
     @k<nd{
-      ?json_parse(lattice.part(lattice.nth(nodes, k), "|", 0))==d2{ cnt = cnt + 1 }
+      ?json_parse(ide.part(ide.nth(nodes, k), "|", 0))==d2{ cnt = cnt + 1 }
       k = k + 1
     }
     ?cnt>mxc{ mxc = (cnt) }
@@ -2579,13 +2579,13 @@ i/createform
     cnt = 0
     k = 0
     @k<nd{
-      ?json_parse(lattice.part(lattice.nth(nodes, k), "|", 0))==d2{ cnt = cnt + 1 }
+      ?json_parse(ide.part(ide.nth(nodes, k), "|", 0))==d2{ cnt = cnt + 1 }
       k = k + 1
     }
     ?cnt>0{
       w = (cnt * 24 / mxc)
       ?w<1{ w = 1 }
-      out = lattice.joinl(out, str_concat("  d", str_concat(str_int(d2), str_concat(": ", str_concat(hashes(w), str_concat(" (", str_concat(str_int(cnt), ")")))))))
+      out = ide.joinl(out, str_concat("  d", str_concat(str_int(d2), str_concat(": ", str_concat(hashes(w), str_concat(" (", str_concat(str_int(cnt), ")")))))))
     }
     d2 = d2 + 1
   }

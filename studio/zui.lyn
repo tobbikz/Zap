@@ -1,7 +1,7 @@
 m/zui
 i/gui
 i/ui
-i/lattice
+i/ide
 i/zcore
 i/createform
 
@@ -285,8 +285,8 @@ i/createform
   ?kind=="d"{ a = ic_db(a, cv, cx - 7, y + 20, accent_h()) }
   ?kind=="q"{ a = ic_search(a, cv, cx - 6, y + 21, accent_h()) }
   a = tw(a, cv, x, y + 70, w, 1, 14, 600, fg(), title)
-  a = tw(a, cv, x + 12, y + 94, w - 24, 1, 12, 400, dim(), lattice.part(sub, "|", 0))
-  ^tw(a, cv, x + 12, y + 112, w - 24, 1, 12, 400, dim(), lattice.part(sub, "|", 1))
+  a = tw(a, cv, x + 12, y + 94, w - 24, 1, 12, 400, dim(), ide.part(sub, "|", 0))
+  ^tw(a, cv, x + 12, y + 112, w - 24, 1, 12, 400, dim(), ide.part(sub, "|", 1))
 }
 
 /// transient message (bottom right); the caller wraps it in a register-driven group (fade + slide)
@@ -341,7 +341,7 @@ i/createform
 
 /// context menu. `items` = one `label|name|hint` per line (`-` label = separator); clamped into the window
 .f/menu(f: S, cv: I, cw: I, ch: I, x: I, y: I, items: S) > S {
-  nn := lattice.nlines(items)
+  nn := ide.nlines(items)
   mw := 230
   mh := (nn * 26 + 10)
   px := (x)
@@ -358,14 +358,14 @@ i/createform
   ln := ""
   lb := ""
   @k<nn{
-    ln = lattice.nth(items, k)
-    lb = lattice.part(ln, "|", 0)
+    ln = ide.nth(items, k)
+    lb = ide.part(ln, "|", 0)
     iy = (py + 5 + (k * 26))
     ?lb=="-"{ a = hl(a, cv, px + 10, iy + 13, mw - 20) }
     ?lb!="-"{
-      a = hit(a, cv, lattice.part(ln, "|", 1), px + 4, iy, mw - 8, 26, 6)
+      a = hit(a, cv, ide.part(ln, "|", 1), px + 4, iy, mw - 8, 26, 6)
       a = tw(a, cv, px + 16, iy + 6, 0, 0, 12, 400, fg(), lb)
-      a = tw(a, cv, px + mw - 90, iy + 7, 74, 2, 11, 400, faint(), lattice.part(ln, "|", 2))
+      a = tw(a, cv, px + mw - 90, iy + 7, 74, 2, 11, 400, faint(), ide.part(ln, "|", 2))
     }
     k = (k + 1)
   }
@@ -374,7 +374,7 @@ i/createform
 
 /// autocomplete list at (x, y): one candidate per line, `cur` highlighted (`ac.<k>` regions)
 .f/ac_popup(f: S, cv: I, x: I, y: I, items: S, cur: I) > S {
-  nn := lattice.nlines(items)
+  nn := ide.nlines(items)
   aw := 270
   ah := (nn * 24 + 8)
   a := gui.shadow(f, cv, x, y, aw, ah, 10, 16)
@@ -387,7 +387,7 @@ i/createform
     iy = (y + 4 + (k * 24))
     ?k==cur{ a = gui.round(a, cv, x + 4, iy, aw - 8, 24, 6, sel()) }
     a = hit(a, cv, str_concat("ac.", str_int(k)), x + 4, iy, aw - 8, 24, 6)
-    a = tw(a, cv, x + 14, iy + 5, aw - 28, 0, 12, 400, fg(), lattice.nth(items, k))
+    a = tw(a, cv, x + 14, iy + 5, aw - 28, 0, 12, 400, fg(), ide.nth(items, k))
     k = (k + 1)
   }
   ^a
@@ -395,11 +395,11 @@ i/createform
 
 /// command palette: modal at the top centre. items = `label|name|hint` per line, `cur` highlighted, input "pal"
 .f/cmdk(f: S, cv: I, cw: I, ch: I, items: S, cur: I) > S {
-  nn := lattice.nlines(items)
+  nn := ide.nlines(items)
   ?nn>8{ nn = 8 }
   pw := 560
   ph := (nn * 34 + 64)
-  ?lattice.nlines(items)==0{ ph = 104 }
+  ?ide.nlines(items)==0{ ph = 104 }
   px := ((cw - pw) / 2)
   py := 84
   a := gui.region(f, cv, "scrim", 0, 0, cw, ch, "area")
@@ -422,12 +422,12 @@ i/createform
   iy := 0
   ln := ""
   @k<nn{
-    ln = lattice.nth(items, k)
+    ln = ide.nth(items, k)
     iy = (py + 58 + (k * 34))
     ?k==cur{ a = gui.round(a, cv, px + 6, iy, pw - 12, 32, 8, sel()) }
     a = hit(a, cv, str_concat("pal.", str_int(k)), px + 6, iy, pw - 12, 32, 8)
-    a = tw(a, cv, px + 20, iy + 8, pw - 160, 0, 13, 500, fg(), lattice.part(ln, "|", 0))
-    a = tw(a, cv, px + pw - 140, iy + 9, 120, 2, 11, 400, faint(), lattice.part(ln, "|", 2))
+    a = tw(a, cv, px + 20, iy + 8, pw - 160, 0, 13, 500, fg(), ide.part(ln, "|", 0))
+    a = tw(a, cv, px + pw - 140, iy + 9, 120, 2, 11, 400, faint(), ide.part(ln, "|", 2))
     k = (k + 1)
   }
   ^a
@@ -476,12 +476,12 @@ i/createform
   px := ((cw - pw) / 2)
   py := ((ch - ph) / 2)
   ?py<8{ py = 8 }
-  csel := json_parse(lattice.part(dlg, "|", 0))
-  cdrv := json_parse(lattice.part(dlg, "|", 1))
-  ctls := json_parse(lattice.part(dlg, "|", 2))
-  crl := json_parse(lattice.part(dlg, "|", 3))
-  msg := lattice.part(dlg, "|", 4)
-  dn := lattice.nth(lattice.drivers(), cdrv)
+  csel := json_parse(ide.part(dlg, "|", 0))
+  cdrv := json_parse(ide.part(dlg, "|", 1))
+  ctls := json_parse(ide.part(dlg, "|", 2))
+  crl := json_parse(ide.part(dlg, "|", 3))
+  msg := ide.part(dlg, "|", 4)
+  dn := ide.nth(ide.drivers(), cdrv)
   a := gui.rect(f, cv, 0, 0, cw, ch, "#00000080")
   a = gui.region(a, cv, "scrim", 0, 0, cw, ch, "area")
   a = gui.shadow(a, cv, px, py, pw, ph, 14, 28)
@@ -492,24 +492,24 @@ i/createform
   a = tbtn(a, cv, "cfclose", px + pw - 44, py + 10, 30, 28, "x")
   a = hl(a, cv, px, py + 48, pw)
   a = vl(a, cv, px + 214, py + 48, ph - 48)
-  nn := lattice.nlines(cl)
+  nn := ide.nlines(cl)
   k := 0
   ln := ""
   ry := 0
   ac := 0
   a = gui.rect(a, cv, px + 1, py + 49, 213, ph - 49, pnl2())
   @k<nn{
-    ln = lattice.nth(cl, k)
+    ln = ide.nth(cl, k)
     ry = (py + 58 + (k * 34))
     ac = 0
-    ?lattice.part(ln, "|", 7)=="1"{ ac = 1 }
+    ?ide.part(ln, "|", 7)=="1"{ ac = 1 }
     ?csel==k{ a = gui.round(a, cv, px + 8, ry, 198, 30, 7, sel()) }
     a = hit(a, cv, str_concat("cn.", str_int(k)), px + 8, ry, 198, 30, 7)
     ?ac==1{ a = gui.circle(a, cv, px + 20, ry + 15, 4, green()) }
     ?ac==0{ a = gui.circle(a, cv, px + 20, ry + 15, 3, faint()) }
-    a = tw(a, cv, px + 32, ry + 5, 120, 0, 12, 500, fg(), lattice.part(ln, "|", 0))
-    a = tw(a, cv, px + 32, ry + 18, 120, 0, 10, 400, faint(), lattice.part(ln, "|", 1))
-    ?lattice.part(ln, "|", 9)=="1"{ a = tw(a, cv, px + 186, ry + 6, 14, 1, 12, 700, amber(), "*") }
+    a = tw(a, cv, px + 32, ry + 5, 120, 0, 12, 500, fg(), ide.part(ln, "|", 0))
+    a = tw(a, cv, px + 32, ry + 18, 120, 0, 10, 400, faint(), ide.part(ln, "|", 1))
+    ?ide.part(ln, "|", 9)=="1"{ a = tw(a, cv, px + 186, ry + 6, 14, 1, 12, 700, amber(), "*") }
     k = (k + 1)
   }
   a = pbtn(a, cv, "cnnew", px + 12, py + ph - 44, 190, 30, accent(), accent_h(), accent_p())
@@ -528,26 +528,26 @@ i/createform
     a = hit(a, cv, str_concat("cd.", str_int(k)), dx, dy, 60, 26, 7)
     ?cdrv==k{
       a = gui.round(a, cv, dx, dy, 60, 26, 7, accent())
-      a = tw(a, cv, dx, dy + 6, 60, 1, 10, 600, "#ffffff", lattice.drv_label(lattice.nth(lattice.drivers(), k)))
+      a = tw(a, cv, dx, dy + 6, 60, 1, 10, 600, "#ffffff", ide.drv_label(ide.nth(ide.drivers(), k)))
     }
     ?cdrv!=k{
       a = outline(a, cv, dx, dy, 60, 26, 7, rulec())
-      a = tw(a, cv, dx, dy + 6, 60, 1, 10, 500, dim(), lattice.drv_label(lattice.nth(lattice.drivers(), k)))
+      a = tw(a, cv, dx, dy + 6, 60, 1, 10, 500, dim(), ide.drv_label(ide.nth(ide.drivers(), k)))
     }
     k = (k + 1)
   }
-  ?lattice.is_file_drv(dn)==1{
+  ?ide.is_file_drv(dn)==1{
     a = cap(a, cv, fx, py + 208, "Database file")
     a = input(a, cv, "cf_file", fx, py + 226, fw - 90, 28, "/path/to/file.db")
     a = tbtn(a, cv, "cfbrowse", fx + fw - 82, py + 226, 82, 28, "Browse…")
     a = cap(a, cv, fx, py + 268, "Role")
-    a = tbtn(a, cv, "cdrole", fx, py + 286, 150, 28, str_concat("Role: ", lattice.nth(zcore.roles(), crl)))
+    a = tbtn(a, cv, "cdrole", fx, py + 286, 150, 28, str_concat("Role: ", ide.nth(zcore.roles(), crl)))
   }
-  ?lattice.is_file_drv(dn)==0{
-    a = cap(a, cv, fx, py + 208, lattice.host_label(dn))
+  ?ide.is_file_drv(dn)==0{
+    a = cap(a, cv, fx, py + 208, ide.host_label(dn))
     a = input(a, cv, "cf_host", fx, py + 226, fw - 120, 28, "127.0.0.1")
     a = cap(a, cv, fx + fw - 110, py + 208, "Port")
-    a = input(a, cv, "cf_port", fx + fw - 110, py + 226, 110, 28, lattice.default_port(dn))
+    a = input(a, cv, "cf_port", fx + fw - 110, py + 226, 110, 28, ide.default_port(dn))
     ?dn!="lattice"{
       a = cap(a, cv, fx, py + 268, "Database")
       a = input(a, cv, "cf_db", fx, py + 286, (fw / 2) - 6, 28, "database")
@@ -556,8 +556,8 @@ i/createform
       a = cap(a, cv, fx, py + 328, "Password / token")
       a = input_pw(a, cv, "cf_pass", fx, py + 346, (fw / 2) - 6, 28, "(unchanged when empty)")
       a = cap(a, cv, fx, py + 388, "TLS / role / SSH tunnel")
-      a = tbtn(a, cv, "cdtls", fx, py + 406, 150, 28, str_concat("TLS: ", lattice.nth(zcore.tls_modes(), ctls)))
-      a = tbtn(a, cv, "cdrole", fx + 156, py + 406, 120, 28, str_concat("Role: ", lattice.nth(zcore.roles(), crl)))
+      a = tbtn(a, cv, "cdtls", fx, py + 406, 150, 28, str_concat("TLS: ", ide.nth(zcore.tls_modes(), ctls)))
+      a = tbtn(a, cv, "cdrole", fx + 156, py + 406, 120, 28, str_concat("Role: ", ide.nth(zcore.roles(), crl)))
       a = input(a, cv, "cf_ssh", fx + 282, py + 406, fw - 282, 28, "ssh [-p 22 -i key] user@bastion  (empty = no tunnel)")
       a = cap(a, cv, fx, py + 446, "CA certificate / client certificate / client key  (PEM paths; mutual TLS needs cert + key)")
       cw3 := ((fw - 12) / 3)
@@ -574,7 +574,7 @@ i/createform
   a = tbtn(a, cv, "cfdup", fx + 204, by, 56, 30, "Copy")
   pinl := "Pin"
   ?csel>0{
-    ?lattice.part(lattice.nth(cl, csel), "|", 9)=="1"{ pinl = "Unpin" }
+    ?ide.part(ide.nth(cl, csel), "|", 9)=="1"{ pinl = "Unpin" }
   }
   a = tbtn(a, cv, "cfpin", fx + 264, by, 62, 30, pinl)
   a = pbtn(a, cv, "cfconn", fx + fw - 116, by, 116, 30, accent(), accent_h(), accent_p())
@@ -617,11 +617,11 @@ i/createform
   px := ((cw - pw) / 2)
   py := ((ch - ph) / 2)
   ?py<8{ py = 8 }
-  kind := json_parse(lattice.part(fo, "|", 0))
-  preset := json_parse(lattice.part(fo, "|", 1))
-  fl := lattice.part(fo, "|", 2)
-  d := lattice.part(fo, "|", 3)
-  msg := lattice.part(fo, "|", 4)
+  kind := json_parse(ide.part(fo, "|", 0))
+  preset := json_parse(ide.part(fo, "|", 1))
+  fl := ide.part(fo, "|", 2)
+  d := ide.part(fo, "|", 3)
+  msg := ide.part(fo, "|", 4)
   a := gui.rect(f, cv, 0, 0, cw, ch, "#00000080")
   a = gui.region(a, cv, "scrim", 0, 0, cw, ch, "area")
   a = gui.shadow(a, cv, px, py, pw, ph, 14, 28)
@@ -651,27 +651,27 @@ i/createform
   fw := (pw - 198 - 18)
   hw := ((fw - 12) / 2)
   sl := createform.slot_labels(d, kind)
-  ns := lattice.nlines(sl)
+  ns := ide.nlines(sl)
   i := 0
   ix := 0
   iy := 0
   @i<ns{
     ix = fx + ((i - ((i / 2) * 2)) * (hw + 12))
     iy = (py + 58 + ((i / 2) * 50))
-    a = cap(a, cv, ix, iy, lattice.nth(sl, i))
-    ?lattice.nth(sl, i)=="Password"{ a = input_pw(a, cv, str_concat("cf", str_int(i)), ix, iy + 16, hw, 28, "") }
-    ?lattice.nth(sl, i)!="Password"{ a = input(a, cv, str_concat("cf", str_int(i)), ix, iy + 16, hw, 28, "") }
+    a = cap(a, cv, ix, iy, ide.nth(sl, i))
+    ?ide.nth(sl, i)=="Password"{ a = input_pw(a, cv, str_concat("cf", str_int(i)), ix, iy + 16, hw, 28, "") }
+    ?ide.nth(sl, i)!="Password"{ a = input(a, cv, str_concat("cf", str_int(i)), ix, iy + 16, hw, 28, "") }
     i = (i + 1)
   }
   y := (py + 58 + (((ns + 1) / 2) * 50))
   tl := createform.toggle_labels(d, kind)
   nt := 0
-  ?str_len(tl)>0{ nt = lattice.nlines(tl) }
+  ?str_len(tl)>0{ nt = ide.nlines(tl) }
   i = 0
   @i<nt{
     ix = fx + ((i - ((i / 5) * 5)) * ((fw / 5)))
     iy = (y + ((i / 5) * 28))
-    a = pill(a, cv, str_concat("cft.", str_int(i)), ix, iy, (fw / 5) - 6, 24, json_parse(str_slice(fl, i, i + 1)), lattice.nth(tl, i))
+    a = pill(a, cv, str_concat("cft.", str_int(i)), ix, iy, (fw / 5) - 6, 24, json_parse(str_slice(fl, i, i + 1)), ide.nth(tl, i))
     i = (i + 1)
   }
   ?nt>0{ y = (y + (((nt + 4) / 5) * 28) + 6) }
@@ -708,21 +708,21 @@ i/createform
     a = tw(a, cv, fx + 400, y, 100, 0, 10, 600, faint(), "DEFAULT")
     a = tw(a, cv, fx + 506, y, 100, 0, 10, 600, faint(), "REFERENCES t(col)")
     y = (y + 16)
-    nr := lattice.nlines(fc)
+    nr := ide.nlines(fc)
     ?str_len(fc)==0{ nr = 0 }
     i = 0
     rr := ""
     rs := ""
     @i<nr{
-      rr = lattice.nth(fc, i)
+      rr = ide.nth(fc, i)
       rs = str_int(i)
       iy = (y + (i * 28))
       a = input(a, cv, str_concat("cc.n.", rs), fx, iy, 120, 24, "")
-      a = tbtn(a, cv, str_concat("cc.t.", rs), fx + 126, iy, 110, 24, lattice.part(rr, "|", 1))
-      a = pill(a, cv, str_concat("cc.nn.", rs), fx + 242, iy, 34, 24, json_parse(lattice.part(rr, "|", 2)), "NN")
-      a = pill(a, cv, str_concat("cc.pk.", rs), fx + 280, iy, 34, 24, json_parse(lattice.part(rr, "|", 3)), "PK")
-      a = pill(a, cv, str_concat("cc.id.", rs), fx + 318, iy, 34, 24, json_parse(lattice.part(rr, "|", 4)), "ID")
-      a = pill(a, cv, str_concat("cc.uq.", rs), fx + 356, iy, 34, 24, json_parse(lattice.part(rr, "|", 5)), "UQ")
+      a = tbtn(a, cv, str_concat("cc.t.", rs), fx + 126, iy, 110, 24, ide.part(rr, "|", 1))
+      a = pill(a, cv, str_concat("cc.nn.", rs), fx + 242, iy, 34, 24, json_parse(ide.part(rr, "|", 2)), "NN")
+      a = pill(a, cv, str_concat("cc.pk.", rs), fx + 280, iy, 34, 24, json_parse(ide.part(rr, "|", 3)), "PK")
+      a = pill(a, cv, str_concat("cc.id.", rs), fx + 318, iy, 34, 24, json_parse(ide.part(rr, "|", 4)), "ID")
+      a = pill(a, cv, str_concat("cc.uq.", rs), fx + 356, iy, 34, 24, json_parse(ide.part(rr, "|", 5)), "UQ")
       a = input(a, cv, str_concat("cc.d.", rs), fx + 400, iy, 100, 24, "")
       a = input(a, cv, str_concat("cc.f.", rs), fx + 506, iy, 100, 24, "")
       a = tbtn(a, cv, str_concat("cc.x.", rs), fx + 612, iy, 26, 24, "x")

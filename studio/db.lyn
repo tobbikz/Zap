@@ -552,9 +552,9 @@ f/job_cancel(c0:L[S])>S/io,fs{
   ?d=="mssql"{q=str_join(["SET NOCOUNT ON; DECLARE @s nvarchar(max) = N''; SELECT @s = @s + N'KILL ' + CAST(r.session_id AS nvarchar(10)) + N'; ' FROM sys.dm_exec_requests r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t WHERE t.text LIKE N'%zapjob-",tag,"%' AND r.session_id <> @@SPID; EXEC(@s)"],"")}
   ?d=="chhttp"{q=str_join(["KILL QUERY WHERE query_id = 'zapjob-",tag,"' ASYNC"],"")}
   ?str_contains(" mssql chhttp ",str_join([" ",d," "],""))==true{
-    k:=sys.join(j,"kill.sql")
-    t:=write_file(k,q)
-    a=drive.engine(c,["sql",k],false)
+    /// this one is not the query to stop
+    t:=ffi_call(ffi_sym(0,"unsetenv"),["ZAP_JOB_TAG"])
+    a=drive.engine(c,"sql",q)
   }
   r:=0
   ?pid!=""{r=ffi_int(ffi_sym(0,"kill"),[0-json_parse(pid),15])}
@@ -782,9 +782,9 @@ f/dump(c:L[S],to:S,only:B)>S/io,fs{
   ?d!="postgres"{?d!="sqlite"{?get(c,4)==""{^"select a database first (connection database field)"}}}
   a:=["1",""]
   ?tool=="mssql"{
-    more:=["dump",to]
-    ?only==true{more=push(more,"schema")}
-    a=drive.engine(c,more,true)
+    w:="dump"
+    ?only==true{w="dump_schema"}
+    a=drive.engine(c,w,to)
     ?get(a,0)=="0"{^str_trim(get(a,1))}
     ^str_join(["dump failed (exit ",get(a,0),"): ",str_slice(get(a,1),0,400)],"")
   }
@@ -831,7 +831,7 @@ f/restore(c:L[S],from:S)>S/io,fs{
   ?d=="sqlite"{tool="sqlite3"}
   ?d=="postgres"{tool="psql"}
   ?d=="mysql"{tool="mysql"}
-  ?d=="mssql"{a=drive.engine(c,["restore",from],true)}:{
+  ?d=="mssql"{a=drive.engine(c,"restore",from)}:{
     ?tool==""{^str_join(["restore is available for sqlite, postgres, mysql and mssql (driver: ",d,")"],"")}
     ?client(tool)==""{^missing(tool,d)}
     ?d=="sqlite"{a=proc.run(["sqlite3",get(c,7)],[],read_file(from),0)}
@@ -1215,7 +1215,7 @@ f/run(w:S,a:L[S])>I/io,fs{
     ^0
   }
   ?w=="browse"{
-    ?drive.is_eng(c)==true{^say(str_trim(get(drive.engine(c,["browse",x],false),1)))}
+    ?drive.is_eng(c)==true{^say(str_trim(get(drive.engine(c,"browse",x),1)))}
     ^0
   }
   ?w=="data_compare"{^say(compare(c,x,y))}

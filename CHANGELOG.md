@@ -22,8 +22,12 @@ Zap Studio as a **Lyn application**: product logic in `app/**/*.lyn`, language +
 - `lattice.sh`, `structure.sh` and `tools.sh` are `studio/db.lyn`, `drive.lyn`, `table.lyn` and `tools.lyn`: no shell, `jq`, `awk` or `sed` behind the window.
 - CSV and TSV values with zeros in front (`007`) stay as they are; before they were shown as `7`.
 
+- `engines.py` is `studio/engines.lyn` and `studio/mssql.lyn`: Lyn speaks Redis, MongoDB and HTTP itself. TLS still goes through `studio/tls_pipe.py`.
+- `studio/lattice.lyn` is `studio/ide.lyn`: it serves every database, not only Lattice.
+
 ### Fixed
 
+- MongoDB: the server has to prove that it knows the password too.
 - Whole numbers above 2^53 are shown as the database has them (9007199254740993 was shown as 9007199254740992).
 - The file of saved connections, which holds passwords, could become readable by others after deleting a connection.
 - The audit log could keep the end of a password that has a quote in it.

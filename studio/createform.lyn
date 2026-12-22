@@ -1,5 +1,5 @@
 m/createform
-i/lattice
+i/ide
 
 /// Create-object form (ported from the Rust Zap create_dialect.rs / create_object_form.rs) with column constraints:
 /// types per driver, NOT NULL / PRIMARY KEY (composite) / identity / UNIQUE / DEFAULT / FOREIGN KEY.
@@ -190,24 +190,24 @@ i/lattice
 /// next / previous type name in the driver's list
 .f/cycle_type(d: S, t: S, fwd: I) > S {
   tl := types(d)
-  n := lattice.nparts(tl, " ")
+  n := ide.nparts(tl, " ")
   i := 0
   k := 0
   @k<n{
-    ?lattice.lower(lattice.part(tl, " ", k))==lattice.lower(t){ i = (k) }
+    ?ide.lower(ide.part(tl, " ", k))==ide.lower(t){ i = (k) }
     k = k + 1
   }
   ?fwd==1{ i = i + 1 }
   ?fwd==0{ i = (i + n - 1) }
   ?i>=n{ i = (i - n) }
-  ^lattice.part(tl, " ", i)
+  ^ide.part(tl, " ", i)
 }
 
 /// two seed columns: id (PK, identity, NOT NULL) and name (NOT NULL text)
 .f/seed_cols(d: S) > S {
   tl := types(d)
-  id := lattice.part(tl, " ", 0)
-  nm := lattice.part(tl, " ", 3)
+  id := ide.part(tl, " ", 0)
+  nm := ide.part(tl, " ", 3)
   ?d=="mysql"{ nm = "VARCHAR(255)" }
   ?d=="mssql"{ nm = "nvarchar(255)" }
   ?d=="sqlite"{ nm = "TEXT" }
@@ -256,11 +256,11 @@ i/lattice
 
 /// SQL string-literal content: ' doubled
 .f/sqs(s: S) > S {
-  n := lattice.nparts(s, "'")
-  out := lattice.part(s, "'", 0)
+  n := ide.nparts(s, "'")
+  out := ide.part(s, "'", 0)
   k := 1
   @k<n{
-    out = str_concat(out, str_concat("''", lattice.part(s, "'", k)))
+    out = str_concat(out, str_concat("''", ide.part(s, "'", k)))
     k = k + 1
   }
   ^out
@@ -273,7 +273,7 @@ i/lattice
   @go==1{
     go = 0
     ?a<b{
-      ?lattice.index_of(" \t\n", str_slice(s, a, a + 1))>=0{
+      ?ide.index_of(" \t\n", str_slice(s, a, a + 1))>=0{
         a = a + 1
         go = 1
       }
@@ -283,7 +283,7 @@ i/lattice
   @go==1{
     go = 0
     ?b>a{
-      ?lattice.index_of(" \t\n", str_slice(s, b - 1, b))>=0{
+      ?ide.index_of(" \t\n", str_slice(s, b - 1, b))>=0{
         b = b - 1
         go = 1
       }
@@ -301,9 +301,9 @@ i/lattice
   ?n==0{ ^0 }
   @i<n{
     ch = str_slice(s, i, i + 1)
-    ?lattice.index_of(ok, ch)<0{
+    ?ide.index_of(ok, ch)<0{
       ?i==0{ ^0 }
-      ?lattice.index_of("0123456789", ch)<0{ ^0 }
+      ?ide.index_of("0123456789", ch)<0{ ^0 }
     }
     i = i + 1
   }
@@ -312,7 +312,7 @@ i/lattice
 
 .f/is_plain(s: S) > I {
   ?ident_ok(s)==0{ ^0 }
-  ?lattice.lower(s)!=s{ ^0 }
+  ?ide.lower(s)!=s{ ^0 }
   ^1
 }
 
@@ -344,15 +344,15 @@ i/lattice
   @i<n{
     ch = str_slice(s, i, i + 1)
     ?ch==","{
-      ?str_len(cur)>0{ out = lattice.joinl(out, cur) }
+      ?str_len(cur)>0{ out = ide.joinl(out, cur) }
       cur = ""
     }
     ?ch==" "{
-      ?str_len(cur)>0{ out = lattice.joinl(out, cur) }
+      ?str_len(cur)>0{ out = ide.joinl(out, cur) }
       cur = ""
     }
     ?ch==";"{
-      ?str_len(cur)>0{ out = lattice.joinl(out, cur) }
+      ?str_len(cur)>0{ out = ide.joinl(out, cur) }
       cur = ""
     }
     ?ch!=","{
@@ -362,14 +362,14 @@ i/lattice
     }
     i = i + 1
   }
-  ?str_len(cur)>0{ out = lattice.joinl(out, cur) }
+  ?str_len(cur)>0{ out = ide.joinl(out, cur) }
   ^out
 }
 
 /// foreign-key target `tbl(col)`, `schema.tbl(col)` or `tbl.col` -> `tbl(col)` form with quoting; "" when unusable
 .f/fk_target(d: S, fk: S) > S {
   t := cftrim(fk)
-  p := lattice.index_of(t, "(")
+  p := ide.index_of(t, "(")
   nm := ""
   cl := ""
   n := 0
@@ -380,15 +380,15 @@ i/lattice
     cl = str_slice(t, p + 1, str_len(t) - 1)
   }
   ?p<0{
-    n = lattice.nparts(t, ".")
+    n = ide.nparts(t, ".")
     ?n<2{ ^"" }
-    cl = lattice.part(t, ".", n - 1)
+    cl = ide.part(t, ".", n - 1)
     nm = str_slice(t, 0, str_len(t) - str_len(cl) - 1)
   }
-  n = lattice.nparts(nm, ".")
-  tb = lattice.part(nm, ".", n - 1)
+  n = ide.nparts(nm, ".")
+  tb = ide.part(nm, ".", n - 1)
   sc = ""
-  ?n>=2{ sc = lattice.part(nm, ".", n - 2) }
+  ?n>=2{ sc = ide.part(nm, ".", n - 2) }
   ?ident_ok(tb)==0{ ^"" }
   ?ident_ok(cl)==0{ ^"" }
   ?str_len(sc)>0{
@@ -400,13 +400,13 @@ i/lattice
 
 /// one column definition line (without the trailing comma); `npk` = number of PK columns (>1 means a table-level key)
 .f/col_frag(d: S, c: S, npk: I) > S {
-  nm := cftrim(lattice.part(c, "|", 0))
-  ty := cftrim(lattice.part(c, "|", 1))
-  nn := lattice.part(c, "|", 2)
-  pk := lattice.part(c, "|", 3)
-  idn := lattice.part(c, "|", 4)
-  uq := lattice.part(c, "|", 5)
-  df := cftrim(lattice.part(c, "|", 6))
+  nm := cftrim(ide.part(c, "|", 0))
+  ty := cftrim(ide.part(c, "|", 1))
+  nn := ide.part(c, "|", 2)
+  pk := ide.part(c, "|", 3)
+  idn := ide.part(c, "|", 4)
+  uq := ide.part(c, "|", 5)
+  df := cftrim(ide.part(c, "|", 6))
   ?str_len(nm)==0{ ^err("column name required") }
   ?ident_ok(nm)==0{ ^err(str_concat("bad column name: ", nm)) }
   ?str_len(ty)==0{ ^err(str_concat("column type required for ", nm)) }
@@ -417,7 +417,7 @@ i/lattice
   s := str_concat(nq, str_concat(" ", ty))
   ?d=="clickhouse"{
     ?nn!="1"{
-      ?lattice.index_of(lattice.lower(ty), "nullable(")!=0{ s = str_concat(nq, str_concat(" Nullable(", str_concat(ty, ")"))) }
+      ?ide.index_of(ide.lower(ty), "nullable(")!=0{ s = str_concat(nq, str_concat(" Nullable(", str_concat(ty, ")"))) }
     }
     ?str_len(df)>0{ s = str_concat(s, str_concat(" DEFAULT ", df)) }
     ^s
@@ -480,9 +480,9 @@ i/lattice
   out := ""
   k := 0
   ln := ""
-  @k<lattice.nlines(cols){
-    ln = lattice.nth(cols, k)
-    ?lattice.part(ln, "|", 4)=="1"{ out = str_concat(out, str_concat("CREATE SEQUENCE IF NOT EXISTS ", str_concat(dk_seq_name(nm, sch, lattice.part(ln, "|", 0)), ";\n"))) }
+  @k<ide.nlines(cols){
+    ln = ide.nth(cols, k)
+    ?ide.part(ln, "|", 4)=="1"{ out = str_concat(out, str_concat("CREATE SEQUENCE IF NOT EXISTS ", str_concat(dk_seq_name(nm, sch, ide.part(ln, "|", 0)), ";\n"))) }
     k = k + 1
   }
   ^out
@@ -492,9 +492,9 @@ i/lattice
   out := ""
   k := 0
   ln := ""
-  @k<lattice.nlines(cols){
-    ln = lattice.nth(cols, k)
-    ?lattice.part(ln, "|", 4)=="1"{ ln = set_field(set_field(ln, 4, "0"), 6, str_concat("nextval('", str_concat(dk_seq_name(nm, sch, lattice.part(ln, "|", 0)), "')"))) }
+  @k<ide.nlines(cols){
+    ln = ide.nth(cols, k)
+    ?ide.part(ln, "|", 4)=="1"{ ln = set_field(set_field(ln, 4, "0"), 6, str_concat("nextval('", str_concat(dk_seq_name(nm, sch, ide.part(ln, "|", 0)), "')"))) }
     ?k>0{ out = str_concat(out, "\n") }
     out = str_concat(out, ln)
     k = k + 1
@@ -509,17 +509,17 @@ i/lattice
   ln := ""
   f := ""
   g := ""
-  @k<lattice.nlines(cols){
-    ln = lattice.nth(cols, k)
-    f = cftrim(lattice.part(ln, "|", 7))
+  @k<ide.nlines(cols){
+    ln = ide.nth(cols, k)
+    f = cftrim(ide.part(ln, "|", 7))
     ?str_len(f)>0{
       ?d=="clickhouse"{ ^err("foreign keys are not supported on clickhouse") }
       ?d=="chhttp"{ ^err("foreign keys are not supported on clickhouse") }
       ?d=="bigquery"{ ^err("foreign keys are not supported on bigquery") }
       ?d=="trino"{ ^err("foreign keys are not supported on trino") }
       g = fk_target(d, f)
-      ?str_len(g)==0{ ^err(str_concat("foreign key of ", str_concat(cftrim(lattice.part(ln, "|", 0)), ": use table(column)"))) }
-      out = str_concat(out, str_concat(",\n  FOREIGN KEY (", str_concat(q(d, cftrim(lattice.part(ln, "|", 0))), str_concat(") REFERENCES ", g))))
+      ?str_len(g)==0{ ^err(str_concat("foreign key of ", str_concat(cftrim(ide.part(ln, "|", 0)), ": use table(column)"))) }
+      out = str_concat(out, str_concat(",\n  FOREIGN KEY (", str_concat(q(d, cftrim(ide.part(ln, "|", 0))), str_concat(") REFERENCES ", g))))
     }
     k = k + 1
   }
@@ -528,7 +528,7 @@ i/lattice
 
 /// CREATE TABLE ... ; `grants` is an extra SQL tail
 .f/emit_table(d: S, nm: S, sch: S, owner: S, grantee: S, preset: I, cols: S) > S {
-  nc := lattice.nlines(cols)
+  nc := ide.nlines(cols)
   ?str_len(cols)==0{ ^err("add at least one column") }
   ?nc<1{ ^err("add at least one column") }
   needs := 1
@@ -547,8 +547,8 @@ i/lattice
   k := 0
   ln := ""
   @k<nc{
-    ln = lattice.nth(cols, k)
-    ?lattice.part(ln, "|", 3)=="1"{ npk = npk + 1 }
+    ln = ide.nth(cols, k)
+    ?ide.part(ln, "|", 3)=="1"{ npk = npk + 1 }
     k = k + 1
   }
   parts := ""
@@ -561,14 +561,14 @@ i/lattice
   }
   k = 0
   @k<nc{
-    ln = lattice.nth(cols, k)
+    ln = ide.nth(cols, k)
     fr = col_frag(d, ln, npk)
     ?str_slice(fr, 0, 4)=="ERR:"{ ^fr }
     ?str_len(parts)>0{ parts = str_concat(parts, ",\n  ") }
     parts = str_concat(parts, fr)
-    ?lattice.part(ln, "|", 3)=="1"{
+    ?ide.part(ln, "|", 3)=="1"{
       ?str_len(pkl)>0{ pkl = str_concat(pkl, ", ") }
-      pkl = str_concat(pkl, q(d, cftrim(lattice.part(ln, "|", 0))))
+      pkl = str_concat(pkl, q(d, cftrim(ide.part(ln, "|", 0))))
     }
     k = k + 1
   }
@@ -677,16 +677,16 @@ i/lattice
 /// the full emitter. v = slot lines (see slot_labels), body = multi-line text, fl = toggle bits as "0101..", cols = column lines
 .f/emit(d: S, k: I, v: S, body: S, fl: S, preset: I, cols: S) > S {
   ?supports(d, k)==0{ ^err(str_concat(kind_name(k), str_concat(" is not supported on ", d))) }
-  nm := cftrim(lattice.nth(v, 0))
+  nm := cftrim(ide.nth(v, 0))
   ?str_len(nm)==0{ ^err("name is required") }
   ?k!=7{
     ?ident_ok(nm)==0{ ^err("name: letters, digits, underscore only") }
   }
-  s1 := cftrim(lattice.nth(v, 1))
-  s2 := cftrim(lattice.nth(v, 2))
-  s3 := cftrim(lattice.nth(v, 3))
-  s4 := cftrim(lattice.nth(v, 4))
-  s5 := cftrim(lattice.nth(v, 5))
+  s1 := cftrim(ide.nth(v, 1))
+  s2 := cftrim(ide.nth(v, 2))
+  s3 := cftrim(ide.nth(v, 3))
+  s4 := cftrim(ide.nth(v, 4))
+  s5 := cftrim(ide.nth(v, 5))
   bd := cftrim(body)
   ?k==0{
     ?str_len(s2)>0{
@@ -706,9 +706,9 @@ i/lattice
     ?str_len(s2)==0{ ^err("index columns required") }
     sc := ""
     tb := s1
-    ?lattice.index_of(s1, ".")>=0{
-      sc = lattice.part(s1, ".", 0)
-      tb = lattice.part(s1, ".", 1)
+    ?ide.index_of(s1, ".")>=0{
+      sc = ide.part(s1, ".", 0)
+      tb = ide.part(s1, ".", 1)
     }
     ?ident_ok(tb)==0{ ^err("On: use schema.table (or table)") }
     ?str_len(sc)>0{
@@ -804,9 +804,9 @@ i/lattice
   ?k==8{ ^emit_role(d, nm, s1, s2, s3, s4, s5, fl) }
   ?k==9{
     ?d!="postgres"{ ^err("RLS policies are PostgreSQL-only in Create") }
-    ?lattice.index_of(s1, ".")<0{ ^err("On table: use schema.table") }
-    ps := lattice.part(s1, ".", 0)
-    pt := lattice.part(s1, ".", 1)
+    ?ide.index_of(s1, ".")<0{ ^err("On table: use schema.table") }
+    ps := ide.part(s1, ".", 0)
+    pt := ide.part(s1, ".", 1)
     ?ident_ok(ps)==0{ ^err("On table: bad schema.table") }
     ?ident_ok(pt)==0{ ^err("On table: bad schema.table") }
     cm := s2
@@ -867,16 +867,16 @@ i/lattice
 .f/emit_function(d: S, nm: S, sch: S, body: S) > S {
   b := body
   ?str_slice(b, str_len(b) - 1, str_len(b))==";"{
-    ?lattice.index_of(b, "$$")<0{ b = str_slice(b, 0, str_len(b) - 1) }
+    ?ide.index_of(b, "$$")<0{ b = str_slice(b, 0, str_len(b) - 1) }
   }
   ?str_len(b)==0{ ^err("function body required") }
-  up := lattice.upper(b)
+  up := ide.upper(b)
   ?d=="postgres"{
     sc := sch
     ?str_len(sc)==0{ sc = "public" }
     ?ident_ok(sc)==0{ ^err("schema invalid") }
-    ?lattice.index_of(up, "RETURNS")>=0{ ^tfill("CREATE OR REPLACE FUNCTION {1}.{2}()\n{3};", sc, nm, b, "", "") }
-    ?lattice.index_of(up, "LANGUAGE")>=0{ ^tfill("CREATE OR REPLACE FUNCTION {1}.{2}()\n{3};", sc, nm, b, "", "") }
+    ?ide.index_of(up, "RETURNS")>=0{ ^tfill("CREATE OR REPLACE FUNCTION {1}.{2}()\n{3};", sc, nm, b, "", "") }
+    ?ide.index_of(up, "LANGUAGE")>=0{ ^tfill("CREATE OR REPLACE FUNCTION {1}.{2}()\n{3};", sc, nm, b, "", "") }
     ^tfill("CREATE OR REPLACE FUNCTION {1}.{2}()\nRETURNS integer\nLANGUAGE sql\nAS $$\n{3}\n$$;", sc, nm, b, "", "")
   }
   ?d=="duckdb"{ ^tfill("CREATE OR REPLACE MACRO {1}() AS {2};", q(d, nm), b, "", "", "") }
@@ -884,7 +884,7 @@ i/lattice
   ?d=="mssql"{
     fq := q(d, nm)
     ?str_len(sch)>0{ fq = qual(d, sch, nm) }
-    ?lattice.index_of(up, "RETURNS")>=0{ ^tfill("CREATE OR ALTER FUNCTION {1}\n{2};", fq, b, "", "", "") }
+    ?ide.index_of(up, "RETURNS")>=0{ ^tfill("CREATE OR ALTER FUNCTION {1}\n{2};", fq, b, "", "", "") }
     ^tfill("CREATE OR ALTER FUNCTION {1}()\nRETURNS int\nAS\nBEGIN\n  {2};\nEND;", fq, b, "", "", "")
   }
   ?d=="sqlite"{ ^err("CREATE FUNCTION not supported on sqlite") }
@@ -917,12 +917,12 @@ i/lattice
     }
     sql = str_concat(sql, ";")
     mm := names(member)
-    n := lattice.nlines(mm)
+    n := ide.nlines(mm)
     k := 0
     m := ""
     ?str_len(mm)>0{
       @k<n{
-        m = lattice.nth(mm, k)
+        m = ide.nth(mm, k)
         ?ident_ok(m)==0{ ^err(str_concat("member of: bad role ", m)) }
         sql = str_concat(sql, tfill("\nGRANT {1} TO {2};", q(d, m), q(d, nm), "", "", ""))
         k = k + 1
@@ -942,12 +942,12 @@ i/lattice
       ?str_slice(fl, 2, 3)=="1"{ sql = str_concat(sql, tfill("\nGRANT CREATE ON *.* TO {1};", usr, "", "", "", "")) }
     }
     mm := names(member)
-    n := lattice.nlines(mm)
+    n := ide.nlines(mm)
     k := 0
     m := ""
     ?str_len(mm)>0{
       @k<n{
-        m = lattice.nth(mm, k)
+        m = ide.nth(mm, k)
         ?ident_ok(m)==0{ ^err(str_concat("member of: bad role ", m)) }
         sql = str_concat(sql, tfill("\nGRANT {1} TO {2};", q(d, m), usr, "", "", ""))
         k = k + 1
@@ -994,7 +994,7 @@ i/lattice
   i := 0
   ?n==0{ ^0 }
   @i<n{
-    ?lattice.index_of("0123456789", str_slice(t, i, i + 1))<0{ ^0 }
+    ?ide.index_of("0123456789", str_slice(t, i, i + 1))<0{ ^0 }
     i = i + 1
   }
   ^1
@@ -1006,7 +1006,7 @@ i/lattice
   i := 0
   e := ""
   @i<8{
-    e = lattice.part(line, "|", i)
+    e = ide.part(line, "|", i)
     ?i==k{ e = (v) }
     ?i>0{ out = str_concat(out, "|") }
     out = str_concat(out, e)
@@ -1022,8 +1022,8 @@ i/lattice
 
 /// 1 when a column type / default clause has no statement break or comment opener
 .f/type_ok(t: S) > I {
-  ?lattice.index_of(t, ";")>=0{ ^0 }
-  ?lattice.index_of(t, "--")>=0{ ^0 }
-  ?lattice.index_of(t, "/*")>=0{ ^0 }
+  ?ide.index_of(t, ";")>=0{ ^0 }
+  ?ide.index_of(t, "--")>=0{ ^0 }
+  ?ide.index_of(t, "/*")>=0{ ^0 }
   ^1
 }

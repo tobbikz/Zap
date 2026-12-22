@@ -13,9 +13,13 @@ Every pixel, the window, input, clipboard and dialogs are Lyn (`std/gui` + `std/
 | `bridge.lyn` | Long-lived sessions behind a unix socket: LSP, DAP, pty terminal, headless Neovim, SSH tunnels. Transport only; product logic stays in `.lyn` |
 | `dba.sql` | Engine health / admin SQL per driver (`## driver view` sections), served by `db.lyn dba_list` / `dba_sql` |
 | `zcore.lyn` | Logic ported from the Rust Zap: query params, paging, destructive guard, PII mask, export, CREATE TABLE, column stats, ER layout, chart scale (see `MIGRATION.md`) |
-| `lattice.lyn` | Lattice INTENT door + pure helpers: statement splitter, SQL formatter, autocomplete, column order, history |
+| `ide.lyn` | What the window asks for, whatever the database, + pure helpers: statement splitter, SQL formatter, autocomplete, column order, history |
 | `db.lyn` | What Studio asks about databases: run, cancel, grid, explorer, history, connections, snippets, audit log, compare, dump |
-| `drive.lyn` | Connections and drivers: how each database is asked. lattice and the engines of `engines.py` still go through Python |
+| `drive.lyn` | Connections and drivers: how each database is asked. Lattice still goes through Python, in its own repo |
+| `engines.lyn` | Redis, MongoDB, ClickHouse over HTTP, Elasticsearch, Trino, BigQuery and Snowflake, in their own protocols |
+| `mssql.lyn` | SQL Server through `sqlcmd`, with dump and restore |
+| `tls_pipe.py` | TLS for `engines.lyn`: the last Python here, until Lyn has its own |
+| `selftest_engines.lyn` | `engines.lyn` against small servers of its own |
 | `table.lyn` | The structure panel of a table, per driver |
 | `selftest_db.lyn` | `db.lyn` and `tools.lyn` as Studio runs them, without a database |
 | `selftest_bridge.lyn` | The bridge against small servers of its own: LSP, DAP, SQL, terminal, tunnels |

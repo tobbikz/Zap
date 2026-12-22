@@ -2,6 +2,7 @@ m/drive
 i/sys
 i/proc
 i/jobs
+i/engines
 
 /// Connections and the databases behind them: which one is active, how each driver is asked, and
 /// what the explorer shows. Every answer is one line of JSON shaped like Lattice's zap.sql reply.
@@ -222,20 +223,17 @@ f/ch_tls(c:L[S])>L[S]/io,fs{
   }
   ^list_set(list_set(c,2,"127.0.0.1"),3,mine)
 }
-/// engines.py: the drivers without a program of their own. [how it ended, what it wrote]
-.f/engine(c:L[S],a:L[S],errors:B)>L[S]/io{
-  tag:=env_get("ZAP_JOB_TAG")
-  ?tag!=""{tag=str_concat("zapjob-",tag)}
-  env:=["ZE_QUERY_ID",tag,"ZE_HOST",get(c,2),"ZE_PORT",get(c,3),"ZE_DB",get(c,4),"ZE_USER",get(c,5),"ZE_PASS",get(c,6),"ZE_TLS",opt(c,"tls"),"ZE_CA",opt(c,"ca"),"ZE_CERT",opt(c,"cert"),"ZE_KEY",opt(c,"key")]
-  e:=[]
-  i:=0
-  @i<len(env){
-    e=push(e,str_join([get(env,i),get(env,i+1)],"="))
-    i=i+2
-  }
-  argv:=also(["python3",sys.join(here(),"engines.py"),get(c,1)],a)
-  ?errors==true{^proc.run(argv,e,"",0)}
-  ^proc.run_quiet(argv,e,"",0)
+/// the drivers whose protocol we speak ourselves: [ended, what it says]. w as in engines.lyn, sql with a text
+.f/engine(c:L[S],w:S,x:S)>L[S]/io,fs{
+  ?w=="sql"{^engines.run(c,w,code(unmarked(x)))}
+  ^engines.run(c,w,x)
+}
+/// without the mark of job_cancel: it travels apart
+f/unmarked(q:S)>S{
+  s:=str_trim(q)
+  ?str_find(s,"/* zap-job:")!=0{^s}
+  k:=str_find(s,"*/")
+  ^str_slice(s,k+2,str_len(s))
 }
 /// the client of Lattice is still Python, in its own repo
 .f/lattice(c:L[S],a:L[S])>S/io,fs{
@@ -376,10 +374,7 @@ f/in_tx(c:L[S],q:S)>S/io,fs{
     ^wrap_json(str_join(["[",str_join(lines(get(a,1)),","),"]"],""))
   }
   ?is_eng(c)==true{
-    p:=sys.join(tmp(),str_join(["zap_q_",str_int(sys.pid()),".sql"],""))
-    ok:=write_file(p,str_concat(q,"\n"))
-    a=engine(c,["sql",p],true)
-    gone:=sys.unlink(p)
+    a=engine(c,"sql",q)
     ?get(a,0)!="0"{^wrong(get(a,1))}
     ^wrap_json(get(a,1))
   }
@@ -471,7 +466,11 @@ f/names(c:L[S],k:S,q:S)>L[S]/io{
   }
   ^out
 }
-f/ask_engine(c:L[S],a:L[S])>L[S]/io{^lines(get(engine(c,a,false),1))}
+f/ask_engine(c:L[S],w:S,x:S)>L[S]/io,fs{
+  a:=engine(c,w,x)
+  ?get(a,0)!="0"{^[]}
+  ^lines(get(a,1))
+}
 .f/dbs(c:L[S])>L[S]/io,fs{
   d:=get(c,1)
   ?d=="lattice"{^names(c,"databases","SHOW DATABASES;")}
@@ -480,7 +479,7 @@ f/ask_engine(c:L[S],a:L[S])>L[S]/io{^lines(get(engine(c,a,false),1))}
   ?d=="postgres"{^column(c,"SELECT current_database()")}
   ?d=="mysql"{^no_sys(column(c,"SHOW DATABASES"),"information_schema mysql performance_schema sys")}
   ?d=="clickhouse"{^no_sys(column(c,"SHOW DATABASES"),"system information_schema")}
-  ^ask_engine(c,["dbs"])
+  ^ask_engine(c,"dbs","")
 }
 .f/schemas(c:L[S],db:S)>L[S]/io,fs{
   d:=get(c,1)
@@ -490,7 +489,7 @@ f/ask_engine(c:L[S],a:L[S])>L[S]/io{^lines(get(engine(c,a,false),1))}
   ?d=="postgres"{^no_sys(column(c,"SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT LIKE 'pg_toast%' ORDER BY 1"),"pg_catalog information_schema")}
   ?d=="mysql"{^[db]}
   ?d=="clickhouse"{^[db]}
-  ^ask_engine(c,["schemas",db])
+  ^ask_engine(c,"schemas",db)
 }
 f/filled(q:S,a:S,b:S)>S{^str_replace(str_replace(q,"@s",sq(a)),"@t",sq(b))}
 .f/tables(c:L[S],at:S)>L[S]/io,fs{
@@ -510,7 +509,7 @@ f/filled(q:S,a:S,b:S)>S{^str_replace(str_replace(q,"@s",sq(a)),"@t",sq(b))}
   }
   ?str_contains(" duckdb postgres mysql ",str_join([" ",d," "],""))==true{^column(c,filled("SELECT table_name FROM information_schema.tables WHERE table_schema='@s' ORDER BY 1",s,""))}
   ?d=="clickhouse"{^column(c,filled("SELECT name FROM system.tables WHERE database='@s' ORDER BY 1",s,""))}
-  ^ask_engine(c,["tables",at])
+  ^ask_engine(c,"tables",at)
 }
 .f/views(c:L[S],at:S)>L[S]/io,fs{
   d:=str_join([" ",get(c,1)," "],"")
@@ -532,7 +531,7 @@ f/filled(q:S,a:S,b:S)>S{^str_replace(str_replace(q,"@s",sq(a)),"@t",sq(b))}
   ?d=="postgres"{^pairs(c,filled(q,pick(s,"public"),t))}
   ?d=="mysql"{^pairs(c,filled(q,s,t))}
   ?d=="clickhouse"{^pairs(c,filled("SELECT name AS name, type AS type FROM system.columns WHERE database='@s' AND table='@t'",s,t))}
-  ^ask_engine(c,["columns",at])
+  ^ask_engine(c,"columns",at)
 }
 /// foreign keys of a schema: table|column|table|column
 .f/edges(c:L[S],s:S)>L[S]/io,fs{

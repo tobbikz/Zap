@@ -1,5 +1,5 @@
 m/e2e_gen
-i/lattice
+i/ide
 i/zcore
 i/createform
 
@@ -51,8 +51,8 @@ f/main()>U/io{
 
 .f/child_cols(d: S, schn: S) > S {
   ty := createform.types(d)
-  idt := lattice.part(ty, " ", 0)
-  tx := lattice.part(ty, " ", 3)
+  idt := ide.part(ty, " ", 0)
+  tx := ide.part(ty, " ", 3)
   cc := str_concat("id|", idt)
   cc = str_concat(cc, "|1|1|1|0||\npid|")
   cc = str_concat(cc, idt)

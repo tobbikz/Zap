@@ -30,7 +30,7 @@ password = ""
 ## Smoke
 
 ```bash
-./scripts/test_lattice_intent.sh
+./scripts/zap_studio_smoke.sh
 ```
 
 ## Studio

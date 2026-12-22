@@ -1,0 +1,183 @@
+m/selftest_engines
+i/net
+i/engines
+i/jobs
+i/sys
+
+/// engines.lyn against small servers of its own: Redis, MongoDB and the HTTP ones.
+/// The answers of MongoDB were recorded from another implementation of its format.
+/// Prints SELFTEST engine_NAME=ok for each check. They prove our side, not the real services.
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/say(fd:I,s:S)>B/io{^net.say(fd,s)}
+f/web(fd:I,status:S,body:S)>B/io{^say(fd,str_join(["HTTP/1.1 ",status," X\r\nContent-Length: ",str_int(str_len(body)),"\r\n\r\n",body],""))}
+
+f/redis(h:I,fd:I)>I/io{
+  in:=false
+  @net.lost(h)==false{
+    s:=net.line(h)
+    ?str_find(s,"*")==0{
+      a:=[]
+      n:=json_parse(str_slice(s,1,str_len(s)))
+      i:=0
+      @i<n{
+        s=net.line(h)
+        a=push(a,net.text(h,json_parse(str_slice(s,1,str_len(s)))))
+        s=net.line(h)
+        i=i+1
+      }
+      w:=get(a,0)
+      r:="-ERR unknown command\r\n"
+      ?w=="PING"{r="+PONG\r\n"}
+      ?w=="GET"{r="$8\r\nho\r\nñ x\r\n"}
+      ?w=="MIX"{r="*4\r\n:1\r\n$-1\r\n*2\r\n+a\r\n,1.5\r\n#t\r\n"}
+      ?w=="HGETALL"{r="*4\r\n$1\r\na\r\n$1\r\n1\r\n$1\r\nb\r\n$1\r\n2\r\n"}
+      ?w=="SCAN"{r="*2\r\n$1\r\n0\r\n*3\r\n$3\r\nx.y\r\n$1\r\nb\r\n$1\r\nb\r\n"}
+      ?in==false{r="-NOAUTH Authentication required.\r\n"}
+      ?w=="AUTH"{
+        r="-WRONGPASS no\r\n"
+        ?get(a,1)=="pw"{
+          in=true
+          r="+OK\r\n"
+        }
+      }
+      ok:=say(fd,r)
+    }
+  }
+  ^0
+}
+f/hex(fd:I,s:S)>B/io{
+  n:=str_len(s)/2
+  b:=ffi_mem(n+1)
+  i:=0
+  @i<n{
+    r:=ffi_put(b,i,1,str_hex(s,i*2,2))
+    i=i+1
+  }
+  ^net.send(fd,b,n)
+}
+/// what each question of a `find` must be, byte for byte, and its answers
+f/find_q()>S{^"870000000100000000000000dd0700000000000000720000000266696e6400060000007573657273000366696c746572002e000000036100120000000124677400000000000000f83f00047400110000000230000200000078000a31000000106c696d6974000700000010626174636853697a6500070000000224646200040000006170700000"}
+f/first_a()>S{^"c50000000900000001000000dd0700000000000000b000000003637572736f720097000000106964004d000000026e73000a0000006170702e7573657273000466697273744261746368006c00000003300064000000105f69640001000000026e616d650007000000616e6120c3b10001616d74000000000000002540126269670000000000000100000474616773001a00000002300002000000610003310009000000086b000100000562000300000000000102000000016f6b00000000000000f03f00"}
+f/next_a()>S{^"7d0000000900000001000000dd07000000000000006800000003637572736f72004f0000001069640000000000026e73000a0000006170702e757365727300046e657874426174636800250000000330001d000000105f696400020000000a6e616d6500106e656700fbffffff000000016f6b00000000000000f03f00"}
+f/no_a()>S{^"420000000900000001000000dd07000000000000002d000000016f6b000000000000000000026572726d736700100000006e6f207375636820636f6d6d616e640000"}
+f/mongo(h:I,fd:I)>I/io{
+  @net.need(h,16)==true{
+    n:=ffi_get(net.at(h),0,4)
+    ok:=net.need(h,n)
+    b:=net.at(h)
+    out:=[]
+    i:=0
+    d:="0123456789abcdef"
+    @i<n{
+      v:=mem_be(b,i,1)
+      out=push(out,str_slice(d,v/16,v/16+1))
+      out=push(out,str_slice(d,v-v/16*16,v-v/16*16+1))
+      i=i+1
+    }
+    q:=str_join(out,"")
+    r:=net.skip(h,n)
+    a:=no_a()
+    ?q==find_q(){a=first_a()}
+    /// "getMore"
+    ?str_contains(q,"6765744d6f726500")==true{a=next_a()}
+    ok=hex(fd,a)
+  }
+  ^0
+}
+f/http(h:I,fd:I)>I/io{
+  s:=net.line(h)
+  p:=str_split(s," ")
+  size:=0
+  auth:=""
+  x:=s
+  @x!=""{
+    x=net.line(h)
+    ?str_find(x,"Content-Length: ")==0{size=json_parse(str_slice(x,16,str_len(x)))}
+    ?str_find(x,"Authorization: ")==0{auth=str_slice(x,15,str_len(x))}
+  }
+  body:=net.text(h,size)
+  at:=get(p,1)
+  ok:=false
+  ?at=="/orders/_search"{
+    ?auth!="Basic ZWxhc3RpYzpzZWNyZXQ="{ok=web(fd,"401","{\"error\":\"security_exception\"}")}:{ok=web(fd,"200","{\"hits\":{\"hits\":[{\"_id\":\"1\",\"_source\":{\"a\":10.5}}]}}")}
+  }
+  ?at=="/orders/_mapping"{ok=web(fd,"200","{\"orders\":{\"mappings\":{\"properties\":{\"c\":{\"type\":\"keyword\"},\"g\":{\"properties\":{\"lat\":{\"type\":\"double\"}}}}}}}")}
+  ?str_find(at,"/?default_format")==0{
+    /// in pieces, one of them split inside a letter
+    ok=say(fd,"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+    ok=say(fd,"14\r\n{\"n\":18446744073709,\r\n11\r\n\"s\":\"a\"}\n{\"n\":2}\r\n0\r\n\r\n")
+  }
+  ?at=="/bigquery/v2/projects/proj/queries"{
+    ?str_contains(body,"\"useLegacySql\":false")==true{?auth=="Bearer tok"{
+      ok=web(fd,"200","{\"jobComplete\":true,\"schema\":{\"fields\":[{\"name\":\"id\",\"type\":\"INTEGER\"},{\"name\":\"ok\",\"type\":\"BOOLEAN\"},{\"name\":\"at\",\"type\":\"TIMESTAMP\"}]},\"rows\":[{\"f\":[{\"v\":\"1\"},{\"v\":\"true\"},{\"v\":\"1.7978976E9\"}]},{\"f\":[{\"v\":null},{\"v\":null},{\"v\":null}]}]}")
+    }}
+  }
+  ?at=="/v1/statement"{ok=web(fd,"200","{\"error\":{\"message\":\"line 1:1: mismatched input\"}}")}
+  ?at=="/api/v2/statements"{
+    ?str_contains(body,"BAD")==true{ok=web(fd,"422","{\"code\":\"001003\",\"message\":\"SQL compilation error\",\"sqlState\":\"42000\"}")}:{ok=web(fd,"200","{\"code\":\"090001\",\"sqlState\":\"00000\",\"resultSetMetaData\":{\"rowType\":[{\"name\":\"ID\",\"type\":\"fixed\"},{\"name\":\"N\",\"type\":\"text\"}]},\"data\":[[\"12345678901234567890123\",\"7\"]]}")}
+  }
+  ?ok==false{ok=web(fd,"404","{}")}
+  ^0
+}
+/// a server in a process of its own: its port
+f/serve(kind:S)>L[I]/io{
+  l:=net.listen(0)
+  port:=net.port_of(l)
+  pid:=ffi_int(ffi_sym(0,"fork"),[])
+  ?pid==0{
+    r:=c("prctl",[1,9])
+    @true==true{
+      fd:=net.accept(l)
+      h:=net.reader(fd,5000)
+      ?kind=="redis"{r=redis(h,fd)}
+      ?kind=="mongo"{r=mongo(h,fd)}
+      ?kind=="http"{r=http(h,fd)}
+      r=net.free(h)
+      r=net.close(fd)
+    }
+  }
+  r:=net.close(l)
+  ^[pid,port]
+}
+f/check(name:S,a:L[S],want:S)>I/io{
+  got:=str_join(a," ")
+  ?got==want{^sys.line(str_join(["SELFTEST engine_",name,"=ok"],""))}
+  ^sys.line(str_join(["SELFTEST engine_",name,"=FAIL\n  got:  ",got,"\n  want: ",want],""))
+}
+f/at(d:S,s:L[I],db:S,user:S,pass:S)>L[S]{^["x",d,"127.0.0.1",str_int(get(s,1)),db,user,pass,"","tls=disable"]}
+
+f/main()>U/io,fs{
+  s:=serve("redis")
+  k:=at("redis",s,"","","pw")
+  r:=check("redis",engines.run(k,"sql","PING"),"0 [{\"result\":\"PONG\"}]")
+  r=check("redis_text",engines.run(k,"sql","GET 'a b'"),"0 [{\"result\":\"ho\\u000d\\nñ x\"}]")
+  r=check("redis_nested",engines.run(k,"sql","MIX"),"0 [{\"idx\":0,\"value\":1},{\"idx\":1,\"value\":null},{\"idx\":2,\"value\":\"[\\\"a\\\",1.5]\"},{\"idx\":3,\"value\":true}]")
+  r=check("redis_hash",engines.run(k,"sql","HGETALL h"),"0 [{\"field\":\"a\",\"value\":\"1\"},{\"field\":\"b\",\"value\":\"2\"}]")
+  r=check("redis_keys",engines.run(k,"tables","db0.keys"),"0 b\nx․y")
+  r=check("redis_error",engines.run(k,"sql","NOPE"),"1 redis: ERR unknown command")
+  r=check("redis_password",engines.run(at("redis",s,"","","bad"),"sql","PING"),"1 redis: WRONGPASS no")
+  r=c("kill",[get(s,0),9])
+  r=c("waitpid",[get(s,0),0,0])
+  r=check("closed",engines.run(k,"sql","PING"),"1 connection failed: Connection refused")
+  s=serve("mongo")
+  k=at("mongo",s,"app","","")
+  r=check("mongo_find",engines.run(k,"sql","db.users.find({\"a\":{\"$gt\":1.5},\"t\":[\"x\",null]}).limit(7);"),"0 [{\"_id\":1,\"name\":\"ana ñ\",\"amt\":10.5,\"big\":1099511627776,\"tags\":\"[\\\"a\\\",{\\\"k\\\":true}]\",\"b\":\"<binary 3 bytes>\",\"neg\":null},{\"_id\":2,\"name\":null,\"amt\":null,\"big\":null,\"tags\":null,\"b\":null,\"neg\":-5}]")
+  r=check("mongo_error",engines.run(k,"sql","ping"),"1 mongo: no such command")
+  r=check("mongo_sql",engines.run(k,"sql","select 1"),"1 MongoDB: use `find collection` (not SQL SELECT)")
+  r=c("kill",[get(s,0),9])
+  s=serve("http")
+  k=at("elasticsearch",s,"","elastic","secret")
+  r=check("elastic",engines.run(k,"sql","orders"),"0 [{\"_id\":\"1\",\"_source\":\"{\\\"a\\\":10.5}\"}]")
+  r=check("elastic_columns",engines.run(k,"columns","e.indices.orders"),"0 c|keyword\ng.lat|double")
+  r=check("elastic_password",engines.run(at("elasticsearch",s,"","elastic","no"),"sql","orders"),"1 Elasticsearch HTTP 401: {\"error\":\"security_exception\"}")
+  r=check("clickhouse",engines.run(at("chhttp",s,"d b","","x"),"sql","select 1"),"0 [{\"n\":18446744073709,\"s\":\"a\"},{\"n\":2}]")
+  r=c("setenv",["BIGQUERY_ACCESS_TOKEN","tok",1])
+  k=at("bigquery",s,"proj","","")
+  r=check("bigquery",engines.run(k,"sql","select 1;"),"0 [{\"id\":1,\"ok\":true,\"at\":\"2026-12-22 00:00:00 UTC\"},{\"id\":null,\"ok\":null,\"at\":null}]")
+  r=check("trino",engines.run(at("trino",s,"","",""),"sql","bad"),"1 Trino: line 1:1: mismatched input")
+  k=at("snowflake",s,"A.B","","t")
+  r=check("snowflake",engines.run(k,"sql","select 1"),"0 [{\"ID\":12345678901234567890123,\"N\":\"7\"}]")
+  r=check("snowflake_error",engines.run(k,"sql","BAD"),"1 Snowflake: SQL compilation error")
+  r=c("kill",[get(s,0),9])
+}

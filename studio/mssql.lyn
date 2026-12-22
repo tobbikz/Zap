@@ -1,0 +1,425 @@
+m/mssql
+i/proc
+i/sys
+i/jobs
+
+/// SQL Server through its sqlcmd: questions, the explorer, and dump / restore as a script with GO.
+/// Answers are [ended, text] as in engines.lyn. Its own protocol (TDS) comes later.
+
+f/good(s:S)>L[S]{^["0",s]}
+f/bad(s:S)>L[S]{^["1",s]}
+f/failed(a:L[S])>B{^get(a,0)!="0"}
+f/opt(c:L[S],name:S)>S{
+  xs:=str_split(get(c,8),";")
+  i:=0
+  k:=str_concat(name,"=")
+  @i<len(xs){
+    ?str_find(get(xs,i),k)==0{^str_slice(get(xs,i),str_len(k),str_len(get(xs,i)))}
+    i=i+1
+  }
+  ^""
+}
+f/or(a:S,b:S)>S{
+  ?a==""{^b}
+  ^a
+}
+f/also(a:L[S],b:L[S])>L[S]{
+  out:=a
+  i:=0
+  @i<len(b){
+    out=push(out,get(b,i))
+    i=i+1
+  }
+  ^out
+}
+f/exe()>S/io{^or(env_get("ZE_SQLCMD"),"sqlcmd")}
+/// Microsoft's old sqlcmd and the one in Go take different flags
+f/is_odbc()>B/io{^str_contains(get(proc.run([exe(),"-?"],[],"",20000),1),"SQL Server Command Line Tool")}
+/// the password goes in the environment, never among the arguments
+f/call(c:L[S],db:S,odbc:B,more:L[S],ms:I)>L[S]/io{
+  a:=[exe(),"-S",str_join([or(get(c,2),"127.0.0.1"),or(get(c,3),"1433")],",")]
+  ?odbc==false{a=push(a,"-W")}
+  a=also(a,["-s","\t","-w","65535","-y","8000","-b"])
+  ?get(c,5)!=""{a=also(a,["-U",get(c,5)])}:{a=push(a,"-E")}
+  ?or(db,get(c,4))!=""{a=also(a,["-d",or(db,get(c,4))])}
+  t:=opt(c,"tls")
+  /// require: encrypted, any certificate. verify-*: checked too. Nothing said: as the program does, any certificate
+  enc:="-C"
+  ?t=="require"{a=push(a,"-Nm")}
+  ?str_find(t,"verify-")==0{enc="-Nm"}
+  ?t=="disable"{
+    enc="-Ndisable"
+    ?odbc==true{enc="-No"}
+  }
+  a=also(push(a,enc),more)
+  env:=[]
+  ?get(c,6)!=""{env=push(env,str_concat("SQLCMDPASSWORD=",get(c,6)))}
+  ?opt(c,"ca")!=""{env=push(env,str_concat("SSL_CERT_FILE=",opt(c,"ca")))}
+  r:=proc.run(a,env,"",ms)
+  ?get(r,0)=="127"{^bad("sqlcmd not found: install mssql-tools18 (or go-sqlcmd) and put it on PATH")}
+  ^r
+}
+f/raw_lines(c:L[S],q0:S,db:S)>L[S]/io{
+  odbc:=is_odbc()
+  q:=q0
+  /// lets job_cancel find it in the server
+  tag:=env_get("ZAP_JOB_TAG")
+  ?tag!=""{q=str_join(["/* zapjob-",tag," */ ",q],"")}
+  r:=call(c,db,odbc,["-Q",q],120000)
+  ?failed(r)==true{
+    s:=str_trim(get(r,1))
+    k:=str_find(s,"Msg ")
+    ?k>0{s=str_slice(s,k,str_len(s))}
+    ^bad(str_slice(s,0,500))
+  }
+  s:=str_replace(get(r,1),"\r","")
+  ?odbc==false{^good(s)}
+  /// this one fills every cell with blanks
+  xs:=str_split(s,"\n")
+  out:=[]
+  i:=0
+  @i<len(xs){
+    cs:=str_split(get(xs,i),"\t")
+    one:=[]
+    j:=0
+    @j<len(cs){
+      one=push(one,str_trim(get(cs,j)))
+      j=j+1
+    }
+    out=push(out,str_join(one,"\t"))
+    i=i+1
+  }
+  ^good(str_join(out,"\n"))
+}
+f/only(s:S,set:S)>B{
+  i:=0
+  @i<str_len(s){
+    ?str_contains(set,str_slice(s,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+f/ends(s:S)>B{
+  t:=str_trim(s)
+  ?t==""{^true}
+  ?str_find(t,"(")!=0{^false}
+  ^str_contains(t," affected)")
+}
+f/cell(t:S)>S{
+  ?t=="NULL"{^"null"}
+  s:=t
+  ?str_slice(s,0,1)=="-"{s=str_slice(s,1,str_len(s))}
+  /// 007 is a code, not the number 7
+  ?str_len(s)>1{?str_slice(s,0,1)=="0"{?str_slice(s,1,2)!="."{^jobs.raw([t])}}}
+  ?s!=""{?only(s,"0123456789.")==true{?json_ok(t)==true{^t}}}
+  ^jobs.raw([t])
+}
+/// what sqlcmd prints as a table -> JSON rows
+f/table(s:S)>S{
+  xs:=str_split(s,"\n")
+  grid:=false
+  ?len(xs)>1{?str_trim(get(xs,1))!=""{grid=only(str_trim(get(xs,1)),"-\t")}}
+  ?grid==false{
+    i:=0
+    @i<len(xs){
+      ?ends(get(xs,i))==false{^"[]"}
+      i=i+1
+    }
+    ^"[{\"status\":\"OK\"}]"
+  }
+  hs:=str_split(get(xs,0),"\t")
+  out:=[]
+  i:=2
+  @i<len(xs){
+    ?ends(get(xs,i))==true{i=len(xs)}:{
+      cs:=str_split(get(xs,i),"\t")
+      one:=[]
+      j:=0
+      @j<len(hs){
+        ?j<len(cs){one=push(one,str_join([jobs.raw([or(str_trim(get(hs,j)),str_concat("col",str_int(j+1)))]),cell(get(cs,j))],":"))}
+        j=j+1
+      }
+      out=push(out,str_join(["{",str_join(one,","),"}"],""))
+      i=i+1
+    }
+  }
+  ^str_join(["[",str_join(out,","),"]"],"")
+}
+f/ask(c:L[S],q:S,db:S)>L[S]/io{
+  a:=raw_lines(c,q,db)
+  ?failed(a)==true{^a}
+  ^good(table(get(a,1)))
+}
+/// UTF-16 in hexadecimal, low byte first -> text
+f/from_hex(h:S)>S{
+  out:=[]
+  i:=0
+  @i+4<=str_len(h){
+    u:=str_hex(h,i,2)+str_hex(h,i+2,2)*256
+    i=i+4
+    ?u>=55296{?u<56320{?i+4<=str_len(h){
+      v:=str_hex(h,i,2)+str_hex(h,i+2,2)*256
+      u=(u-55296)*1024+v-56320+65536
+      i=i+4
+    }}}
+    out=push(out,str_chr(u))
+  }
+  ^str_join(out,"")
+}
+/// with FOR JSON: exact values, and a NULL that is not the word NULL. The text comes in pieces, in hexadecimal
+f/ask_json(c:L[S],q:S)>L[S]/io{
+  w:=str_join(["SET NOCOUNT ON; DECLARE @j nvarchar(max) = ISNULL((",q," FOR JSON PATH, INCLUDE_NULL_VALUES), N''); WITH n AS (SELECT 0 AS i UNION ALL SELECT i + 1 FROM n WHERE i < (LEN(@j) - 1) / 1900) SELECT i, CONVERT(varchar(max), CAST(SUBSTRING(@j, i * 1900 + 1, 1900) AS varbinary(max)), 2) AS c FROM n ORDER BY i OPTION (MAXRECURSION 0)"],"")
+  a:=raw_lines(c,w,"")
+  ?failed(a)==true{^a}
+  xs:=str_split(get(a,1),"\n")
+  h:=[]
+  i:=2
+  @i<len(xs){
+    ?ends(get(xs,i))==true{i=len(xs)}:{
+      h=push(h,jobs.arg(str_split(get(xs,i),"\t"),1))
+      i=i+1
+    }
+  }
+  t:=str_trim(from_hex(str_join(h,"")))
+  ?t==""{^good("[]")}
+  ?json_ok(t)==false{^bad("not JSON")}
+  ^good(t)
+}
+f/sql(c:L[S],q:S)>L[S]/io{
+  w:=str_lower(get(str_split(str_replace(str_replace(str_trim(q),"\n"," "),"\t"," ")," "),0))
+  one:=w=="select"
+  ?w=="with"{one=true}
+  ?str_contains(q,";")==true{one=false}
+  ?str_contains(q,"--")==true{one=false}
+  ?one==true{
+    a:=ask_json(c,q)
+    /// columns without a name, SELECT INTO...: as sqlcmd prints it
+    ?failed(a)==false{^a}
+  }
+  ^ask(c,q,"")
+}
+/// a or b of every row; none when there is no table
+f/column(a:L[S],k:S,k2:S)>L[S]{
+  ?failed(a)==true{^a}
+  xs:=json_parse(get(a,1))
+  out:=[]
+  i:=0
+  @i<len(xs){
+    s:=jobs.field(get(xs,i),k,"")
+    ?k2!=""{s=str_join([s,jobs.field(get(xs,i),k2,"")],"|")}
+    ?map_or(get(xs,i),"status","")!="OK"{out=push(out,s)}
+    i=i+1
+  }
+  ^good(str_join(out,"\n"))
+}
+f/quoted(s:S)>S{^str_replace(s,"'","''")}
+.f/run(c:L[S],w:S,x:S)>L[S]/io,fs{
+  p:=str_split(x,".")
+  n:=len(p)
+  db:=jobs.arg(p,n-3)
+  s:=jobs.arg(p,n-2)
+  t:=jobs.arg(p,n-1)
+  ?w=="dbs"{^column(ask(c,"SELECT name FROM sys.databases ORDER BY name",""),"name","")}
+  ?w=="schemas"{^column(ask(c,"SELECT name FROM sys.schemas ORDER BY name",x),"name","")}
+  ?w=="tables"{^column(ask(c,str_join(["SELECT table_name FROM INFORMATION_SCHEMA.TABLES WHERE table_schema='",quoted(t),"' ORDER BY 1"],""),s),"table_name","")}
+  ?w=="columns"{^column(ask(c,str_join(["SELECT column_name, data_type FROM INFORMATION_SCHEMA.COLUMNS WHERE table_schema='",quoted(s),"' AND table_name='",quoted(t),"' ORDER BY ordinal_position"],""),db),"column_name","data_type")}
+  ?w=="browse"{^good(str_join(["SELECT TOP 200 * FROM ",s,".",t,";"],""))}
+  ?w=="dump"{^dump(c,x,false)}
+  ?w=="dump_schema"{^dump(c,x,true)}
+  ?w=="restore"{
+    r:=call(c,"",is_odbc(),["-i",x],600000)
+    ?failed(r)==true{^bad(str_concat("restore failed: ",str_slice(str_trim(get(r,1)),0,400)))}
+    ^good(str_join(["restored ",x," into the active mssql database"],""))
+  }
+  ^sql(c,x)
+}
+
+/// ---- the whole database as a script -----------------------------------------------------------------
+
+f/named(s:S)>S{^str_join(["[",str_replace(s,"]","]]"),"]"],"")}
+f/is(s:S,xs:S)>B{^str_contains(str_join([" ",xs," "],""),str_join([" ",s," "],""))}
+f/fl(r:Json,k:S)>S{^jobs.field(r,k,"")}
+f/on(r:Json,k:S)>B{^fl(r,k)=="1"}
+f/type_of(r:Json)>S{
+  t:=fl(r,"tname")
+  ml:=fl(r,"max_length")
+  ?ml=="-1"{ml="max"}:{?is(t,"nchar nvarchar")==true{
+    n:=json_parse(ml)
+    ml=str_int(n/2)
+  }}
+  ?is(t,"char varchar binary varbinary nchar nvarchar")==true{^str_join([t,"(",ml,")"],"")}
+  ?is(t,"decimal numeric")==true{^str_join([t,"(",fl(r,"prec"),",",fl(r,"scale"),")"],"")}
+  ?is(t,"datetime2 time datetimeoffset")==true{^str_join([t,"(",fl(r,"scale"),")"],"")}
+  ?t=="timestamp"{^"rowversion"}
+  ^t
+}
+/// the expression that writes a column as T-SQL would read it back
+f/written(name:S,t:S)>S{
+  c:=named(name)
+  e:=""
+  how:=""
+  ?is(t,"int bigint smallint tinyint decimal numeric bit")==true{e=str_join(["CONVERT(varchar(64), ",c,")"],"")}
+  ?t=="float"{e=str_join(["CONVERT(varchar(64), ",c,", 3)"],"")}
+  ?t=="real"{e=str_join(["CONVERT(varchar(64), ",c,", 1)"],"")}
+  ?is(t,"money smallmoney")==true{e=str_join(["CONVERT(varchar(64), ",c,", 2)"],"")}
+  ?is(t,"binary varbinary image timestamp rowversion")==true{e=str_join(["CONVERT(varchar(max), ",c,", 1)"],"")}
+  ?is(t,"datetime smalldatetime datetime2 date time")==true{how="126"}
+  ?t=="datetimeoffset"{how="121"}
+  ?how!=""{e=str_join(["'''' + CONVERT(varchar(40), ",c,", ",how,") + ''''"],"")}
+  ?e==""{
+    x:=str_join(["REPLACE(CONVERT(nvarchar(max), ",c,"), '''', '''''')"],"")
+    ns:=["13","10","9"]
+    i:=0
+    @i<3{
+      x=str_join(["REPLACE(",x,", NCHAR(",get(ns,i),"), N''' + NCHAR(",get(ns,i),") + N''')"],"")
+      i=i+1
+    }
+    e=str_join(["N'N''' + ",x," + N''''"],"")
+  }
+  ^str_join(["ISNULL(",e,", 'NULL')"],"")
+}
+/// name DESC, ...
+f/names(rs:L,k:S,want:S)>S{
+  out:=[]
+  i:=0
+  @i<len(rs){
+    r:=get(rs,i)
+    ok:=true
+    ?want!=""{ok=fl(r,"inc")==want}
+    ?ok==true{
+      s:=named(fl(r,k))
+      ?on(r,"d")==true{s=str_concat(s," DESC")}
+      out=push(out,s)
+    }
+    i=i+1
+  }
+  ^str_join(out,", ")
+}
+/// rows of a question of the dump; none when the server has none
+f/got(a:L[S],k:S)>L{
+  xs:=json_parse(get(a,1))
+  ?len(xs)==0{^[]}
+  ?map_or(get(xs,0),k,"~")=="~"{^[]}
+  ^xs
+}
+f/dump(c:L[S],path:S,only_schema:B)>L[S]/io,fs{
+  out:=[str_concat("-- zap studio SQL Server dump of database ",or(get(c,4),"?")),"SET NOCOUNT ON","GO"]
+  a:=ask(c,"SELECT s.name AS sch, t.name AS tab, t.object_id AS oid FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id WHERE t.is_ms_shipped = 0 ORDER BY t.object_id","")
+  ?failed(a)==true{^a}
+  tabs:=got(a,"oid")
+  made:=" dbo "
+  i:=0
+  @i<len(tabs){
+    s:=fl(get(tabs,i),"sch")
+    ?str_contains(made,str_join([" ",s," "],""))==false{
+      made=str_join([made,s," "],"")
+      out=also(out,[str_join(["IF SCHEMA_ID(N'",quoted(s),"') IS NULL EXEC(N'CREATE SCHEMA ",quoted(named(s)),"')"],""),"GO"])
+    }
+    i=i+1
+  }
+  i=0
+  @i<len(tabs){
+    t:=get(tabs,i)
+    oid:=fl(t,"oid")
+    full:=str_join([named(fl(t,"sch")),named(fl(t,"tab"))],".")
+    a=ask(c,str_replace("SELECT c.name AS name, ty.name AS tname, c.max_length AS max_length, c.precision AS prec, c.scale AS scale, c.is_nullable AS nullable, c.is_identity AS ident, c.is_computed AS comp, ISNULL(CAST(ic.seed_value AS varchar(40)), '') AS seed, ISNULL(CAST(ic.increment_value AS varchar(40)), '') AS inc, ISNULL(dc.definition, '') AS dflt FROM sys.columns c JOIN sys.types ty ON ty.user_type_id = c.user_type_id LEFT JOIN sys.identity_columns ic ON ic.object_id = c.object_id AND ic.column_id = c.column_id LEFT JOIN sys.default_constraints dc ON dc.parent_object_id = c.object_id AND dc.parent_column_id = c.column_id WHERE c.object_id = @o ORDER BY c.column_id","@o",oid),"")
+    ?failed(a)==true{^a}
+    all:=got(a,"name")
+    a=ask(c,str_replace("SELECT i.name AS iname, c.name AS cname, i.type_desc AS tdesc, ic.is_descending_key AS d FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE i.object_id = @o AND i.is_primary_key = 1 ORDER BY ic.key_ordinal","@o",oid),"")
+    ?failed(a)==true{^a}
+    pk:=got(a,"iname")
+    defs:=[]
+    head:=[]
+    vals:=[]
+    ident:=false
+    j:=0
+    @j<len(all){
+      r:=get(all,j)
+      ?on(r,"comp")==false{
+        d:=str_join(["  ",named(fl(r,"name"))," ",type_of(r)],"")
+        ?on(r,"ident")==true{d=str_join([d," IDENTITY(",or(fl(r,"seed"),"1"),",",or(fl(r,"inc"),"1"),")"],"")}
+        ?on(r,"nullable")==true{d=str_concat(d," NULL")}:{d=str_concat(d," NOT NULL")}
+        ?fl(r,"dflt")!=""{d=str_join([d," DEFAULT ",fl(r,"dflt")],"")}
+        defs=push(defs,d)
+        ?is(fl(r,"tname"),"timestamp rowversion")==false{
+          head=push(head,named(fl(r,"name")))
+          vals=push(vals,written(fl(r,"name"),fl(r,"tname")))
+          ?on(r,"ident")==true{ident=true}
+        }
+      }
+      j=j+1
+    }
+    ?len(pk)>0{defs=push(defs,str_join(["  CONSTRAINT ",named(fl(get(pk,0),"iname"))," PRIMARY KEY ",fl(get(pk,0),"tdesc")," (",names(pk,"cname",""),")"],""))}
+    out=also(out,[str_join(["CREATE TABLE ",full," (\n",str_join(defs,",\n"),"\n)"],""),"GO"])
+    data:=len(head)>0
+    ?only_schema==true{data=false}
+    ?data==true{
+      start:=str_join(["INSERT INTO ",full," (",str_join(head,", "),") VALUES ("],"")
+      e:=str_join(["CAST(N'",quoted(start),"' AS nvarchar(max)) + ",str_join(vals," + N', ' + ")," + N');'"],"")
+      a=ask(c,str_join(["SELECT ",e," AS stmt FROM ",full],""),"")
+      ?failed(a)==true{^a}
+      rs:=got(a,"stmt")
+      ?ident==true{out=also(out,[str_join(["SET IDENTITY_INSERT ",full," ON"],""),"GO"])}
+      j=0
+      @j<len(rs){
+        s:=fl(get(rs,j),"stmt")
+        cut:=str_len(s)>=8000
+        ?str_slice(s,str_len(s)-2,str_len(s))!=");"{cut=true}
+        ?cut==true{^bad(str_join(["dump stopped: a row of ",full," is longer than 8000 characters (sqlcmd display limit); use BACKUP DATABASE for such tables"],""))}
+        out=push(out,s)
+        j=j+1
+      }
+      ?ident==true{out=also(out,["GO",str_join(["SET IDENTITY_INSERT ",full," OFF"],"")])}
+      out=push(out,"GO")
+    }
+    i=i+1
+  }
+  a=ask(c,"SELECT s.name AS sch, t.name AS tab, i.name AS iname, i.is_unique AS u, i.type_desc AS tdesc, i.object_id AS oid, i.index_id AS xid, ISNULL(i.filter_definition, '') AS filt FROM sys.indexes i JOIN sys.tables t ON t.object_id = i.object_id JOIN sys.schemas s ON s.schema_id = t.schema_id WHERE t.is_ms_shipped = 0 AND i.is_primary_key = 0 AND i.is_unique_constraint = 0 AND i.type IN (1, 2) ORDER BY i.object_id, i.index_id","")
+  ?failed(a)==true{^a}
+  xs:=got(a,"iname")
+  i=0
+  @i<len(xs){
+    r:=get(xs,i)
+    a=ask(c,str_replace(str_replace("SELECT c.name AS cname, ic.is_descending_key AS d, ic.is_included_column AS inc FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = @o AND ic.index_id = @x ORDER BY ic.is_included_column, ic.key_ordinal","@o",fl(r,"oid")),"@x",fl(r,"xid")),"")
+    ?failed(a)==true{^a}
+    kc:=got(a,"cname")
+    u:=""
+    ?on(r,"u")==true{u="UNIQUE "}
+    s:=str_join(["CREATE ",u,fl(r,"tdesc")," INDEX ",named(fl(r,"iname"))," ON ",named(fl(r,"sch")),".",named(fl(r,"tab"))," (",names(kc,"cname","0"),")"],"")
+    more:=names(kc,"cname","1")
+    ?more!=""{s=str_join([s," INCLUDE (",more,")"],"")}
+    ?fl(r,"filt")!=""{s=str_join([s," WHERE ",fl(r,"filt")],"")}
+    out=also(out,[s,"GO"])
+    i=i+1
+  }
+  a=ask(c,"SELECT f.name AS fname, f.object_id AS fid, ps.name AS psch, pt.name AS ptab, rs.name AS rsch, rt.name AS rtab, f.delete_referential_action_desc AS dact, f.update_referential_action_desc AS uact FROM sys.foreign_keys f JOIN sys.tables pt ON pt.object_id = f.parent_object_id JOIN sys.schemas ps ON ps.schema_id = pt.schema_id JOIN sys.tables rt ON rt.object_id = f.referenced_object_id JOIN sys.schemas rs ON rs.schema_id = rt.schema_id ORDER BY f.object_id","")
+  ?failed(a)==true{^a}
+  xs=got(a,"fname")
+  i=0
+  @i<len(xs){
+    r:=get(xs,i)
+    a=ask(c,str_replace("SELECT pc.name AS pcol, rc.name AS rcol FROM sys.foreign_key_columns k JOIN sys.columns pc ON pc.object_id = k.parent_object_id AND pc.column_id = k.parent_column_id JOIN sys.columns rc ON rc.object_id = k.referenced_object_id AND rc.column_id = k.referenced_column_id WHERE k.constraint_object_id = @o ORDER BY k.constraint_column_id","@o",fl(r,"fid")),"")
+    ?failed(a)==true{^a}
+    kc:=got(a,"pcol")
+    s:=str_join(["ALTER TABLE ",named(fl(r,"psch")),".",named(fl(r,"ptab"))," ADD CONSTRAINT ",named(fl(r,"fname"))," FOREIGN KEY (",names(kc,"pcol",""),") REFERENCES ",named(fl(r,"rsch")),".",named(fl(r,"rtab"))," (",names(kc,"rcol",""),")"],"")
+    ?fl(r,"dact")!="NO_ACTION"{s=str_join([s," ON DELETE ",str_replace(fl(r,"dact"),"_"," ")],"")}
+    ?fl(r,"uact")!="NO_ACTION"{s=str_join([s," ON UPDATE ",str_replace(fl(r,"uact"),"_"," ")],"")}
+    out=also(out,[s,"GO"])
+    i=i+1
+  }
+  a=ask(c,"SELECT v.object_id AS oid FROM sys.views v WHERE v.is_ms_shipped = 0 ORDER BY v.object_id","")
+  ?failed(a)==true{^a}
+  xs=got(a,"oid")
+  i=0
+  @i<len(xs){
+    a=raw_lines(c,str_replace("SELECT CONVERT(varchar(max), CAST(m.definition AS varbinary(max)), 2) AS h FROM sys.sql_modules m WHERE m.object_id = @o","@o",fl(get(xs,i),"oid")),"")
+    ?failed(a)==true{^a}
+    h:=str_trim(jobs.arg(str_split(get(a,1),"\n"),2))
+    /// 8000 digits is where sqlcmd cuts: half a view is worse than none
+    ?str_len(h)>=8000{^bad("dump stopped: a view is longer than sqlcmd can show; use BACKUP DATABASE")}
+    ?h!=""{out=also(out,[str_trim(from_hex(h)),"GO"])}
+    i=i+1
+  }
+  t:=write_file(path,str_concat(str_join(out,"\n"),"\n"))
+  ^good(str_join(["dumped mssql database ",get(c,4)," to ",path," (",str_int(get(sys.look(path,true),1))," bytes)"],""))
+}

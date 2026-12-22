@@ -1,4 +1,4 @@
-m/lattice
+m/ide
 i/proc
 i/sys
 
@@ -980,7 +980,7 @@ f/program(name: S, arg: S) > S / io {
 
 .f/drivers() > S { ^"lattice\nsqlite\npostgres\nmysql\nclickhouse\nduckdb\nchhttp\nmssql\nredis\nmongo\nelasticsearch\ntrino\nbigquery\nsnowflake" }
 
-/// 1 for engines served by studio/engines.py (HTTP / wire protocols)
+/// 1 for engines served by studio/engines.lyn (HTTP / wire protocols)
 .f/is_eng_drv(d: S) > I {
   ?d=="chhttp"{ ^1 }
   ?d=="mssql"{ ^1 }

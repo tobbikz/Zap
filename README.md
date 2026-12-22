@@ -22,6 +22,7 @@ Linux for now. Windows and macOS wait for the same step in Lyn.
 ```bash
 lyn --eval studio/selftest.lyn           # logic
 ZAP_ROOT=$PWD lyn --eval studio/selftest_db.lyn        # connections, grid, history, search
+lyn --eval studio/selftest_engines.lyn   # Redis, MongoDB, HTTP databases
 ZAP_ROOT=$PWD lyn --eval studio/selftest_bridge.lyn    # sessions: language servers, debuggers, terminals, SQL
 lyn --eval studio/only_lyn.lyn           # only Lyn; the debt may only get shorter
 ./scripts/zap_studio_smoke.sh            # the whole app without a window; needs Lyn-DB

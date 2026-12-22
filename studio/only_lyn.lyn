@@ -7,19 +7,16 @@ m/only_lyn
 /// delete the row when it is gone. Never add one.
 
 f/left()>L[S]{^[
-  "scripts/mock_engines.py 144",
   "scripts/mssql_stub/ber.c 2",
   "scripts/mssql_stub/ldap.c 13",
   "scripts/mssql_stub/sss.c 3",
-  "scripts/test_lattice_intent.sh 19",
   "scripts/zap_engines.sh 208",
   "scripts/zap_engines_e2e.sh 380",
-  "scripts/zap_engines_http_e2e.sh 252",
   "scripts/zap_studio_smoke.sh 153",
   "scripts/zap_tls_e2e.sh 185",
-  "studio/engines.py 1162"
+  "studio/tls_pipe.py 42"
 ]}
-f/programs()>L[S]{^["python3 4","python 1","sqlite3 7","psql 6","clickhouse-client 2","sqlcmd 3","curl 1"]}
+f/programs()>L[S]{^["python3 4","python 1","sqlite3 7","psql 6","clickhouse-client 2","sqlcmd 7","curl 1"]}
 
 f/foreign(name:S)>B{
   parts:=str_split(name,".")

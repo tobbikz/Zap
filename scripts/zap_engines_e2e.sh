@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end checks of studio/db.lyn + the SQL Studio generates against REAL engines
-# (postgres, mysql, clickhouse, duckdb, sqlite; redis when engines.py is present). Start them with:
+# (postgres, mysql, clickhouse, duckdb, sqlite; redis too). Start them with:
 #   scripts/zap_engines.sh up
 # Usage: scripts/zap_engines_e2e.sh [engine ...]      prints `E2E engine check=ok|FAIL`
 set -u
