@@ -1,5 +1,6 @@
 m/selftest_packages
 i/packages
+i/proc
 i/stub
 i/sys
 
@@ -29,13 +30,14 @@ f/main()>U/io{
   check("ways",s=="")
   p:=str_concat("/tmp/zap_selftest_stub_",str_int(sys.pid()))
   ok:=stub.write(p,"libselftest.so.3","SELF_3",["one","two"])
-  h:=ffi_call(ffi_sym(0,"dlopen"),[p,2])
-  check("stub_loads",h!=0)
-  ?h!=0{
-    f:=ffi_call(ffi_sym(0,"dlvsym"),[h,"two","SELF_3"])
-    check("stub_function",f!=0)
-    ?f!=0{check("stub_answers",ffi_int(f,[])==0)}
-    check("stub_version",ffi_call(ffi_sym(0,"dlvsym"),[h,"two","SELF_4"])==0)
-  }
+  /// the loader of the system is who has to like it
+  r:=proc.run(["/lib64/ld-linux-x86-64.so.2","--preload",p,"/bin/true"],[],"",5000)
+  check("stub_loads",ok and get(r,0)=="0" and str_len(get(r,1))==0)
+  b:=sys.all(p)
+  names:=0
+  %w~["one","two","SELF_3","libselftest.so.3"]{?ffi_call(ffi_sym(0,"memmem"),[get(b,0),get(b,1),w,str_len(w)+1])!=0{names=names+1}}
+  check("stub_names",names==4)
   ok=sys.unlink(p)
+  r=proc.run(["/lib64/ld-linux-x86-64.so.2","--preload",p,"/bin/true"],[],"",5000)
+  check("stub_missed",str_contains(get(r,1),"cannot be preloaded"))
 }

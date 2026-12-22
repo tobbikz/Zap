@@ -847,7 +847,7 @@ i/createform
   ^a
 }
 
-.f/frame(cv: I, cw: I, ch: I, on: I, conn: I, running: I, chip: S, tree: S, nt: I, tsel: I, toff: I, rtab: I, tsv: S, ncols: I, nrows: I, gw: S, goff: I, gsel: I, info: S, left: S, right: S, okk: I, edh: I, gx: I, ntab: I, tact: I, thm: I, sc: S, sd: I, flt: S, nres: I, ract: I, hist: S, ov: S, mi: S, acl: S, acsel: I, mo: S, ts: S, pgs: S, cl: S, dlg: S, erm: S, erl: S, tb: S, tinf: S, sp: S, fo: S, fcs: S, ds: S) > S {
+.f/frame(cv: I, cw: I, ch: I, on: I, conn: I, running: I, chip: S, tree: S, nt: I, tsel: I, toff: I, rtab: I, tsv: S, ncols: I, nrows: I, gw: S, goff: I, gsel: I, info: S, left: S, right: S, okk: I, edh: I, gx: I, ntab: I, tact: I, thm: I, sc: S, sd: I, flt: S, nres: I, ract: I, hist: S, ov: S, mi: S, acl: S, acsel: I, mo: S, ts: S, pgs: S, cl: S, dlg: S, erm: S, erl: S, tb: S, tinf: S, sp: S, fo: S, fcs: S, ds: S, ck: I) > S {
   f := gui.reset(gui.begin(), cv)
   f = gui.fill(f, cv, zui.bg())
   mxp := mx(on * 270)
@@ -1399,7 +1399,7 @@ f/main()>U/io,fs{
       }
       cfo = ""
       ?str_slice(ov, 0, 1)=="f"{ cfo = cfjoin(cfk, cfp, cft, drvn, cfmsg) }
-      fr := frame(cv, cw, ch, on, conn, running, chip, tree, nt, tsel, toff, rtab, tsv, ncols, nrows, gw, goff, gsel, info, ltx, right, okk, edh, gx, ntab, tact, thm, sc, sd, flt, nres, ract, hist, ov, mi, acl, acsel, mo, ts, pgs, cl, dlg, erm, erl, tbs, tinf, sps, cfo, cfc, dset)
+      fr := frame(cv, cw, ch, on, conn, running, chip, tree, nt, tsel, toff, rtab, tsv, ncols, nrows, gw, goff, gsel, info, ltx, right, okk, edh, gx, ntab, tact, thm, sc, sd, flt, nres, ract, hist, ov, mi, acl, acsel, mo, ts, pgs, cl, dlg, erm, erl, tbs, tinf, sps, cfo, cfc, dset, ck)
       f = (fr)
       ?first==1{
         f = gui.focus(f, cv, "sql")

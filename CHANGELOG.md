@@ -32,10 +32,12 @@ Zap Studio as a **Lyn application**: product logic in `app/**/*.lyn`, language +
 - `tls=verify-ca` checks who signed the certificate but not the name in it, as in PostgreSQL and MySQL.
 - The webhook of the health check is sent by Lyn (`std/web.lyn`), not `curl`.
 - No shell and no C left in this repo: the tests against real databases are `studio/lab.lyn`, `e2e.lyn`, `e2e_tls.lyn` and `smoke.lyn`. `scripts/` is gone, and with it `jq`, `openssl` and `curl` in the tests. The smoke runs over PostgreSQL, no longer over Lattice.
+- Zap runs whole as machine code: Lyn has no interpreter any more, and needs neither `cc` nor libc.
 - `studio/lattice.lyn` is `studio/ide.lyn`: it serves every database, not only Lattice.
 
 ### Fixed
 
+- Two parts of the window used a variable of the function that called them (`ck`); now it is given to them.
 - ClickHouse and Trino answers were cut at 2,000 and 500 rows without saying so.
 - Trino could tell Zap to go on asking at another server, and Zap would have sent the password there.
 - Queries, exports and other temporary files were in `/tmp` under fixed names that every user of the computer could read or take first. They are in a folder that only its owner can open.

@@ -336,9 +336,23 @@ f/given(spec:L[S],libc:S)>B{
   ?n=="__unix"{^true}
   ^n=="__archspec"
 }
+/// the version of the C library of this computer, as its own file says it: "" when there is none
+f/system_libc()>S/io{
+  %p~["/lib/x86_64-linux-gnu/libc.so.6","/lib64/libc.so.6","/usr/lib/libc.so.6","/lib/aarch64-linux-gnu/libc.so.6"]{
+    ?sys.there(p){
+      b:=sys.all(p)
+      at:=c("memmem",[get(b,0),get(b,1),"release version ",16])
+      v:=""
+      ?at!=0{v=get(str_split(ffi_str(at+16),".\n"),0)}
+      free:=c("free",[get(b,0)])
+      ?str_len(v)>0 and str_len(v)<9{^v}
+    }
+  }
+  ^""
+}
 /// [files] that go together, or ["", why]
 f/choose(ix:L[L],cache:S,roots:L[S])>L[S]/io,fs{
-  libc:=ffi_str(c("gnu_get_libc_version",[]))
+  libc:=system_libc()
   /// what is known by now of each name
   seen:=[]
   files:=[]
