@@ -1,0 +1,139 @@
+m/selftest_pg
+i/net
+i/pg
+i/sys
+
+/// pg.lyn against a small PostgreSQL server of its own, that also lies when it is told to.
+/// Prints SELFTEST pg_NAME=ok for each check. Real servers: lyn --eval studio/e2e.lyn pg
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+/// a message: its letter and its body in hex
+f/tell(fd:I,k:S,hex:S)>B/io{
+  n:=str_len(hex)/2
+  b:=ffi_mem(n+5)
+  r:=ffi_put(b,0,1,str_code(k,0)/8)
+  r=ffi_put(b,1,4,c("htonl",[n+4]))
+  i:=0
+  @i<n{
+    r=ffi_put(b,5+i,1,str_hex(hex,i*2,2))
+    i=i+1
+  }
+  ok:=net.send(fd,b,n+5)
+  r=ffi_free(b)
+  ^ok
+}
+f/ready(fd:I)>B/io{
+  ok:=tell(fd,"C","53454c454354203100")
+  ^tell(fd,"Z","49")
+}
+f/hears(h:I)>S/io{
+  /// the next message as "Q select 1"
+  ?net.need(h,5)==false{^""}
+  k:=str_chr(mem_be(net.at(h),0,1))
+  n:=mem_be(net.at(h),1,4)
+  r:=net.skip(h,5)
+  s:=net.text(h,n-4)
+  ^str_join([k,s]," ")
+}
+/// columns a int4, b text, a int4; a row 7, NULL, 8 and a row -1, "", 0
+f/two_rows(fd:I)>B/io{
+  int4:="000000000000000000170004ffffffff0000"
+  text:="000000000000000000190004ffffffff0000"
+  ok:=tell(fd,"T",str_join(["0003","6100",int4,"6200",text,"6100",int4],""))
+  ok=tell(fd,"D","00030000000137ffffffff0000000138")
+  ok=tell(fd,"D","0003000000022d31000000000000000130")
+  ^ready(fd)
+}
+f/serve(fd:I)>I/io,fs{
+  h:=net.reader(fd,3000)
+  ?net.need(h,8)==false{^0}
+  r:=0
+  ?mem_be(net.at(h),4,4)==80877103{
+    r=net.skip(h,8)
+    ok:=net.say(fd,"N")
+  }
+  ?net.need(h,8)==false{^0}
+  n:=mem_be(net.at(h),0,4)
+  ?net.need(h,n)==false{^0}
+  /// user, name, database, name...: the name of the database says what to do
+  at:=net.at(h)+8
+  at=at+str_len(ffi_str(at))+1
+  at=at+str_len(ffi_str(at))+1
+  at=at+str_len(ffi_str(at))+1
+  what:=ffi_str(at)
+  r=net.skip(h,n)
+  ok:=true
+  ?what=="clear"{
+    ok=tell(fd,"R","00000003")
+    s:=hears(h)
+  }
+  ?what=="liar"{
+    ok=tell(fd,"R","0000000a534352414d2d5348412d3235360000")
+    s:=hears(h)
+  }
+  ok=tell(fd,"R","00000000")
+  ok=tell(fd,"Z","49")
+  s:=hears(h)
+  ?what=="copy"{
+    /// a file: SQL, a COPY with its data, SQL
+    out:=[]
+    @s!=""{
+      out=push(out,s)
+      ?str_find(s,"Q COPY")==0{ok=tell(fd,"G","000000")}:{
+        ?str_find(s,"d ")!=0{?str_find(s,"X")!=0{ok=ready(fd)}}
+      }
+      s=hears(h)
+      ?str_find(s,"X")==0{s=""}
+    }
+    t:=write_file(str_join(["/tmp/zap_selftest_pg_",str_int(c("getppid",[]))],""),str_join(out,"@"))
+    ^0
+  }
+  ?what=="broken"{ok=tell(fd,"T","ffff61")}
+  ?what=="error"{
+    ok=tell(fd,"E","534552524f52004d6e6f206661726f0050380000")
+    ok=tell(fd,"Z","49")
+  }
+  ?what=="undone"{
+    ok=tell(fd,"C","524f4c4c4241434b00")
+    ok=tell(fd,"Z","49")
+  }
+  ok=two_rows(fd)
+  ^0
+}
+f/check(name:S,got:S,want:S)>U/io{
+  ?got==want{print(str_join(["SELFTEST pg_",name,"=ok"],""))}:{print(str_join(["SELFTEST pg_",name,"=FAIL got ",got],""))}
+}
+f/ask(port:I,db:S,q:S,opts:S)>S/io,fs{
+  a:=pg.run(["t","postgres","127.0.0.1",str_int(port),db,"u","pw","",opts],q)
+  ^str_join(a," ")
+}
+f/main()>U/io,fs{
+  l:=net.listen(0)
+  port:=net.port_of(l)
+  me:=ffi_int(ffi_sym(0,"fork"),[])
+  ?me==0{
+    @true==true{
+      fd:=net.accept(l)
+      r:=serve(fd)
+      r=net.close(fd)
+    }
+  }
+  check("rows",ask(port,"x","select",""),"0 [{\"a\":7,\"b\":null,\"a (2)\":8},{\"a\":-1,\"b\":\"\",\"a (2)\":0}]")
+  check("no_tls",ask(port,"x","select","tls=require"),"1 the server has no TLS")
+  check("clear_refused",ask(port,"clear","select",""),"1 the server asks for the password without encryption: use tls=require, or tls=disable to send it as it is")
+  check("clear_allowed",str_slice(ask(port,"clear","select","tls=disable"),0,8),"0 [{\"a\":")
+  /// it says yes without proving that it knows the password
+  check("must_prove",ask(port,"liar","select",""),"1 an answer that is not right")
+  check("error",ask(port,"error","select\n  x from faro",""),"1 ERROR:  no faro\nLINE 2: x from faro")
+  check("undone",ask(port,"undone","commit",""),"1 ERROR:  the transaction had failed before: nothing was saved, everything was rolled back")
+  check("broken",ask(port,"broken","select",""),"1 the server sent something that is not right")
+  a:=pg.script(["t","postgres","127.0.0.1",str_int(port),"copy","u","pw","",""],"\\restrict x\nset a;\nCOPY t (a) FROM stdin;\n1\n\\N\n\\.\n\nset b;\n\\unrestrict x\n")
+  t:=sys.sleep_ms(100)
+  p:=str_join(["/tmp/zap_selftest_pg_",str_int(sys.pid())],"")
+  check("script",str_concat(get(a,0),read_file(p)),"0Q set a;@Q COPY t (a) FROM stdin;@d 1\n\\N\n@c @Q set b;")
+  t=sys.unlink(p)
+  a=pg.script(["t","postgres","127.0.0.1",str_int(port),"x","u","pw","",""],"\\! rm x\n")
+  check("script_psql",str_join(a," "),"1 this command of the PostgreSQL client is not known here: \\! rm x")
+  check("address",str_join(pg.address("postgresql://a%40b:p%25w@h:6/d?x=1&sslmode=require"),"|"),"|postgres|h|6|d|a@b|p%w||tls=require")
+  t=ffi_int(ffi_sym(0,"kill"),[me,9])
+}

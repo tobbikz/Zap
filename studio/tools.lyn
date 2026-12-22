@@ -3,6 +3,8 @@ i/sys
 i/proc
 i/jobs
 i/drive
+i/pg
+i/web
 
 /// What Studio asks this computer, one command per run:  lyn --eval studio/tools.lyn COMMAND ...
 /// Free text (a message, a pattern, a path) arrives in a file.
@@ -470,9 +472,9 @@ f/address(w:S,schema:S,table:S)>S/io,fs{
 f/webhook()>S/io,fs{
   u:=setting("health_webhook_url")
   ?u==""{^str_concat("health_webhook_url empty in ",persona_file())}
-  r:=proc.run(["curl","-sS","-m","15","-X","POST","-H","Content-Type: text/plain","--data-binary","zap health check fail test",u],[],"",20000)
-  ?get(r,0)=="0"{^"webhook POST ok"}
-  ^str_concat("webhook POST failed: ",u)
+  r:=web.fetch("POST",u,["Content-Type: text/plain"],"zap health check fail test",15000)
+  ?str_slice(get(r,0),0,1)=="2"{^"webhook POST ok"}
+  ^str_join(["webhook POST failed: ",u," (",str_slice(str_join(r," "),0,120),")"],"")
 }
 f/brain(file:S)>I/io,fs{
   q:=str_slice(str_trim(drive.text(file)),0,2000)
@@ -491,10 +493,17 @@ f/brain(file:S)>I/io,fs{
     i=i+1
   }
   ?env_get("BRAIN_MCP")!=""{?jobs.brain(file)!=1{^0}}
-  ?jobs.on_path("psql")==false{^say("brain/rag CLI not on PATH (set BRAIN_CLI or use BRAIN_DSN SQL); psql not found either")}
-  sql:="SELECT '[' || path || ' · ' || round(score::numeric, 3) || E']\\n' || chunk_text || E'\\n\\n---\\n' FROM brain.consult(:'q'::text, 12) ORDER BY score DESC NULLS LAST;\n"
-  r:=proc.run(["psql",drive.or("BRAIN_DSN","postgresql://127.0.0.1:5432/brain"),"-v","ON_ERROR_STOP=1","-At","-F"," · ","-v",str_concat("q=",q)],["PGOPTIONS=-c client_min_messages=warning"],sql,0)
-  ^head(get(r,1),200)
+  sql:=str_join(["SELECT '[' || path || ' · ' || round(score::numeric, 3) || E']\\n' || chunk_text || E'\\n\\n---\\n' AS answer FROM brain.consult('",drive.sq(q),"'::text, 12) ORDER BY score DESC NULLS LAST"],"")
+  r:=pg.run(pg.address(drive.or("BRAIN_DSN","postgresql://127.0.0.1:5432/brain")),sql)
+  ?get(r,0)!="0"{^say(str_concat("brain/rag CLI not on PATH (set BRAIN_CLI or BRAIN_MCP), and the database of BRAIN_DSN does not answer: ",get(r,1)))}
+  rs:=json_parse(get(r,1))
+  out:=[]
+  i=0
+  @i<len(rs){
+    out=push(out,jobs.field(get(rs,i),"answer",""))
+    i=i+1
+  }
+  ^head(str_join(out,"\n"),200)
 }
 
 /// ---- the command palette ------------------------------------------------------------------------------------------

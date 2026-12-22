@@ -2,6 +2,9 @@ m/drive
 i/sys
 i/proc
 i/jobs
+i/engines
+i/pg
+i/my
 
 /// Connections and the databases behind them: which one is active, how each driver is asked, and
 /// what the explorer shows. Every answer is one line of JSON shaped like Lattice's zap.sql reply.
@@ -18,7 +21,7 @@ i/jobs
 .f/conns()>S/io{^conf("ZAP_STUDIO_CONNS","connections")}
 .f/active_file()>S/io{^conf("ZAP_STUDIO_ACTIVE","active")}
 .f/tx_file()>S/io{^conf("ZAP_STUDIO_TX","tx.active")}
-.f/tmp()>S/io{^or("TMPDIR","/tmp")}
+.f/tmp()>S/io{^sys.own_tmp("zap_studio")}
 /// the text of a file, "" when it is not there
 .f/text(path:S)>S/io,fs{
   ?get(sys.look(path,true),0)==1{^read_file(path)}
@@ -68,7 +71,29 @@ i/jobs
   i=ffi_free(b)
   ^h
 }
-.f/here()>S/io{^sys.join(or("ZAP_ROOT",sys.join(env_get("HOME"),"Projects/zap")),"studio")}
+/// the folder of these files: ZAP_ROOT, or where the program that runs is
+.f/here()>S/io,fs{
+  r:=env_get("ZAP_ROOT")
+  ?r!=""{^sys.join(r,"studio")}
+  f:=ffi_int(ffi_sym(0,"open"),["/proc/self/cmdline",0])
+  b:=ffi_mem(8193)
+  n:=ffi_call(ffi_sym(0,"read"),[f,b,8192])
+  t:=ffi_int(ffi_sym(0,"close"),[f])
+  d:=""
+  at:=0
+  @at<n{
+    t=ffi_put(b,8192,1,0)
+    s:=ffi_str(b+at)
+    ?d==""{?str_slice(s,str_len(s)-4,str_len(s))==".lyn"{
+      p:=sys.dir(sys.full(s))
+      ?file_exists(sys.join(p,"dba.sql"))==true{d=p}
+    }}
+    at=at+str_len(s)+1
+  }
+  t=ffi_free(b)
+  ?d!=""{^d}
+  ^sys.join(env_get("HOME"),"Projects/zap/studio")
+}
 /// the Lyn that runs this
 .f/lyn()>S/io{^sys.full("/proc/self/exe")}
 
@@ -129,22 +154,6 @@ f/pick(v:S,other:S)>S{
   ?v==""{^other}
   ^v
 }
-/// flags of the client programs that take the connection as arguments
-.f/mysql_tls(c:L[S])>L[S]{
-  t:=opt(c,"tls")
-  m:=""
-  ?t=="disable"{m="DISABLED"}
-  ?t=="allow"{m="PREFERRED"}
-  ?t=="require"{m="REQUIRED"}
-  ?t=="verify-ca"{m="VERIFY_CA"}
-  ?t=="verify-full"{m="VERIFY_IDENTITY"}
-  ?m==""{^[]}
-  out:=[str_concat("--ssl-mode=",m)]
-  ?opt(c,"ca")!=""{out=push(out,str_concat("--ssl-ca=",opt(c,"ca")))}
-  ?opt(c,"cert")!=""{out=push(out,str_concat("--ssl-cert=",opt(c,"cert")))}
-  ?opt(c,"key")!=""{out=push(out,str_concat("--ssl-key=",opt(c,"key")))}
-  ^out
-}
 .f/also(a:L[S],b:L[S])>L[S]{
   out:=a
   i:=0
@@ -154,46 +163,12 @@ f/pick(v:S,other:S)>S{
   }
   ^out
 }
-.f/psql(c:L[S],more:L[S])>L[S]/io{
-  ^also(["psql","-h",pick(get(c,2),"127.0.0.1"),"-p",pick(get(c,3),"5432"),"-U",pick(get(c,5),"postgres"),"-d",pick(get(c,4),"postgres")],more)
+/// for pg_dump, the only program of PostgreSQL that is still called
+.f/pg_dump(program:S,c:L[S],more:L[S])>L[S]/io{
+  ^also([program,"-h",pick(get(c,2),"127.0.0.1"),"-p",pick(get(c,3),"5432"),"-U",pick(get(c,5),"postgres"),"-d",pick(get(c,4),"postgres")],more)
 }
 .f/pg_env(c:L[S])>L[S]{^[str_concat("PGPASSWORD=",get(c,6))]}
-.f/mysql(program:L[S],c:L[S],more:L[S])>L[S]{
-  a:=also(also(program,mysql_tls(c)),["-h",pick(get(c,2),"127.0.0.1"),"-P",pick(get(c,3),"3306"),"-u",pick(get(c,5),"root")])
-  ^also(a,more)
-}
-.f/my_env(c:L[S])>L[S]{^[str_concat("MYSQL_PWD=",get(c,6))]}
-.f/my_db(c:L[S])>L[S]{
-  ?get(c,4)==""{^[]}
-  ^[get(c,4)]
-}
-/// clickhouse-client reads its certificates from a file
-f/ch_tls(c:L[S])>L[S]/io,fs{
-  t:=opt(c,"tls")
-  out:=["--secure"]
-  ?t=="require"{out=push(out,"--accept-invalid-certificate")}:{?str_find(t,"verify-")!=0{^[]}}
-  ca:=opt(c,"ca")
-  cert:=opt(c,"cert")
-  key:=opt(c,"key")
-  all:=str_join([ca,cert,key,t],"|")
-  ?str_join([ca,cert,key],"")==""{^out}
-  x:="<config><openSSL><client><loadDefaultCAFile>true</loadDefaultCAFile>"
-  ?ca!=""{x=str_join([x,"<caConfig>",ca,"</caConfig>"],"")}
-  ?cert!=""{x=str_join([x,"<certificateFile>",cert,"</certificateFile>"],"")}
-  ?key!=""{x=str_join([x,"<privateKeyFile>",key,"</privateKeyFile>"],"")}
-  how:="relaxed"
-  ?t=="require"{how="none"}
-  x=str_join([x,"<verificationMode>",how,"</verificationMode></client></openSSL></config>\n"],"")
-  p:=sys.join(tmp(),str_join(["zap_chtls_",str_int(hash(all)),".xml"],""))
-  ok:=write_file(p,x)
-  ^push(out,str_concat("--config-file=",p))
-}
-.f/clickhouse(c:L[S],more:L[S])>L[S]/io,fs{
-  a:=also(also(["clickhouse-client"],ch_tls(c)),["--host",pick(get(c,2),"127.0.0.1"),"--port",pick(get(c,3),"9000"),"--user",pick(get(c,5),"default"),"--password",get(c,6)])
-  ?get(c,4)!=""{a=also(a,["-d",get(c,4)])}
-  ^also(a,more)
-}
-.f/is_eng(c:L[S])>B{^str_contains(" chhttp elasticsearch trino bigquery snowflake redis mongo mssql ",str_join([" ",get(c,1)," "],""))}
+.f/is_eng(c:L[S])>B{^str_contains(" clickhouse chhttp elasticsearch trino bigquery snowflake redis mongo mssql ",str_join([" ",get(c,1)," "],""))}
 
 /// ---- programs that live beside us ----------------------------------------------------------
 
@@ -206,8 +181,13 @@ f/ch_tls(c:L[S])>L[S]/io,fs{
   d:=get(c,1)
   ?ssh==""{^c}
   ?str_contains(" sqlite duckdb lattice ",str_join([" ",d," "],""))==true{^c}
-  ports:=["postgres 5432","mysql 3306","clickhouse 9000","chhttp 8123","mssql 1433","redis 6379","mongo 27017","elasticsearch 9200","trino 8080"]
+  ports:=["postgres 5432","mysql 3306","clickhouse 8123","chhttp 8123","mssql 1433","redis 6379","mongo 27017","elasticsearch 9200","trino 8080"]
   port:=get(c,3)
+  /// Zap talks to ClickHouse in HTTP: that is the port to bring here
+  ?d=="clickhouse"{
+    ?port=="9000"{port="8123"}
+    ?port=="9440"{port="8443"}
+  }
   i:=0
   @i<len(ports){
     p:=str_split(get(ports,i)," ")
@@ -222,20 +202,17 @@ f/ch_tls(c:L[S])>L[S]/io,fs{
   }
   ^list_set(list_set(c,2,"127.0.0.1"),3,mine)
 }
-/// engines.py: the drivers without a program of their own. [how it ended, what it wrote]
-.f/engine(c:L[S],a:L[S],errors:B)>L[S]/io{
-  tag:=env_get("ZAP_JOB_TAG")
-  ?tag!=""{tag=str_concat("zapjob-",tag)}
-  env:=["ZE_QUERY_ID",tag,"ZE_HOST",get(c,2),"ZE_PORT",get(c,3),"ZE_DB",get(c,4),"ZE_USER",get(c,5),"ZE_PASS",get(c,6),"ZE_TLS",opt(c,"tls"),"ZE_CA",opt(c,"ca"),"ZE_CERT",opt(c,"cert"),"ZE_KEY",opt(c,"key")]
-  e:=[]
-  i:=0
-  @i<len(env){
-    e=push(e,str_join([get(env,i),get(env,i+1)],"="))
-    i=i+2
-  }
-  argv:=also(["python3",sys.join(here(),"engines.py"),get(c,1)],a)
-  ?errors==true{^proc.run(argv,e,"",0)}
-  ^proc.run_quiet(argv,e,"",0)
+/// the drivers whose protocol we speak ourselves: [ended, what it says]. w as in engines.lyn, sql with a text
+.f/engine(c:L[S],w:S,x:S)>L[S]/io,fs{
+  ?w=="sql"{^engines.run(c,w,code(unmarked(x)))}
+  ^engines.run(c,w,x)
+}
+/// without the mark of job_cancel: it travels apart
+f/unmarked(q:S)>S{
+  s:=str_trim(q)
+  ?str_find(s,"/* zap-job:")!=0{^s}
+  k:=str_find(s,"*/")
+  ^str_slice(s,k+2,str_len(s))
 }
 /// the client of Lattice is still Python, in its own repo
 .f/lattice(c:L[S],a:L[S])>S/io,fs{
@@ -245,6 +222,27 @@ f/ch_tls(c:L[S])>L[S]/io,fs{
   host:=pick(get(c,2),or("LAT_HOST","127.0.0.1"))
   port:=pick(get(c,3),or("LAT_PORT","17540"))
   ^str_trim(get(proc.run(also(["python3",p,"--host",host,"--port",port],a),[],"",0),1))
+}
+
+/// arguments for the bridge that nobody else may see in the list of programs: they go in a file of ours
+.f/hidden(xs:L[S])>L[S]/io,fs{
+  out:=[]
+  i:=0
+  @i<len(xs){
+    p:=sys.join(tmp(),str_join(["zap_arg_",str_int(sys.pid()),"_",str_int(i)],""))
+    ok:=put_private(p,get(xs,i))
+    out=push(out,str_concat("@",p))
+    i=i+1
+  }
+  ^out
+}
+.f/unhide(xs:L[S])>I/io{
+  i:=0
+  @i<len(xs){
+    gone:=sys.unlink(str_slice(get(xs,i),1,str_len(get(xs,i))))
+    i=i+1
+  }
+  ^0
 }
 
 /// ---- one query -----------------------------------------------------------------------------------
@@ -338,8 +336,8 @@ f/in_tx(c:L[S],q:S)>S/io,fs{
     ?starts(o,["Error","error:","Parse error"])==true{^wrong(o)}
     ^wrap_json(o)
   }
-  ?starts(o,["ERROR","error:"])==true{^wrong(o)}
-  ^wrap(jobs.rows(o,d=="mysql"))
+  ?starts(o,["ERROR","FATAL","error:"])==true{^wrong(o)}
+  ^wrap_json(o)
 }
 .f/query(c:L[S],q:S)>S/io,fs{
   d:=get(c,1)
@@ -361,25 +359,17 @@ f/in_tx(c:L[S],q:S)>S/io,fs{
     ^wrap_json(get(a,1))
   }
   ?d=="postgres"{
-    a=proc.run(psql(c,["-X","-q","--csv","-c",q]),pg_env(c),"",0)
+    a=pg.run(c,q)
     ?get(a,0)!="0"{^wrong(get(a,1))}
-    ^wrap(jobs.rows(get(a,1),false))
+    ^wrap_json(get(a,1))
   }
   ?d=="mysql"{
-    a=proc.run(mysql(["mysql","--comments"],c,also(my_db(c),["-B","-e",q])),my_env(c),"",0)
+    a=my.run(c,q)
     ?get(a,0)!="0"{^wrong(get(a,1))}
-    ^wrap(jobs.rows(get(a,1),true))
-  }
-  ?d=="clickhouse"{
-    a=proc.run(clickhouse(c,["--output_format_json_quote_64bit_integers=0","--format","JSONEachRow","-q",q]),[],"",0)
-    ?get(a,0)!="0"{^wrong(get(a,1))}
-    ^wrap_json(str_join(["[",str_join(lines(get(a,1)),","),"]"],""))
+    ^wrap_json(get(a,1))
   }
   ?is_eng(c)==true{
-    p:=sys.join(tmp(),str_join(["zap_q_",str_int(sys.pid()),".sql"],""))
-    ok:=write_file(p,str_concat(q,"\n"))
-    a=engine(c,["sql",p],true)
-    gone:=sys.unlink(p)
+    a=engine(c,"sql",q)
     ?get(a,0)!="0"{^wrong(get(a,1))}
     ^wrap_json(get(a,1))
   }
@@ -471,7 +461,11 @@ f/names(c:L[S],k:S,q:S)>L[S]/io{
   }
   ^out
 }
-f/ask_engine(c:L[S],a:L[S])>L[S]/io{^lines(get(engine(c,a,false),1))}
+f/ask_engine(c:L[S],w:S,x:S)>L[S]/io,fs{
+  a:=engine(c,w,x)
+  ?get(a,0)!="0"{^[]}
+  ^lines(get(a,1))
+}
 .f/dbs(c:L[S])>L[S]/io,fs{
   d:=get(c,1)
   ?d=="lattice"{^names(c,"databases","SHOW DATABASES;")}
@@ -480,7 +474,7 @@ f/ask_engine(c:L[S],a:L[S])>L[S]/io{^lines(get(engine(c,a,false),1))}
   ?d=="postgres"{^column(c,"SELECT current_database()")}
   ?d=="mysql"{^no_sys(column(c,"SHOW DATABASES"),"information_schema mysql performance_schema sys")}
   ?d=="clickhouse"{^no_sys(column(c,"SHOW DATABASES"),"system information_schema")}
-  ^ask_engine(c,["dbs"])
+  ^ask_engine(c,"dbs","")
 }
 .f/schemas(c:L[S],db:S)>L[S]/io,fs{
   d:=get(c,1)
@@ -490,7 +484,7 @@ f/ask_engine(c:L[S],a:L[S])>L[S]/io{^lines(get(engine(c,a,false),1))}
   ?d=="postgres"{^no_sys(column(c,"SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT LIKE 'pg_toast%' ORDER BY 1"),"pg_catalog information_schema")}
   ?d=="mysql"{^[db]}
   ?d=="clickhouse"{^[db]}
-  ^ask_engine(c,["schemas",db])
+  ^ask_engine(c,"schemas",db)
 }
 f/filled(q:S,a:S,b:S)>S{^str_replace(str_replace(q,"@s",sq(a)),"@t",sq(b))}
 .f/tables(c:L[S],at:S)>L[S]/io,fs{
@@ -510,7 +504,7 @@ f/filled(q:S,a:S,b:S)>S{^str_replace(str_replace(q,"@s",sq(a)),"@t",sq(b))}
   }
   ?str_contains(" duckdb postgres mysql ",str_join([" ",d," "],""))==true{^column(c,filled("SELECT table_name FROM information_schema.tables WHERE table_schema='@s' ORDER BY 1",s,""))}
   ?d=="clickhouse"{^column(c,filled("SELECT name FROM system.tables WHERE database='@s' ORDER BY 1",s,""))}
-  ^ask_engine(c,["tables",at])
+  ^ask_engine(c,"tables",at)
 }
 .f/views(c:L[S],at:S)>L[S]/io,fs{
   d:=str_join([" ",get(c,1)," "],"")
@@ -532,7 +526,7 @@ f/filled(q:S,a:S,b:S)>S{^str_replace(str_replace(q,"@s",sq(a)),"@t",sq(b))}
   ?d=="postgres"{^pairs(c,filled(q,pick(s,"public"),t))}
   ?d=="mysql"{^pairs(c,filled(q,s,t))}
   ?d=="clickhouse"{^pairs(c,filled("SELECT name AS name, type AS type FROM system.columns WHERE database='@s' AND table='@t'",s,t))}
-  ^ask_engine(c,["columns",at])
+  ^ask_engine(c,"columns",at)
 }
 /// foreign keys of a schema: table|column|table|column
 .f/edges(c:L[S],s:S)>L[S]/io,fs{

@@ -1,0 +1,47 @@
+m/session
+i/pg
+i/my
+i/drive
+i/sys
+
+/// One connection that stays open, for manual transactions: the bridge runs it as a program.
+/// SQL comes in lines; a line `.print TEXT` runs what came before, writes its answer (one line of JSON
+/// rows, or ERROR and the reason) and then TEXT. The connection is the active one, already through its tunnel.
+
+f/main()>U/io,fs{
+  c:=drive.parse(env_get("ZAP_SESSION"))
+  mine:=get(c,1)=="mysql"
+  h:=0
+  ?mine==true{h=my.open(c)}:{h=pg.open(c)}
+  buf:=[]
+  b:=ffi_mem(65537)
+  line:=""
+  r:=0
+  go:=true
+  @go==true{
+    n:=ffi_call(ffi_sym(0,"read"),[0,b,65536])
+    ?n<=0{go=false}:{
+      r=ffi_put(b,n,1,0)
+      xs:=str_split(str_concat(line,ffi_str(b)),"\n")
+      i:=0
+      @i<len(xs)-1{
+        s:=get(xs,i)
+        ?str_find(s,".print ")==0{
+          q:=str_trim(str_join(buf,"\n"))
+          buf=[]
+          ?q!=""{?q!=";"{
+            a:=["",""]
+            ?mine==true{a=my.query(h,q)}:{a=pg.query(h,q)}
+            t:=get(a,1)
+            ?get(a,0)!="0"{?str_find(t,"ERROR")!=0{t=str_concat("ERROR:  ",t)}}
+            r=sys.line(t)
+          }}
+          r=sys.line(str_slice(s,7,str_len(s)))
+        }:{buf=push(buf,s)}
+        i=i+1
+      }
+      line=get(xs,len(xs)-1)
+    }
+  }
+  ?mine==true{r=my.close(h)}:{r=pg.close(h)}
+}

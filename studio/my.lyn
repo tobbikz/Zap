@@ -1,0 +1,858 @@
+m/my
+i/net
+i/tls
+i/hash
+i/proc
+i/sys
+i/jobs
+i/pg
+
+/// MySQL and MariaDB in their own protocol, with our TLS: their programs are not needed.
+///   h := my.open(c)                 c as in drive.lyn; my.trouble(h) is "" when it is ready
+///   a := my.query(h,"select 1")     ["0", JSON rows of the last answer] or ["1", what the server said]
+///   my.close(h)     my.run(c,sql) does the three
+///   my.script(c,text)   runs a file of SQL, with DELIMITER       my.dump(c,path,only_schema)   writes one
+/// tls: disable, prefer (the usual: encrypted when the server can), require, verify-ca, verify-full
+/// A server may ask for a file of this computer (LOAD DATA LOCAL): it never gets one.
+
+f/c0(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
+f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
+/// numbers come with the lowest byte first
+f/le(b:I,at:I,k:I)>I/io{
+  v:=0
+  i:=k-1
+  @i>=0{
+    v=v*256+mem_be(b,at+i,1)
+    i=i-1
+  }
+  ^v
+}
+f/put(b:I,at:I,k:I,v0:I)>I/io{
+  v:=v0
+  i:=0
+  r:=0
+  @i<k{
+    r=ffi_put(b,at+i,1,v-v/256*256)
+    v=v/256
+    i=i+1
+  }
+  ^at+k
+}
+
+/// handle: 0 fd  8 reader  16 process of the TLS  24 why it does not work  32 encrypted  40 number of the next packet
+///   48 a message that came in pieces  56 version of the server
+f/wrong(h:I,s:S)>I/io{
+  ?g(h,24)==0{r:=p(h,24,c0("strdup",[s]))}
+  ^h
+}
+.f/trouble(h:I)>S/io{
+  ?g(h,24)==0{^""}
+  ^ffi_str(g(h,24))
+}
+.f/version(h:I)>S/io{
+  ?g(h,56)==0{^""}
+  ^ffi_str(g(h,56))
+}
+.f/close(h:I)>I/io{
+  r:=0
+  ?g(h,0)>=0{
+    ?trouble(h)==""{
+      b:=ffi_mem(1)
+      r=ffi_put(b,0,1,1)
+      r=p(h,40,0)
+      ok:=tell(h,b,1)
+      r=ffi_free(b)
+    }
+    r=net.close(g(h,0))
+  }
+  ?g(h,16)>0{r=proc.stop(g(h,16))}
+  ?g(h,8)!=0{r=net.free(g(h,8))}
+  ?g(h,48)!=0{r=ffi_free(g(h,48))}
+  ?g(h,56)!=0{r=ffi_free(g(h,56))}
+  ^ffi_free(h)
+}
+/// sends n bytes, in pieces of 16 MB
+f/tell(h:I,d:I,n:I)>B/io{
+  at:=0
+  go:=true
+  ok:=true
+  @go==true{
+    k:=n-at
+    ?k>16777215{k=16777215}
+    b:=ffi_mem(k+4)
+    r:=put(b,0,3,k)
+    r=ffi_put(b,3,1,g(h,40)-g(h,40)/256*256)
+    ?k>0{r=c0("memcpy",[b+4,d+at,k])}
+    ok=net.send(g(h,0),b,k+4)
+    r=ffi_free(b)
+    r=p(h,40,g(h,40)+1)
+    at=at+k
+    /// a full piece says that there is another one, even an empty one
+    ?k<16777215{go=false}
+    ?ok==false{go=false}
+  }
+  ^ok
+}
+/// the next message: [first byte, at, length]; length -1 when the line is gone. Valid until the next one
+f/hear(h:I)>L[I]/io{
+  s:=g(h,8)
+  ?g(h,48)!=0{
+    r:=ffi_free(g(h,48))
+    r=p(h,48,0)
+  }
+  ?net.need(s,4)==false{^[0,0,0-1]}
+  n:=le(net.at(s),0,3)
+  r:=p(h,40,mem_be(net.at(s),3,1)+1)
+  ?net.need(s,4+n)==false{^[0,0,0-1]}
+  b:=net.at(s)+4
+  r=net.skip(s,4+n)
+  ?n<16777215{
+    ?n==0{^[0,b,0]}
+    ^[mem_be(b,0,1),b,n]
+  }
+  /// a big one: its pieces together
+  t:=ffi_mem(n)
+  r=c0("memcpy",[t,b,n])
+  all:=n
+  @n==16777215{
+    ?net.need(s,4)==false{^[0,0,0-1]}
+    n=le(net.at(s),0,3)
+    r=p(h,40,mem_be(net.at(s),3,1)+1)
+    ?all+n>1073741824{^[0,0,0-1]}
+    ?net.need(s,4+n)==false{^[0,0,0-1]}
+    t=c0("realloc",[t,all+n+1])
+    r=c0("memcpy",[t+all,net.at(s)+4,n])
+    r=net.skip(s,4+n)
+    all=all+n
+  }
+  r=p(h,48,t)
+  ^[mem_be(t,0,1),t,all]
+}
+/// a number that says how long it is: [value, where the next thing is]; value -1 is null, -2 is broken
+f/size(b:I,at:I,n:I)>L[I]/io{
+  ?at>=n{^[0-2,at]}
+  v:=mem_be(b,at,1)
+  ?v<251{^[v,at+1]}
+  ?v==251{^[0-1,at+1]}
+  k:=2
+  ?v==253{k=3}
+  ?v==254{k=8}
+  ?v==255{^[0-2,at]}
+  ?at+1+k>n{^[0-2,at]}
+  x:=le(b,at+1,k)
+  ?x<0{^[0-2,at]}
+  ^[x,at+1+k]
+}
+f/text_of(b:I,n:I)>S/io{
+  t:=ffi_mem(n+1)
+  r:=0
+  ?n>0{r=c0("memcpy",[t,b,n])}
+  r=ffi_put(t,n,1,0)
+  s:=ffi_str(t)
+  r=ffi_free(t)
+  ^s
+}
+/// ERROR 1054 (42S22): Unknown column...
+f/refusal(b:I,n:I)>S/io{
+  ?n<3{^"ERROR: the server refused"}
+  code:=str_int(le(b,1,2))
+  ?n>9{?mem_be(b,3,1)==35{^str_join(["ERROR ",code," (",text_of(b+4,5),"): ",text_of(b+9,n-9)],"")}}
+  ^str_join(["ERROR ",code,": ",text_of(b+3,n-3)],"")
+}
+
+/// ---- signing in ------------------------------------------------------------------------------------
+
+/// what proves the password without sending it: [memory, length]
+f/proof(kind:S,pw:S,nonce:I)>L[I]/io{
+  ?pw==""{^[0,0]}
+  w:=c0("strdup",[pw])
+  k:=str_len(pw)
+  out:=[0,0]
+  r:=0
+  ?kind=="mysql_native_password"{
+    a:=hash.of(1,w,k)
+    b:=hash.of(1,a,20)
+    m:=ffi_mem(40)
+    r=c0("memcpy",[m,nonce,20])
+    r=c0("memcpy",[m+20,b,20])
+    d:=hash.of(1,m,40)
+    r=mem_xor(d,a,20)
+    out=[d,20]
+    r=ffi_free(m)
+    r=ffi_free(b)
+    r=ffi_free(a)
+  }
+  ?kind=="caching_sha2_password"{
+    a:=hash.of(256,w,k)
+    b:=hash.of(256,a,32)
+    m:=ffi_mem(52)
+    r=c0("memcpy",[m,b,32])
+    r=c0("memcpy",[m+32,nonce,20])
+    d:=hash.of(256,m,52)
+    r=mem_xor(d,a,32)
+    out=[d,32]
+    r=ffi_free(m)
+    r=ffi_free(b)
+    r=ffi_free(a)
+  }
+  r=c0("explicit_bzero",[w,k])
+  r=ffi_free(w)
+  ^out
+}
+/// text with its zero at `at`; where the next thing goes
+f/word(b:I,at:I,s:S)>I/io{
+  r:=c0("memcpy",[b+at,s,str_len(s)])
+  r=ffi_put(b,at+str_len(s),1,0)
+  ^at+str_len(s)+1
+}
+/// the password as it is: only when nobody else can read the line
+f/in_clear(h:I,pw:S)>S/io{
+  ?g(h,32)==0{^"the server asks for the password without encryption: use tls=require"}
+  d:=c0("strdup",[pw])
+  ok:=tell(h,d,str_len(pw)+1)
+  r:=c0("explicit_bzero",[d,str_len(pw)])
+  r=ffi_free(d)
+  ^""
+}
+f/sign_in(h:I,c:L[S],secure:B,must:B)>S/io,fs{
+  pw:=get(c,6)
+  a:=hear(h)
+  b:=get(a,1)
+  n:=get(a,2)
+  ?n<0{^"the server closed the connection"}
+  ?get(a,0)==255{^refusal(b,n)}
+  ?get(a,0)!=10{^"this is not a MySQL server"}
+  z:=c0("memchr",[b+1,0,n-1])
+  ?z==0{^"this is not a MySQL server"}
+  r:=p(h,56,c0("strdup",[ffi_str(b+1)]))
+  at:=z+1-b
+  ?at+44>n{^"this server is too old"}
+  nonce:=ffi_mem(24)
+  r=c0("memcpy",[nonce,b+at+4,8])
+  r=c0("memcpy",[nonce+8,b+at+31,12])
+  can:=le(b,at+13,2)+le(b,at+18,2)*65536
+  kind:="mysql_native_password"
+  k:=mem_be(b,at+20,1)
+  ?k<21{k=21}
+  /// the name of the way to sign in, after the second half of the nonce
+  ?can/524288-can/1048576*2==1{
+    from:=at+31+k-8
+    ?from<n{kind=text_of(b+from,n-from)}
+  }
+  /// 4.1 and later, transactions, several statements and answers, no end marks before the rows
+  caps:=1+4+512+8192+32768+65536+131072+524288+2097152
+  ?can/16777216-can/33554432*2==0{^"this server is too old"}
+  caps=caps+16777216
+  ?get(c,4)!=""{caps=caps+8}
+  tls_there:=can/2048-can/4096*2==1
+  ?secure==true{
+    ?tls_there==false{?must==true{^"the server has no TLS"}}
+    ?tls_there==true{
+      caps=caps+2048
+      m:=ffi_mem(32)
+      r=c0("memset",[m,0,32])
+      r=put(m,0,4,caps)
+      r=put(m,4,4,1073741824)
+      r=ffi_put(m,8,1,45)
+      ok:=tell(h,m,32)
+      r=ffi_free(m)
+      mode:="require"
+      ?str_find(pg.opt(c,"tls"),"verify-")==0{mode="verify"}
+      ?pg.opt(c,"tls")=="verify-ca"{mode="verify-ca"}
+      o:=tls.open(g(h,0),pg.or(get(c,2),"127.0.0.1"),mode,pg.opt(c,"ca"),pg.opt(c,"cert"),pg.opt(c,"key"))
+      r=p(h,0,get(o,0))
+      r=p(h,16,get(o,1))
+      s:=tls.greeting(get(o,0))
+      ?s!="ok"{^str_concat("TLS: ",s)}
+      r=p(h,32,1)
+      r=net.free(g(h,8))
+      r=p(h,8,net.reader(g(h,0),30000))
+    }
+  }
+  user:=pg.or(get(c,5),"root")
+  q:=proof(kind,pw,nonce)
+  m:=ffi_mem(128+str_len(user)+str_len(get(c,4))+str_len(kind))
+  r=c0("memset",[m,0,32])
+  r=put(m,0,4,caps)
+  r=put(m,4,4,1073741824)
+  r=ffi_put(m,8,1,45)
+  at=word(m,32,user)
+  r=ffi_put(m,at,1,get(q,1))
+  ?get(q,1)>0{r=c0("memcpy",[m+at+1,get(q,0),get(q,1)])}
+  at=at+1+get(q,1)
+  ?get(c,4)!=""{at=word(m,at,get(c,4))}
+  at=word(m,at,kind)
+  ok:=tell(h,m,at)
+  r=ffi_free(m)
+  turn:=0
+  @turn<10{
+    turn=turn+1
+    a=hear(h)
+    b=get(a,1)
+    n=get(a,2)
+    k=get(a,0)
+    ?n<0{^"the server closed the connection"}
+    ?k==255{^refusal(b,n)}
+    ?k==0{^""}
+    ?k==254{
+      /// another way: its name and another nonce
+      ?n<2{^"the server wants a way to sign in that is too old"}
+      z=c0("memchr",[b+1,0,n-1])
+      ?z==0{^"an answer that is not right"}
+      kind=ffi_str(b+1)
+      from:=z+1-b
+      ?n-from>=20{r=c0("memcpy",[nonce,b+from,20])}
+      ?kind=="mysql_clear_password"{
+        s:=in_clear(h,pw)
+        ?s!=""{^s}
+      }:{
+        ?str_contains(" mysql_native_password caching_sha2_password ",str_join([" ",kind," "],""))==false{^str_join(["the server wants a way to sign in that is not known here (",kind,")"],"")}
+        q=proof(kind,pw,nonce)
+        ok=tell(h,get(q,0),get(q,1))
+      }
+    }
+    ?k==1{
+      /// caching_sha2: 3 it remembers us, 4 it wants the password itself
+      w:=0
+      ?n>1{w=mem_be(b,1,1)}
+      ?w==4{
+        s:=in_clear(h,pw)
+        ?s!=""{^s}
+      }:{?w!=3{^"the server wants a way to sign in that is not known here"}}
+    }
+    ?str_contains(" 0 1 254 255 ",str_join([" ",str_int(k)," "],""))==false{^"an answer that is not right"}
+  }
+  ^"the sign-in does not end"
+}
+f/reach(c:L[S],secure:B,must:B)>I/io,fs{
+  h:=ffi_mem(64)
+  r:=c0("memset",[h,0,64])
+  host:=pg.or(get(c,2),"127.0.0.1")
+  port:=pg.or(get(c,3),"3306")
+  r=p(h,0,0-1)
+  i:=0
+  @i<str_len(port){
+    ?str_contains("0123456789",str_slice(port,i,i+1))==false{^wrong(h,str_concat("not a port: ",port))}
+    i=i+1
+  }
+  fd:=net.dial(host,json_parse(port),20000)
+  r=p(h,0,fd)
+  ?fd<0{^wrong(h,str_join(["connection to ",host,":",port," failed: ",net.why()],""))}
+  r=p(h,8,net.reader(fd,30000))
+  s:=sign_in(h,c,secure,must)
+  ?s!=""{^wrong(h,s)}
+  /// a query may take as long as it wants
+  r=p(g(h,8),40,0-1)
+  ^h
+}
+.f/open(c:L[S])>I/io,fs{
+  t:=pg.or(pg.opt(c,"tls"),"prefer")
+  ?t=="disable"{^reach(c,false,false)}
+  must:=true
+  ?t=="prefer"{must=false}
+  ?t=="allow"{must=false}
+  h:=reach(c,true,must)
+  /// prefer: a server whose TLS we cannot speak is still a server
+  ?must==false{?str_find(trouble(h),"TLS: ")==0{
+    r:=close(h)
+    ^reach(c,false,false)
+  }}
+  ^h
+}
+
+/// ---- questions ------------------------------------------------------------------------------------------
+
+/// how a value is written: 1 whole numbers, 3 decimals, 4 bytes as 0x..., 0 text
+f/how(kind:I,charset:I,minus:B)>I{
+  k:=str_join([" ",str_int(kind)," "],"")
+  /// without a sign it may not fit where the reader keeps it: 3 leaves it as text then
+  ?kind==8{?minus==false{^3}}
+  ?str_contains(" 1 2 3 8 9 13 ",k)==true{^1}
+  ?str_contains(" 0 4 5 246 ",k)==true{^3}
+  ?str_contains(" 16 255 ",k)==true{^4}
+  ?charset==63{?str_contains(" 249 250 251 252 253 254 ",k)==true{^4}}
+  ^0
+}
+/// one column: [name, how it is written, "x" when it is right]
+f/column(b:I,n:I)>L[S]/io{
+  at:=0
+  i:=0
+  name:=""
+  /// catalog, database, table, its real name, name, its real name
+  @i<6{
+    a:=size(b,at,n)
+    k:=get(a,0)
+    ?k<0{^["","",""]}
+    at=get(a,1)
+    ?at+k>n{^["","",""]}
+    ?i==4{name=text_of(b+at,k)}
+    at=at+k
+    i=i+1
+  }
+  ?at+13>n{^["","",""]}
+  flags:=le(b,at+8,2)
+  ^[name,str_int(how(mem_be(b,at+7,1),le(b,at+1,2),flags/32-flags/64*2==0)),"x"]
+}
+/// a second column with the same name gets a number, or one would hide the other
+f/apart(cs:L[S],s:S)>S{
+  name:=s
+  t:=2
+  j:=0
+  @j<len(cs){
+    ?get(cs,j)==name{
+      name=str_join([s," (",str_int(t),")"],"")
+      t=t+1
+      j=0
+    }:{j=j+2}
+  }
+  ^name
+}
+/// the rows that are waiting, as JSON at the end of o. whole: one message without its head, 0 what is in the reader
+f/rows_now(h:I,w:I,o:I,whole:I,n:I)>I/io{
+  s:=g(h,8)
+  from:=net.at(s)
+  k:=net.have(s)
+  shape:=1
+  ?whole!=0{
+    from=whole
+    k=n
+    shape=2
+  }
+  r:=0
+  ?g(o,16)-g(o,8)<k*2{r=pg.room(o,k*3+4096)}
+  j:=ffi_mem(80)
+  r=mem_ints(j,0,g(o,0)+g(o,8),g(o,0)+g(o,16),from,from+k,g(w,0))
+  r=mem_ints(j,40,g(w,8),g(w,16),g(o,8),0,shape)
+  z:=mem_rows(j)
+  ?whole==0{r=net.skip(s,g(j,16)-from)}
+  r=p(o,8,g(j,0)-g(o,0))
+  r=ffi_free(j)
+  ^z
+}
+f/broken(h:I)>L[S]/io{
+  r:=wrong(h,"the server sent something that is not right")
+  ^["1","the server sent something that is not right"]
+}
+f/gone(h:I)>L[S]/io{
+  r:=wrong(h,"the server closed the connection")
+  ^["1","the server closed the connection"]
+}
+/// after an answer: does another one follow? b is an OK message from `at`
+f/more(b:I,at0:I,n:I)>B/io{
+  a:=size(b,at0,n)
+  a=size(b,get(a,1),n)
+  at:=get(a,1)
+  ?at+2>n{^false}
+  s:=le(b,at,2)
+  ^s/8-s/16*2==1
+}
+f/ask(h:I,q:S)>B/io{
+  n:=str_len(q)
+  b:=ffi_mem(n+1)
+  r:=ffi_put(b,0,1,3)
+  r=c0("memcpy",[b+1,q,n])
+  r=p(h,40,0)
+  ok:=tell(h,b,n+1)
+  r=ffi_free(b)
+  ^ok
+}
+.f/query(h:I,q:S)>L[S]/io{
+  ?trouble(h)!=""{^["1",trouble(h)]}
+  ?ask(h,q)==false{^gone(h)}
+  o:=ffi_mem(24)
+  r:=mem_ints(o,0,ffi_mem(4096),0,4096)
+  a:=collect(h,o)
+  r=ffi_free(g(o,0))
+  r=ffi_free(o)
+  ^a
+}
+f/collect(h:I,o:I)>L[S]/io{
+  last:="[]"
+  bad:=""
+  r:=0
+  go:=true
+  @go==true{
+    a:=hear(h)
+    k:=get(a,0)
+    b:=get(a,1)
+    n:=get(a,2)
+    ?n<1{^gone(h)}
+    ?k==255{^["1",refusal(b,n)]}
+    ?k==0{go=more(b,1,n)}
+    ?k==251{
+      /// it asks for a file of this computer: an empty one, and that is it
+      e:=ffi_mem(1)
+      ok:=tell(h,e,0)
+      r=ffi_free(e)
+      bad="ERROR: LOAD DATA LOCAL is not allowed: the server would read a file of this computer"
+      a=hear(h)
+      ?get(a,2)<1{^gone(h)}
+      ?get(a,0)==255{^["1",bad]}
+      go=more(get(a,1),1,get(a,2))
+    }
+    ?k>0{?k!=251{
+      z:=size(b,0,n)
+      m:=get(z,0)
+      ?m<1{^broken(h)}
+      ?m>4096{^broken(h)}
+      cs:=[]
+      hows:=[]
+      i:=0
+      @i<m{
+        a=hear(h)
+        ?get(a,2)<1{^gone(h)}
+        ?get(a,0)==255{^["1",refusal(get(a,1),get(a,2))]}
+        one:=column(get(a,1),get(a,2))
+        ?get(one,2)==""{^broken(h)}
+        cs=push(push(cs,apart(cs,get(one,0))),"")
+        hows=push(hows,json_parse(get(one,1)))
+        i=i+1
+      }
+      w:=pg.shaped(cs,hows)
+      r=p(o,8,0)
+      in:=true
+      @in==true{
+        ?rows_now(h,w,o,0,0)<0{^broken(h)}
+        a=hear(h)
+        k=get(a,0)
+        b=get(a,1)
+        n=get(a,2)
+        ?n<1{^gone(h)}
+        ?k==255{
+          r=pg.unshape(w)
+          ?n<16777215{^["1",refusal(b,n)]}
+        }
+        end:=false
+        ?k==254{?n<16777215{end=true}}
+        ?end==true{
+          in=false
+          go=more(b,1,n)
+        }:{
+          /// a row that was not whole then, or one in several pieces
+          r=pg.room(o,n*6+g(w,16)+g(w,8)*8+64)
+          ?rows_now(h,w,o,b,n)<1{^broken(h)}
+        }
+      }
+      r=pg.unshape(w)
+      r=pg.room(o,1)
+      r=ffi_put(g(o,0),g(o,8),1,0)
+      last=str_join(["[",ffi_str(g(o,0)),"]"],"")
+    }}
+  }
+  ?bad!=""{^["1",bad]}
+  ^["0",last]
+}
+.f/run(c:L[S],q:S)>L[S]/io,fs{
+  h:=open(c)
+  a:=query(h,q)
+  r:=close(h)
+  ^a
+}
+
+/// ---- files of SQL ------------------------------------------------------------------------------------------
+
+/// the statements of a file as [where, length] in memory, with DELIMITER as the programs of MySQL understand it.
+/// Quotes and comments may have anything in them
+.f/script(c:L[S],text:S)>L[S]/io,fs{
+  h:=open(c)
+  ?trouble(h)!=""{
+    a:=["1",trouble(h)]
+    r:=close(h)
+    ^a
+  }
+  s:=c0("strdup",[text])
+  end:=s+str_len(text)
+  mark:=";"
+  from:=s
+  at:=s
+  out:=["0","[]"]
+  r:=0
+  line:=true
+  /// where something can happen: quotes, comments, the end mark, a new line
+  special:="'\"`#-/\n;"
+  @at<end{
+    ?line==true{
+      line=false
+      ?c0("strncasecmp",[at,"delimiter ",10])==0{
+        e:=c0("strchrnul",[at,10])
+        mark=str_trim(text_of(at+10,e-at-10))
+        special=str_concat("'\"`#-/\n",str_slice(mark,0,1))
+        at=e
+        from=e
+      }
+    }
+    at=at+c0("strcspn",[at,special])
+    ?at<end{
+      k:=mem_be(at,0,1)
+      ?c0("strncmp",[at,mark,str_len(mark)])==0{
+        out=one(h,from,at-from)
+        at=at+str_len(mark)
+        from=at
+        ?get(out,0)!="0"{at=end}
+      }:{
+        ?k==10{
+          line=true
+          at=at+1
+        }:{at=past(at,k,end)}
+      }
+    }
+  }
+  ?get(out,0)=="0"{out=one(h,from,end-from)}
+  r=ffi_free(s)
+  r=close(h)
+  ^out
+}
+/// over a quoted text or a comment that starts at `at` with the letter k
+f/past(at0:I,k:I,end:I)>I/io{
+  at:=at0
+  two:=mem_be(at,1,1)
+  /// # and -- with a blank: to the end of the line
+  dash:=false
+  ?k==35{dash=true}
+  ?k==45{?two==45{?mem_be(at,2,1)<33{dash=true}}}
+  ?dash==true{^c0("strchrnul",[at,10])}
+  ?k==47{
+    ?two==42{
+      e:=c0("strstr",[at+2,"*/"])
+      ?e==0{^end}
+      ^e+2
+    }
+    ^at+1
+  }
+  q:=k==39
+  ?k==34{q=true}
+  ?k==96{q=true}
+  ?q==false{^at+1}
+  stop:=str_concat(str_chr(k),"\\")
+  /// nothing escapes in the quotes of names
+  ?k==96{stop="`"}
+  at=at+1
+  @at<end{
+    at=at+c0("strcspn",[at,stop])
+    ?at>=end{^end}
+    ?mem_be(at,0,1)==k{^at+1}
+    at=at+2
+  }
+  ^end
+}
+f/one(h:I,from:I,n:I)>L[S]/io{
+  q:=str_trim(text_of(from,n))
+  ?q==""{^["0","[]"]}
+  /// only comments: the server says that there is nothing to do
+  a:=query(h,q)
+  ?get(a,0)!="0"{?str_find(get(a,1),"ERROR 1065 ")==0{^["0","[]"]}}
+  ?get(a,0)!="0"{^["1",str_join([get(a,1),"\nin: ",str_slice(q,0,200)],"")]}
+  ^a
+}
+
+/// ---- writing one ---------------------------------------------------------------------------------------------
+
+f/name(s:S)>S{^str_join(["`",str_replace(s,"`","``"),"`"],"")}
+f/quoted(s:S)>S{^str_join(["'",str_replace(str_replace(s,"\\","\\\\"),"'","''"),"'"],"")}
+/// rows of a question, as JSON objects
+f/list(h:I,q:S)>L/io{
+  a:=query(h,q)
+  ?get(a,0)!="0"{
+    r:=wrong(h,get(a,1))
+    ^[]
+  }
+  ^json_parse(get(a,1))
+}
+f/field(m:Json,k:S)>S{^jobs.field(m,k,"")}
+/// a text of the server that belongs to one user of it: whoever restores it would need to be that one
+f/ownerless(s:S)>S{
+  k:=str_find(s," DEFINER=")
+  ?k<0{^s}
+  e:=str_find(str_slice(s,k+9,str_len(s)),"` ")
+  ?e<0{^s}
+  ^str_concat(str_slice(s,0,k),str_slice(s,k+9+e+1,str_len(s)))
+}
+f/out(fd:I,s:S)>B/io{
+  n:=str_len(s)
+  at:=0
+  t:=c0("strdup",[s])
+  @at<n{
+    k:=c0("write",[fd,t+at,n-at])
+    ?k<=0{
+      r:=ffi_free(t)
+      ^false
+    }
+    at=at+k
+  }
+  r:=ffi_free(t)
+  ^true
+}
+/// the server writes each row as it goes in an INSERT: ('a',1,NULL). Numbers as they are, bytes in hexadecimal
+f/literal(col:S,kind:S)>S{
+  c:=name(col)
+  k:=str_join([" ",kind," "],"")
+  ?str_contains(" tinyint smallint mediumint int bigint decimal float double year ",k)==true{^str_join(["IFNULL(",c,",'NULL')"],"")}
+  ?str_contains(" bit binary varbinary tinyblob blob mediumblob longblob geometry point linestring polygon multipoint multilinestring multipolygon geometrycollection geomcollection vector ",k)==true{^str_join(["IF(",c," IS NULL,'NULL',IF(LENGTH(",c,")=0,\"''\",CONCAT('0x',HEX(",c,"))))"],"")}
+  ^str_join(["IF(",c," IS NULL,'NULL',REPLACE(REPLACE(QUOTE(CONVERT(",c," USING utf8mb4)),CHAR(10),'\\\\n'),CHAR(13),'\\\\r'))"],"")
+}
+f/table_rows(h:I,fd:I,t:S)>S/io{
+  /// columns that the server works out are not written
+  cs:=list(h,str_join(["SELECT column_name AS c, data_type AS k FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ",quoted(t)," AND generation_expression = '' ORDER BY ordinal_position"],""))
+  ?len(cs)==0{^trouble(h)}
+  names:=[]
+  parts:=[]
+  i:=0
+  @i<len(cs){
+    names=push(names,name(field(get(cs,i),"c")))
+    parts=push(parts,literal(field(get(cs,i),"c"),str_lower(field(get(cs,i),"k"))))
+    i=i+1
+  }
+  q:=str_join(["SELECT CONCAT('(',",str_join(parts,",',',"),",')') AS v FROM ",name(t)],"")
+  ?ask(h,q)==false{^"the server closed the connection"}
+  a:=hear(h)
+  ?get(a,2)<1{^"the server closed the connection"}
+  ?get(a,0)==255{^refusal(get(a,1),get(a,2))}
+  a=hear(h)
+  head:=str_join(["INSERT INTO ",name(t)," (",str_join(names,","),") VALUES\n"],"")
+  b:=ffi_mem(1048576)
+  room:=1048576
+  used:=0
+  r:=0
+  ok:=true
+  @true==true{
+    a=hear(h)
+    n:=get(a,2)
+    x:=get(a,1)
+    k:=get(a,0)
+    ?n<1{^"the server closed the connection"}
+    ?k==255{^refusal(x,n)}
+    end:=false
+    ?k==254{?n<16777215{end=true}}
+    z:=[0,0]
+    ?end==false{
+      z=size(x,0,n)
+      ?get(z,0)==0-1{^str_join(["a row of ",t," does not fit in max_allowed_packet of the server"],"")}
+      ?get(z,0)<0{^"the server sent something that is not right"}
+      ?get(z,1)+get(z,0)>n{^"the server sent something that is not right"}
+    }
+    /// statements of a megabyte, or of one row when it is bigger
+    full:=end
+    ?used+get(z,0)>1000000{full=true}
+    ?full==true{?used>0{
+      ok=out(fd,head)
+      r=c0("write",[fd,b,used])
+      ?r!=used{ok=false}
+      ok2:=out(fd,";\n")
+      ?ok2==false{ok=false}
+      ?ok==false{^"the file cannot be written"}
+      used=0
+    }}
+    ?end==true{
+      r=ffi_free(b)
+      ^""
+    }
+    ?get(z,0)+2>room{
+      room=get(z,0)+1000000
+      b=c0("realloc",[b,room])
+    }
+    ?used>0{
+      r=c0("memcpy",[b+used,",\n",2])
+      used=used+2
+    }
+    r=c0("memcpy",[b+used,x+get(z,1),get(z,0)])
+    used=used+get(z,0)
+  }
+  ^""
+}
+/// SHOW CREATE ...: the text in the column whose name starts like this
+f/made(h:I,q:S,k:S)>S/io{
+  xs:=list(h,q)
+  ?len(xs)==0{^""}
+  ^field(get(xs,0),k)
+}
+/// the same for code: it works with the SQL mode that it was made with, so that goes with it
+f/code(h:I,q:S,k:S)>L[S]/io{
+  xs:=list(h,q)
+  ?len(xs)==0{^["",""]}
+  s:=field(get(xs,0),k)
+  ?s=="null"{s=""}
+  ^[ownerless(s),str_join(["SET SQL_MODE = ",quoted(field(get(xs,0),"sql_mode")),";\n"],"")]
+}
+f/back()>S{^"SET SQL_MODE = 'NO_AUTO_VALUE_ON_ZERO';\n"}
+f/body(h:I,fd:I,only:B)>S/io{
+  ok:=out(fd,"-- zap studio dump of a MySQL database\nSET NAMES utf8mb4;\nSET @zap_fk = @@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS = 0;\nSET @zap_uq = @@UNIQUE_CHECKS, UNIQUE_CHECKS = 0;\nSET @zap_mode = @@SQL_MODE, SQL_MODE = 'NO_AUTO_VALUE_ON_ZERO';\nSET @zap_tz = @@TIME_ZONE, TIME_ZONE = '+00:00';\n")
+  /// everything as it was at one moment, and hours that mean the same anywhere
+  a:=query(h,"SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ; SET time_zone = '+00:00'; SET sql_mode = ''; SET sql_quote_show_create = 1; START TRANSACTION WITH CONSISTENT SNAPSHOT")
+  ?get(a,0)!="0"{^get(a,1)}
+  ts:=list(h,"SELECT table_name AS t FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY table_name")
+  vs:=list(h,"SELECT table_name AS t FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'VIEW' ORDER BY table_name")
+  ?trouble(h)!=""{^trouble(h)}
+  i:=0
+  @i<len(ts){
+    t:=field(get(ts,i),"t")
+    s:=made(h,str_concat("SHOW CREATE TABLE ",name(t)),"Create Table")
+    ?s==""{^str_concat("cannot read the table ",t)}
+    ok=out(fd,str_join(["\nDROP TABLE IF EXISTS ",name(t),";\n",s,";\n"],""))
+    ?only==false{
+      s=table_rows(h,fd,t)
+      ?s!=""{^s}
+    }
+    i=i+1
+  }
+  /// a view can use another one: first an empty one of each, with its columns
+  i=0
+  @i<len(vs){
+    t:=field(get(vs,i),"t")
+    cs:=list(h,str_join(["SELECT column_name AS c FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ",quoted(t)," ORDER BY ordinal_position"],""))
+    names:=[]
+    j:=0
+    @j<len(cs){
+      names=push(names,str_concat("1 AS ",name(field(get(cs,j),"c"))))
+      j=j+1
+    }
+    ?len(names)>0{ok=out(fd,str_join(["\nDROP VIEW IF EXISTS ",name(t),";\nCREATE VIEW ",name(t)," AS SELECT ",str_join(names,", "),";\n"],""))}
+    i=i+1
+  }
+  /// functions before the views that call them
+  rs:=list(h,"SELECT routine_name AS t, routine_type AS k FROM information_schema.routines WHERE routine_schema = DATABASE() ORDER BY routine_type, routine_name")
+  i=0
+  @i<len(rs){
+    t:=field(get(rs,i),"t")
+    k:=field(get(rs,i),"k")
+    title:="Create Procedure"
+    ?k=="FUNCTION"{title="Create Function"}
+    a=code(h,str_join(["SHOW CREATE ",k," ",name(t)],""),title)
+    /// without the right to see it the server gives nothing
+    ?get(a,0)==""{^str_join(["the text of ",str_lower(k)," ",t," cannot be read with this user"],"")}
+    ok=out(fd,str_join(["\nDROP ",k," IF EXISTS ",name(t),";\n",get(a,1),"DELIMITER ;;\n",get(a,0),";;\nDELIMITER ;\n",back()],""))
+    i=i+1
+  }
+  i=0
+  @i<len(vs){
+    t:=field(get(vs,i),"t")
+    s:=made(h,str_concat("SHOW CREATE VIEW ",name(t)),"Create View")
+    ?s==""{^str_concat("cannot read the view ",t)}
+    ok=out(fd,str_join(["\nDROP VIEW IF EXISTS ",name(t),";\n",ownerless(s),";\n"],""))
+    i=i+1
+  }
+  gs:=list(h,"SELECT trigger_name AS t FROM information_schema.triggers WHERE trigger_schema = DATABASE() ORDER BY event_object_table, action_timing, event_manipulation, action_order")
+  i=0
+  @i<len(gs){
+    t:=field(get(gs,i),"t")
+    a=code(h,str_concat("SHOW CREATE TRIGGER ",name(t)),"SQL Original Statement")
+    ?get(a,0)==""{^str_concat("cannot read the trigger ",t)}
+    ok=out(fd,str_join(["\n",get(a,1),"DELIMITER ;;\n",get(a,0),";;\nDELIMITER ;\n",back()],""))
+    i=i+1
+  }
+  ?trouble(h)!=""{^trouble(h)}
+  ok=out(fd,"\nSET TIME_ZONE = @zap_tz;\nSET SQL_MODE = @zap_mode;\nSET UNIQUE_CHECKS = @zap_uq;\nSET FOREIGN_KEY_CHECKS = @zap_fk;\n-- complete\n")
+  ?ok==false{^"the file cannot be written"}
+  ^""
+}
+.f/dump(c:L[S],path:S,only:B)>L[S]/io,fs{
+  fd:=sys.create(path,0)
+  ?fd<0{^["1",sys.why(path)]}
+  h:=open(c)
+  s:=trouble(h)
+  ?s==""{s=body(h,fd,only)}
+  r:=close(h)
+  r=sys.close(fd)
+  ?s!=""{^["1",s]}
+  ^["0",""]
+}

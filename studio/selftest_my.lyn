@@ -1,0 +1,117 @@
+m/selftest_my
+i/net
+i/my
+i/sys
+
+/// my.lyn against a small MySQL server of its own, that also lies when it is told to.
+/// Prints SELFTEST my_NAME=ok for each check. Real servers: lyn --eval studio/e2e.lyn my
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+/// a packet: its number and its body in hex
+f/tell(fd:I,k:I,hex:S)>B/io{
+  n:=str_len(hex)/2
+  b:=ffi_mem(n+4)
+  r:=ffi_put(b,0,4,n+k*16777216)
+  i:=0
+  @i<n{
+    r=ffi_put(b,4+i,1,str_hex(hex,i*2,2))
+    i=i+1
+  }
+  ok:=net.send(fd,b,n+4)
+  r=ffi_free(b)
+  ^ok
+}
+/// a column named with one letter
+f/col(name:S,kind:S)>S{
+  ^str_join(["0364656600000001",name,"01",name,"0c2d0014000000",kind,"0000000000"],"")
+}
+/// the next packet: where its body is, and its length
+f/hears(h:I)>L[I]/io{
+  ?net.need(h,4)==false{^[0,0]}
+  n:=ffi_get(net.at(h),0,4)
+  n=n-n/16777216*16777216
+  r:=net.skip(h,4)
+  ?net.need(h,n)==false{^[0,0]}
+  at:=net.at(h)
+  r=net.skip(h,n)
+  ^[at,n]
+}
+f/serve(fd:I)>I/io{
+  h:=net.reader(fd,3000)
+  /// version 8.0.1, no TLS, mysql_native_password; the nonce is AAAAAAAABBBBBBBBBBBB
+  hello:=["0a382e302e310007000000","4141414141414141","00","fff7","2d","0200","ffff","15","00000000000000000000","424242424242424242424242","00","6d7973716c5f6e61746976655f70617373776f726400"]
+  ok:=tell(fd,0,str_join(hello,""))
+  a:=hears(h)
+  ?get(a,1)<34{^0}
+  /// capabilities, size, letters, 23 zeros, user, proof with its length, name of the database: it says what to do
+  at:=get(a,0)+32
+  at=at+str_len(ffi_str(at))+1
+  at=at+1+mem_be(at,0,1)
+  what:=ffi_str(at)
+  ?what=="clear"{
+    ok=tell(fd,2,"fe6d7973716c5f636c6561725f70617373776f726400")
+    a=hears(h)
+    ?get(a,1)==0{^0}
+  }
+  ?what=="other"{
+    ok=tell(fd,2,"fe6469616c6f6700")
+    ^0
+  }
+  ok=tell(fd,2,"00000002000000")
+  a=hears(h)
+  ?what=="error"{
+    ok=tell(fd,1,"ff1e04233432533232556e6b6e6f776e")
+    ^0
+  }
+  ?what=="thief"{
+    /// it asks for a file of this computer; what comes back must be empty
+    ok=tell(fd,1,"fb2f6574632f706173737764")
+    a=hears(h)
+    ?get(a,1)==0{ok=tell(fd,3,"00000002000000")}:{ok=tell(fd,3,"ff010023303030303067697665")}
+    ^0
+  }
+  ?what=="broken"{
+    ok=tell(fd,1,"01")
+    ok=tell(fd,2,"0364656600ff")
+    ^0
+  }
+  ?what=="cut"{
+    ok=tell(fd,1,"01")
+    ^0
+  }
+  ok=tell(fd,1,"03")
+  ok=tell(fd,2,col("61","03"))
+  ok=tell(fd,3,col("62","fd"))
+  ok=tell(fd,4,col("61","03"))
+  ok=tell(fd,5,"0137fb0138")
+  ok=tell(fd,6,"022d31000130")
+  ok=tell(fd,7,"fe00000200000000")
+  a=hears(h)
+  ^0
+}
+f/check(name:S,got:S,want:S)>U/io{
+  ?got==want{print(str_join(["SELFTEST my_",name,"=ok"],""))}:{print(str_join(["SELFTEST my_",name,"=FAIL got ",got],""))}
+}
+f/ask(port:I,db:S,opts:S)>S/io,fs{^str_join(my.run(["t","mysql","127.0.0.1",str_int(port),db,"u","pw","",opts],"select 1")," ")}
+f/main()>U/io,fs{
+  l:=net.listen(0)
+  port:=net.port_of(l)
+  me:=ffi_int(ffi_sym(0,"fork"),[])
+  ?me==0{
+    @true==true{
+      fd:=net.accept(l)
+      r:=serve(fd)
+      r=net.close(fd)
+    }
+  }
+  check("rows",ask(port,"x",""),"0 [{\"a\":7,\"b\":null,\"a (2)\":8},{\"a\":-1,\"b\":\"\",\"a (2)\":0}]")
+  check("no_tls",ask(port,"x","tls=require"),"1 the server has no TLS")
+  check("clear_refused",ask(port,"clear",""),"1 the server asks for the password without encryption: use tls=require")
+  check("clear_never",str_slice(ask(port,"clear","tls=disable"),0,34),"1 the server asks for the password")
+  check("other_way",ask(port,"other",""),"1 the server wants a way to sign in that is not known here (dialog)")
+  check("error",ask(port,"error",""),"1 ERROR 1054 (42S22): Unknown")
+  check("no_files",ask(port,"thief",""),"1 ERROR: LOAD DATA LOCAL is not allowed: the server would read a file of this computer")
+  check("broken",ask(port,"broken",""),"1 the server sent something that is not right")
+  check("cut",ask(port,"cut",""),"1 the server closed the connection")
+  r:=ffi_int(ffi_sym(0,"kill"),[me,9])
+}

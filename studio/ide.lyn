@@ -1,4 +1,4 @@
-m/lattice
+m/ide
 i/proc
 i/sys
 
@@ -17,9 +17,7 @@ i/sys
 }
 
 .f/tmpdir() > S / io {
-  t := env_get("TMPDIR")
-  ?str_len(t)==0{ t = "/tmp" }
-  ^t
+  ^sys.own_tmp("zap_studio")
 }
 
 /// one of our programs, with the Lyn that runs this and without a shell: what it wrote
@@ -980,7 +978,7 @@ f/program(name: S, arg: S) > S / io {
 
 .f/drivers() > S { ^"lattice\nsqlite\npostgres\nmysql\nclickhouse\nduckdb\nchhttp\nmssql\nredis\nmongo\nelasticsearch\ntrino\nbigquery\nsnowflake" }
 
-/// 1 for engines served by studio/engines.py (HTTP / wire protocols)
+/// 1 for engines served by studio/engines.lyn (HTTP / wire protocols)
 .f/is_eng_drv(d: S) > I {
   ?d=="chhttp"{ ^1 }
   ?d=="mssql"{ ^1 }
@@ -1276,7 +1274,7 @@ f/program(name: S, arg: S) > S / io {
   ?kind=="golden"{ ^"Golden CSV file|Compare|Path of a CSV with a header row" }
   ?kind=="packdir"{ ^"Export the result pack to folder|Export|Created if missing: result.csv, result.json, result.sql, README.txt" }
   ?kind=="trange"{ ^"Time range|Apply|7d, 36h, today, yesterday, 2026-11-01..2026-11-27, or column - range (empty clears)" }
-  ?kind=="dump"{ ^"Dump the database to|Dump|File path (sqlite, postgres via pg_dump, mysql via mysqldump)" }
+  ?kind=="dump"{ ^"Dump the database to|Dump|File path (sqlite, mysql, postgres via pg_dump)" }
   ?kind=="dumps"{ ^"Dump the schema only to|Dump|File path" }
   ?kind=="restore"{ ^"Restore this dump file into the ACTIVE database|Restore|File path; blocked in read-only mode" }
   ?kind=="tabname"{ ^"Tab name|Rename|Up to 14 letters, digits, space, dash (empty restores the default)" }

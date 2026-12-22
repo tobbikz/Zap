@@ -1,25 +1,25 @@
 m/selftest
-i/lattice
+i/ide
 i/zcore
 i/createform
 
 /// pure checks for the statement splitter (no window, no server): `lyn --eval studio/selftest.lyn`
 f/main()>U/io{
   t := "-- c\nSELECT 1;\n\nSELECT 2;\n-- tail\n"
-  ?lattice.is_blank("  \n-- x\n")==1{ print("SELFTEST blank=ok") }
-  ?lattice.is_blank("SELECT 1")==0{ print("SELFTEST code=ok") }
-  ?str_contains(lattice.stmt_at(t, 3), "SELECT 1")==1{ print("SELFTEST first=ok") }
-  ?str_contains(lattice.stmt_at(t, 15), "SELECT 2")==1{ print("SELFTEST second=ok") }
-  ?str_contains(lattice.stmt_at(t, 40), "SELECT 2")==1{ print("SELFTEST tail=ok") }
-  ?lattice.stmt_at("SELECT 9", 4)=="SELECT 9"{ print("SELFTEST nosemi=ok") }
-  ?lattice.stmt_count("SELECT 1; SELECT 2;")==2{ print("SELFTEST count=ok") }
-  ?lattice.stmt_nth("SELECT 1; SELECT 2;", 1)==" SELECT 2;"{ print("SELFTEST nth=ok") }
-  ?lattice.table_of("select a from s.p.t where a>1")=="s.p.t"{ print("SELFTEST tableof=ok") }
-  ?lattice.word_start("select us", 9)==7{ print("SELFTEST wstart=ok") }
-  ?lattice.suggest("us", "users\norders\nuser_id")=="users\nuser_id"{ print("SELFTEST suggest=ok") }
-  ?str_contains(lattice.fmt("select id,name from t where id>1;"), "\nFROM t\nWHERE id>1;"){ print("SELFTEST fmt=ok") }
-  ?lattice.cmd_filter2("format sql", lattice.cmd_base())=="Format SQL|click:fmt|Ctrl Alt L"{ print("SELFTEST cmdk=ok") }
-  ?lattice.nlines(lattice.cmd_filter2("", lattice.cmd_base()))==154{ print("SELFTEST cmdall=ok") }
+  ?ide.is_blank("  \n-- x\n")==1{ print("SELFTEST blank=ok") }
+  ?ide.is_blank("SELECT 1")==0{ print("SELFTEST code=ok") }
+  ?str_contains(ide.stmt_at(t, 3), "SELECT 1")==1{ print("SELFTEST first=ok") }
+  ?str_contains(ide.stmt_at(t, 15), "SELECT 2")==1{ print("SELFTEST second=ok") }
+  ?str_contains(ide.stmt_at(t, 40), "SELECT 2")==1{ print("SELFTEST tail=ok") }
+  ?ide.stmt_at("SELECT 9", 4)=="SELECT 9"{ print("SELFTEST nosemi=ok") }
+  ?ide.stmt_count("SELECT 1; SELECT 2;")==2{ print("SELFTEST count=ok") }
+  ?ide.stmt_nth("SELECT 1; SELECT 2;", 1)==" SELECT 2;"{ print("SELFTEST nth=ok") }
+  ?ide.table_of("select a from s.p.t where a>1")=="s.p.t"{ print("SELFTEST tableof=ok") }
+  ?ide.word_start("select us", 9)==7{ print("SELFTEST wstart=ok") }
+  ?ide.suggest("us", "users\norders\nuser_id")=="users\nuser_id"{ print("SELFTEST suggest=ok") }
+  ?str_contains(ide.fmt("select id,name from t where id>1;"), "\nFROM t\nWHERE id>1;"){ print("SELFTEST fmt=ok") }
+  ?ide.cmd_filter2("format sql", ide.cmd_base())=="Format SQL|click:fmt|Ctrl Alt L"{ print("SELFTEST cmdk=ok") }
+  ?ide.nlines(ide.cmd_filter2("", ide.cmd_base()))==154{ print("SELFTEST cmdall=ok") }
   tt := "id\tname\tscore\nn\ts\tn\n1\tAna\t10\n2\tO'Neil, J\tNULL\n"
   ?zcore.sql_lit("O'Neil")=="'O''Neil'"{ print("SELFTEST lit=ok") }
   ?zcore.sql_lit("42")=="42"{ print("SELFTEST litnum=ok") }
@@ -50,11 +50,11 @@ f/main()>U/io{
   ?zcore.unfixed(1250)=="12.5"{ print("SELFTEST unfixed=ok") }
   em := "T|a|id:int,b_id:int\nT|b|id:int\nE|a|b_id|b|id"
   el := zcore.er_layout(em, 700)
-  ?lattice.nth(el, 0)=="H|116"{ print("SELFTEST erh=ok") }
-  ?lattice.nth(el, 2)=="292|16|220|54|b"{ print("SELFTEST erpos=ok") }
+  ?ide.nth(el, 0)=="H|116"{ print("SELFTEST erh=ok") }
+  ?ide.nth(el, 2)=="292|16|220|54|b"{ print("SELFTEST erpos=ok") }
   ?zcore.er_find(el, "b")==1{ print("SELFTEST erfind=ok") }
   ?zcore.schema_diff("a", "id|int\nname|text\nx|int", "b", "id|int\nname|real\ny|int")=="-- schema diff: make b match a\n-- column name differs: a=text b=real\nALTER TABLE b ADD COLUMN x int;\n-- ALTER TABLE b DROP COLUMN y;"{ print("SELFTEST sdiff=ok") }
-  ?lattice.km_get("key:ctrl+g=click:fmt\nkey:f5=click:run", "key:f5")=="click:run"{ print("SELFTEST km=ok") }
+  ?ide.km_get("key:ctrl+g=click:fmt\nkey:f5=click:run", "key:f5")=="click:run"{ print("SELFTEST km=ok") }
   ?zcore.to_markdown("a\tb\nn\ts\n1\tx\n2\ty")=="| a | b |\n| --- | --- |\n| 1 | x |\n| 2 | y |"{ print("SELFTEST md=ok") }
   ?zcore.is_read_only("-- c\nSELECT 1; with x as (select 1) select * from x")==1{ print("SELFTEST ro1=ok") }
   ?zcore.is_read_only("select 1; delete from t")==0{ print("SELFTEST ro2=ok") }
@@ -137,24 +137,24 @@ f/main()>U/io{
   ?str_contains(createform.emit("mysql", 1, "v\n\n\n", "SELECT 1", "0000000", 0, ""), "CREATE VIEW")==1{ print("SELFTEST cf5=ok") }
   ?createform.supports("redis", 0)==0{ print("SELFTEST cf6=ok") }
   ?createform.set_field("a|b|c|d|e|f|g|h", 2, "X")=="a|b|X|d|e|f|g|h"{ print("SELFTEST cf7=ok") }
-  ?lattice.nth("a\n\nc", 1)==""{ print("SELFTEST nthe=ok") }
-  ?lattice.nth("a\nb", 5)==""{ print("SELFTEST nthoor=ok") }
+  ?ide.nth("a\n\nc", 1)==""{ print("SELFTEST nthe=ok") }
+  ?ide.nth("a\nb", 5)==""{ print("SELFTEST nthoor=ok") }
   tr := "0|d|app|app|1|\n1|s|public|app.public|1|\n2|t|users|app.public.users|0|\n2|t|orders|app.public.orders|0|\n1|s|other|app.other|0|\n0|d|zed|zed|0|"
-  ?lattice.row_of(tr, "app.public.orders")==3{ print("SELFTEST row1=ok") }
-  ?lattice.row_of(tr, "nope")==0 - 1{ print("SELFTEST row2=ok") }
-  ?lattice.path_prefix("a.b.c", 2)=="a.b"{ print("SELFTEST pp=ok") }
-  ?lattice.find_table(tr, "ORD")==3{ print("SELFTEST find=ok") }
-  ?lattice.chain_of(tr, 3)=="|3|1|0|"{ print("SELFTEST chain=ok") }
-  tc := lattice.collapse_others(tr, 3)
-  ?lattice.nlines(tc)==6{ print("SELFTEST col1=ok") }
-  ?lattice.collapse_sel(tr, 3)==3{ print("SELFTEST col2=ok") }
+  ?ide.row_of(tr, "app.public.orders")==3{ print("SELFTEST row1=ok") }
+  ?ide.row_of(tr, "nope")==0 - 1{ print("SELFTEST row2=ok") }
+  ?ide.path_prefix("a.b.c", 2)=="a.b"{ print("SELFTEST pp=ok") }
+  ?ide.find_table(tr, "ORD")==3{ print("SELFTEST find=ok") }
+  ?ide.chain_of(tr, 3)=="|3|1|0|"{ print("SELFTEST chain=ok") }
+  tc := ide.collapse_others(tr, 3)
+  ?ide.nlines(tc)==6{ print("SELFTEST col1=ok") }
+  ?ide.collapse_sel(tr, 3)==3{ print("SELFTEST col2=ok") }
   tr2 := "0|d|app|app|1|\n1|s|public|app.public|1|\n2|t|users|app.public.users|0|\n1|s|other|app.other|1|\n2|t|logs|app.other.logs|0|"
-  ?lattice.nlines(lattice.collapse_others(tr2, 2))==4{ print("SELFTEST col3=ok") }
-  ?lattice.collapse_sel(tr2, 2)==2{ print("SELFTEST col4=ok") }
-  ?lattice.km_prefix("key:alt+g alt+c=click:createobj", "alt+g")==1{ print("SELFTEST km1=ok") }
-  ?lattice.km_prefix("key:alt+g alt+c=click:createobj", "alt+x")==0{ print("SELFTEST km2=ok") }
-  ?lattice.km_get(lattice.keymap_defaults(), "key:alt+g alt+c")=="click:createobj"{ print("SELFTEST km3=ok") }
-  ?lattice.kv("a=1\nb=two", "b")=="two"{ print("SELFTEST kv=ok") }
+  ?ide.nlines(ide.collapse_others(tr2, 2))==4{ print("SELFTEST col3=ok") }
+  ?ide.collapse_sel(tr2, 2)==2{ print("SELFTEST col4=ok") }
+  ?ide.km_prefix("key:alt+g alt+c=click:createobj", "alt+g")==1{ print("SELFTEST km1=ok") }
+  ?ide.km_prefix("key:alt+g alt+c=click:createobj", "alt+x")==0{ print("SELFTEST km2=ok") }
+  ?ide.km_get(ide.keymap_defaults(), "key:alt+g alt+c")=="click:createobj"{ print("SELFTEST km3=ok") }
+  ?ide.kv("a=1\nb=two", "b")=="two"{ print("SELFTEST kv=ok") }
   ?str_contains(zcore.explain_boxes("QUERY PLAN\ns\nSeq Scan on a  (cost=0.00..5.00 rows=10 width=4) (actual time=0.010..0.500 rows=10 loops=1)"), "Seq Scan")==1{ print("SELFTEST box1=ok") }
   ?zcore.explain_boxes("x")=="run Explain first: the grid is empty"{ print("SELFTEST box2=ok") }
 }

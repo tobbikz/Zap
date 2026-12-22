@@ -86,7 +86,7 @@ f/cell(s:S,tab:B)>S{
   t:=s
   ?str_slice(t,0,1)=="-"{t=str_slice(t,1,str_len(t))}
   ?str_len(t)>1{?str_slice(t,0,1)=="0"{?str_contains("0123456789",str_slice(t,1,2))==true{^raw([s])}}}
-  ?numeric(s,false)==true{^tidy(s)}
+  ?numeric(s,false)==true{^exact(tidy(s))}
   ^raw([s])
 }
 /// mysql writes \n \t \0 and \\ for characters inside a value
@@ -116,6 +116,32 @@ f/unescape(s:S)>S{
   ^out
 }
 /// a table with a header line as JSON rows
+/// a number that came as text, for JSON: as it is when it survives, in quotes when it has more digits
+/// than a program that reads JSON keeps (a decimal with 16 or more, a whole number above 64 bits)
+.f/exact(t:S)>S{
+  s:=t
+  ?str_slice(s,0,1)=="-"{s=str_slice(s,1,str_len(s))}
+  digits:=0
+  i:=0
+  k:=""
+  whole:=true
+  @i<str_len(s){
+    k=str_slice(s,i,i+1)
+    ?str_contains("0123456789",k)==true{digits=digits+1}:{
+      whole=false
+      ?str_contains(".eE+-",k)==false{^raw([t])}
+    }
+    i=i+1
+  }
+  ?json_ok(t)==false{^raw([t])}
+  ?str_len(s)>1{?str_slice(s,0,1)=="0"{?str_slice(s,1,2)!="."{^raw([t])}}}
+  ?whole==true{
+    ?digits>18{^raw([t])}
+    ^t
+  }
+  ?digits>15{^raw([t])}
+  ^t
+}
 .f/rows(text:S,tab:B)>S/io{
   ?str_trim(text)==""{^"[]"}
   rows:=[]

@@ -1,10 +1,10 @@
 m/e2e_gen
-i/lattice
+i/ide
 i/zcore
 i/createform
 
 /// prints the SQL Studio generates for the driver in $E2E_DRV, one `@@name` block each
-/// (used by scripts/zap_engines_e2e.sh to run it against real engines)
+/// (used by e2e.lyn to run it against real engines)
 f/main()>U/io{
   blk := env_get("E2E_BLOCK")
   ?blk=="alt_add"{ print(zcore.alter_sql(env_get("E2E_DRV"), env_get("E2E_PATH"), "add", "extra_c TEXT")) }
@@ -51,8 +51,8 @@ f/main()>U/io{
 
 .f/child_cols(d: S, schn: S) > S {
   ty := createform.types(d)
-  idt := lattice.part(ty, " ", 0)
-  tx := lattice.part(ty, " ", 3)
+  idt := ide.part(ty, " ", 0)
+  tx := ide.part(ty, " ", 3)
   cc := str_concat("id|", idt)
   cc = str_concat(cc, "|1|1|1|0||\npid|")
   cc = str_concat(cc, idt)
