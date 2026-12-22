@@ -20,7 +20,7 @@ i/pg
 .f/conns()>S/io{^conf("ZAP_STUDIO_CONNS","connections")}
 .f/active_file()>S/io{^conf("ZAP_STUDIO_ACTIVE","active")}
 .f/tx_file()>S/io{^conf("ZAP_STUDIO_TX","tx.active")}
-.f/tmp()>S/io{^or("TMPDIR","/tmp")}
+.f/tmp()>S/io{^sys.own_tmp("zap_studio")}
 /// the text of a file, "" when it is not there
 .f/text(path:S)>S/io,fs{
   ?get(sys.look(path,true),0)==1{^read_file(path)}
@@ -192,29 +192,41 @@ f/pick(v:S,other:S)>S{
   ?get(c,4)==""{^[]}
   ^[get(c,4)]
 }
-/// clickhouse-client reads its certificates from a file
+/// clickhouse-client reads its certificates and the password from a file: what a program is called with can be seen by everybody
 f/ch_tls(c:L[S])>L[S]/io,fs{
   t:=opt(c,"tls")
   out:=["--secure"]
-  ?t=="require"{out=push(out,"--accept-invalid-certificate")}:{?str_find(t,"verify-")!=0{^[]}}
+  open:=false
+  ?t=="require"{out=push(out,"--accept-invalid-certificate")}:{?str_find(t,"verify-")!=0{
+    open=true
+    out=[]
+  }}
   ca:=opt(c,"ca")
   cert:=opt(c,"cert")
   key:=opt(c,"key")
-  all:=str_join([ca,cert,key,t],"|")
-  ?str_join([ca,cert,key],"")==""{^out}
-  x:="<config><openSSL><client><loadDefaultCAFile>true</loadDefaultCAFile>"
-  ?ca!=""{x=str_join([x,"<caConfig>",ca,"</caConfig>"],"")}
-  ?cert!=""{x=str_join([x,"<certificateFile>",cert,"</certificateFile>"],"")}
-  ?key!=""{x=str_join([x,"<privateKeyFile>",key,"</privateKeyFile>"],"")}
-  how:="relaxed"
-  ?t=="require"{how="none"}
-  x=str_join([x,"<verificationMode>",how,"</verificationMode></client></openSSL></config>\n"],"")
+  pw:=get(c,6)
+  all:=str_join([ca,cert,key,t,pw],"|")
+  ?pw==""{
+    ?open==true{^out}
+    ?str_join([ca,cert,key],"")==""{^out}
+  }
+  x:="<config>"
+  ?pw!=""{x=str_join([x,"<password>",str_replace(str_replace(pw,"&","&amp;"),"<","&lt;"),"</password>"],"")}
+  ?open==true{x=str_concat(x,"</config>\n")}:{
+    x=str_concat(x,"<openSSL><client><loadDefaultCAFile>true</loadDefaultCAFile>")
+    ?ca!=""{x=str_join([x,"<caConfig>",ca,"</caConfig>"],"")}
+    ?cert!=""{x=str_join([x,"<certificateFile>",cert,"</certificateFile>"],"")}
+    ?key!=""{x=str_join([x,"<privateKeyFile>",key,"</privateKeyFile>"],"")}
+    how:="relaxed"
+    ?t=="require"{how="none"}
+    x=str_join([x,"<verificationMode>",how,"</verificationMode></client></openSSL></config>\n"],"")
+  }
   p:=sys.join(tmp(),str_join(["zap_chtls_",str_int(hash(all)),".xml"],""))
-  ok:=write_file(p,x)
+  ok:=put_private(p,x)
   ^push(out,str_concat("--config-file=",p))
 }
 .f/clickhouse(c:L[S],more:L[S])>L[S]/io,fs{
-  a:=also(also(["clickhouse-client"],ch_tls(c)),["--host",pick(get(c,2),"127.0.0.1"),"--port",pick(get(c,3),"9000"),"--user",pick(get(c,5),"default"),"--password",get(c,6)])
+  a:=also(also(["clickhouse-client"],ch_tls(c)),["--host",pick(get(c,2),"127.0.0.1"),"--port",pick(get(c,3),"9000"),"--user",pick(get(c,5),"default")])
   ?get(c,4)!=""{a=also(a,["-d",get(c,4)])}
   ^also(a,more)
 }

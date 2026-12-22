@@ -25,13 +25,16 @@ Every pixel, the window, input, clipboard and dialogs are Lyn (`std/gui` + `std/
 | `selftest_bridge.lyn` | The bridge against small servers of its own: LSP, DAP, SQL, terminal, tunnels |
 | `only_lyn.lyn` | The rule: only Lyn. Lists what is still in other languages; the list may only get shorter |
 | `selftest.lyn` | Pure checks (splitter, `fmt`, `suggest`, `table_of`, …) |
-| `../scripts/zap_studio_smoke.sh` | Headless smoke against a real `latticed` (sim input, asserts, PNG snapshots) |
+| `selftest_pg.lyn` | `pg.lyn` against a small PostgreSQL of its own, that also lies |
+| `lab.lyn` | Real database servers of this computer for the tests: bring, start, stop. `lab_certs.lyn` makes their certificates |
+| `e2e.lyn` | Zap against those servers. `e2e_tls.lyn`: certificates. `e2e_kit.lyn`: what both share. `e2e_gen.lyn`: the SQL that Studio writes |
+| `smoke.lyn` | The whole app without a window, over PostgreSQL and SQLite: what it says, writes and draws |
 
 ## Run
 
 ```bash
 lyn --eval studio/start.lyn        # real window (needs a display)
-scripts/zap_studio_smoke.sh        # headless smoke
+lyn --eval studio/smoke.lyn        # headless smoke; lab.lyn up pg first
 ```
 
 Keys: `Ctrl+Enter`/`Ctrl+R` run statement at caret · `Ctrl+Space` autocomplete (↑↓ Enter/Tab Esc) · `Ctrl+O` open · `Ctrl+S` save · `Ctrl+Q` quit.
@@ -42,7 +45,7 @@ Mouse: header click cycles sort asc/desc/none · right-click grid or tree for co
 **Connections** (chip or palette): saved servers / files with Test, Save, Delete, Connect · `ZAP_STUDIO_CONNS` (default `~/.config/zap-studio/connections`, mode 0600; passwords are stored there in plain text) · tabs: Result / Raw JSON / History / **Chart** / **Diagram** (right-click a schema, *Show ER diagram*) · palette: Explain query, Snippets, Save query as snippet, Import CSV as SQL, Import DataGrip connections, Export audit log.
 Columns appear in the order the SELECT names them (`*` expands through `DESCRIBE`), not the engine's alphabetical JSON.
 
-Needs Lyn with `std/proc`, `std/csv` and `std/toml` (branch `feat/lyn-processes` or later).
+Needs Lyn with `std/proc`, `std/csv` and `std/toml` (branch `feat/hashbang` or later).
 Env: `LYN_ROOT` `LYN_BIN` `LAT_HOST` `LAT_PORT` `LAT_HOME` `LAT_DAEMON` `LAT_INTENT_CLIENT`.
 
 Colours: cobalt (`#0a1426` ground, `#2f6bff` accent in dark; `#0047ab` accent in light), defined in `zui.lyn` (palette fns + `light_pairs`).

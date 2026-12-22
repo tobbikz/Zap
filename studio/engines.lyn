@@ -1562,6 +1562,25 @@ f/mongo_do(c:L[S],o:L[I],h:I,w:S,x:S)>L[S]/io{
   }
   ^lines(out)
 }
+/// any command of MongoDB, for the tests: "name" and its value in JSON, one after another
+.f/mongo_command(c:L[S],xs:L[S])>L[S]/io,fs{
+  o:=open(c,or(get(c,2),"127.0.0.1"),port(c,"27017"),strict(c))
+  ?get(o,0)<0{^bad(str_concat("connection failed: ",net.why()))}
+  h:=net.reader(get(o,0),20000)
+  a:=sign_in(c,o,h)
+  ?failed(a)==false{
+    ps:=[]
+    i:=0
+    @i<len(xs){
+      ps=push(ps,pair(get(xs,i),get(xs,i+1)))
+      i=i+2
+    }
+    a=ask(o,h,or(get(c,4),"admin"),ps)
+  }
+  r:=net.free(h)
+  r=shut(o)
+  ^a
+}
 f/mongo(c:L[S],w:S,x:S)>L[S]/io{
   ?w=="schemas"{^good("collections")}
   ?w=="browse"{^good(str_join(["find ",real(last(x))," {} limit 100"],""))}

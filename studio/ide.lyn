@@ -17,9 +17,7 @@ i/sys
 }
 
 .f/tmpdir() > S / io {
-  t := env_get("TMPDIR")
-  ?str_len(t)==0{ t = "/tmp" }
-  ^t
+  ^sys.own_tmp("zap_studio")
 }
 
 /// one of our programs, with the Lyn that runs this and without a shell: what it wrote

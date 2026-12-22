@@ -25,9 +25,16 @@ Zap Studio as a **Lyn application**: product logic in `app/**/*.lyn`, language +
 - `engines.py` is `studio/engines.lyn` and `studio/mssql.lyn`: Lyn speaks Redis, MongoDB and HTTP itself. TLS is Lyn's own (`std/tls.lyn`): TLS 1.3 only, and without an outside review yet.
 - PostgreSQL is asked in its own protocol by `studio/pg.lyn`: queries, manual transactions, cancelling, restoring and `brain_ask` no longer need `psql`. Encrypted by default when the server can; a server that asks for the password in the clear is refused unless the connection says `tls=disable`. Only `pg_dump` is still called, to dump.
 - The webhook of the health check is sent by Lyn (`std/web.lyn`), not `curl`.
+- No shell and no C left in this repo: the tests against real databases are `studio/lab.lyn`, `e2e.lyn`, `e2e_tls.lyn` and `smoke.lyn`. `scripts/` is gone, and with it `jq`, `openssl` and `curl` in the tests. The smoke runs over PostgreSQL, no longer over Lattice.
 - `studio/lattice.lyn` is `studio/ide.lyn`: it serves every database, not only Lattice.
 
 ### Fixed
+
+- Queries, exports and other temporary files were in `/tmp` under fixed names that every user of the computer could read or take first. They are in a folder that only its owner can open.
+- The password of a ClickHouse connection was in the command line of its client, where everybody can see it.
+- The bridge could wait for ever when a program answered while another request was being served (6 of 80 runs of its test in parallel).
+- Studio opens with the name of the active connection, not "Connect to a Lattice server".
+- 100,000 rows of PostgreSQL take 0.2 s to read, before 1.8 s.
 
 - COMMIT of a PostgreSQL transaction that had already failed said "COMMIT done", though the server had rolled everything back. It is now an error that says so.
 - Zap finds its own files when it is not in `~/Projects/zap`, without `ZAP_ROOT`.

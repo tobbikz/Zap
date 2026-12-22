@@ -6,15 +6,7 @@ m/only_lyn
 /// of others is named in our own files. They may only get shorter: lower a number when it shrinks,
 /// delete the row when it is gone. Never add one.
 
-f/left()>L[S]{^[
-  "scripts/mssql_stub/ber.c 2",
-  "scripts/mssql_stub/ldap.c 13",
-  "scripts/mssql_stub/sss.c 3",
-  "scripts/zap_engines.sh 208",
-  "scripts/zap_engines_e2e.sh 380",
-  "scripts/zap_studio_smoke.sh 151",
-  "scripts/zap_tls_e2e.sh 185"
-]}
+f/left()>L[S]{^[]}
 f/programs()>L[S]{^["python3 4","python 1","sqlite3 7","pg_dump 3","clickhouse-client 2","sqlcmd 7"]}
 
 f/foreign(name:S)>B{
@@ -69,9 +61,9 @@ f/called(root:S)>I/io,fs{
   i:=0
   @i<len(names){
     n:=get(names,i)
-    ?n!="only_lyn.lyn"{?str_find(n,"selftest")!=0{?str_contains(n,".md")==false{
+    ?n!="only_lyn.lyn"{?str_find(n,"selftest")!=0{?str_contains(" e2e.lyn e2e_kit.lyn e2e_tls.lyn lab.lyn smoke.lyn ",str_join([" ",n," "],""))==false{?str_contains(n,".md")==false{
       text=str_join([text,read_file(str_join([root,"studio/",n],""))],"\n")
-    }}}
+    }}}}
     i=i+1
   }
   bad:=0

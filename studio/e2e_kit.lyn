@@ -1,0 +1,123 @@
+m/e2e_kit
+i/lab
+i/jobs
+i/proc
+i/sys
+
+/// What e2e.lyn and e2e_tls.lyn share: a folder of settings that is not the person's, Zap run as a program,
+/// and the checks. Each check prints NAME ENGINE check=ok or =FAIL.
+
+f/set(k:S,v:S)>I/io{^ffi_int(ffi_sym(0,"setenv"),[k,v,1])}
+.f/start(name:S)>S/io{
+  d:=str_join(["/tmp/zap_",name,"_",str_int(sys.pid())],"")
+  r:=sys.mkdir(d)
+  xs:=["CONNS","ACTIVE","CACHE","TYPEF","BRIDGE","AUDIT","TX","HIST","JOB","SYSF","PINS"]
+  i:=0
+  @i<len(xs){
+    r=set(str_concat("ZAP_STUDIO_",get(xs,i)),sys.join(d,str_lower(get(xs,i))))
+    i=i+1
+  }
+  r=set("ZAP_STUDIO_CACHE_TTL","0")
+  r=set("ZAP_ROOT",sys.dir(lab.here()))
+  r=set("E2E_NAME",name)
+  r=set("E2E_DIR",d)
+  /// the programs of the laboratory first
+  e:=lab.home()
+  r=set("PATH",str_join([str_join([sys.join(e,"cli"),sys.join(e,"env/bin"),sys.join(e,"env2/bin"),sys.join(e,"duck"),sys.join(e,"ch")],":"),env_get("PATH")],":"))
+  ^d
+}
+.f/dir()>S/io{^env_get("E2E_DIR")}
+.f/at(name:S)>S/io{^sys.join(dir(),name)}
+.f/put(name:S,s:S)>S/io,fs{
+  ok:=write_file(at(name),s)
+  ^at(name)
+}
+.f/conns(xs:L[S])>I/io,fs{
+  ok:=write_file(at("conns"),str_concat(str_join(xs,"\n"),"\n"))
+  ^0
+}
+.f/use(c:S)>I/io,fs{
+  ok:=write_file(at("active"),str_concat(c,"\n"))
+  ?sys.is_dir(at("cache"))==true{gone:=sys.remove_tree(at("cache"))}
+  ^0
+}
+f/number(k:S)>I/io{
+  s:=env_get(k)
+  ?s==""{^0}
+  ^json_parse(s)
+}
+.f/check(who:S,what:S,ok:B)>B/io{
+  s:="ok"
+  k:="E2E_OK"
+  ?ok==false{
+    s="FAIL"
+    k="E2E_BAD"
+  }
+  r:=set(k,str_int(number(k)+1))
+  print(str_join([env_get("E2E_NAME")," ",who," ",what,"=",s],""))
+  ^ok
+}
+/// why a check failed, under it
+.f/note(ok:B,s:S)>I/io{
+  ?ok==false{print(str_concat("   ",str_slice(str_replace(s,"\n"," / "),0,400)))}
+  ^0
+}
+.f/finish()>U/io,fs{
+  a:=run("bridge.lyn",["call","shutdown"])
+  gone:=sys.remove_tree(dir())
+  print(str_join([env_get("E2E_NAME")," total pass=",str_int(number("E2E_OK"))," fail=",str_int(number("E2E_BAD"))],""))
+  ?number("E2E_BAD")>0{exit(1)}
+}
+/// a program of Zap: what it writes
+.f/run(file:S,more:L[S])>S/io,fs{
+  a:=[sys.full("/proc/self/exe"),"--eval",sys.join(lab.here(),file)]
+  i:=0
+  @i<len(more){
+    a=push(a,get(more,i))
+    i=i+1
+  }
+  ^get(proc.run_quiet(a,[],"",0),1)
+}
+.f/db(more:L[S])>S/io,fs{^str_trim(run("db.lyn",more))}
+/// one SQL in the active connection: the JSON of the answer
+.f/sql(q:S)>S/io,fs{
+  p:=put("q.sql",str_concat(q,"\n"))
+  o:=run("db.lyn",["exec",p])
+  /// the first line is the time it took
+  k:=str_find(o,"\n")
+  ^str_trim(str_slice(o,k+1,str_len(o)))
+}
+.f/good(o:S)>B{
+  ?json_ok(o)==false{^false}
+  ^jobs.field(json_parse(o),"ok","")=="true"
+}
+/// refused, and by an answer of Zap, not by silence
+.f/refused(o:S)>B{
+  ?json_ok(o)==false{^false}
+  ^jobs.field(json_parse(o),"ok","")=="false"
+}
+.f/why(o:S)>S{
+  ?json_ok(o)==false{^o}
+  ^jobs.field(json_parse(o),"error",o)
+}
+.f/rows(o:S)>L{
+  ?good(o)==false{^[]}
+  a:=map_or(json_parse(o),"result",json_parse("{}"))
+  ^map_or(a,"result",[])
+}
+.f/value(o:S,k:S)>S{
+  xs:=rows(o)
+  ?len(xs)==0{^""}
+  ^jobs.field(get(xs,0),k,"")
+}
+.f/count(q:S)>S/io,fs{^value(sql(q),"n")}
+.f/has_line(s:S,l:S)>B{^str_contains(str_join(["\n",s,"\n"],""),str_join(["\n",l,"\n"],""))}
+.f/line_starts(s:S,l:S)>B{^str_contains(str_concat("\n",s),str_concat("\n",l))}
+.f/lines(s:S)>I{
+  ?str_trim(s)==""{^0}
+  ^len(str_split(str_trim(s),"\n"))
+}
+.f/wants(all:S)>L[S]/io{
+  ?len(args())>0{^args()}
+  ^str_split(all," ")
+}

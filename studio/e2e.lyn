@@ -1,0 +1,792 @@
+m/e2e
+i/e2e_kit
+i/lab
+i/jobs
+i/pg
+i/proc
+i/sys
+
+/// Zap against real databases: what the explorer asks, the SQL that Zap writes, cancelling, dumping and
+/// restoring, manual transactions. Start them first: lyn --eval studio/lab.lyn up
+///   lyn --eval studio/e2e.lyn [pg my ch dk sl ms redis mongo chh]
+
+f/t()>S{^"e2e_orders"}
+f/p(name:S)>S{^str_int(lab.port(name))}
+/// the same SQL in each language: marks that change
+f/setup(d:S)>L[S]{
+  text:="varchar(40)"
+  dec:="decimal(10,2)"
+  when:="timestamp"
+  end:=""
+  id:="integer PRIMARY KEY"
+  now:="now()"
+  ago:="now() - interval '@ @u'"
+  ?d=="postgres"{text="text"}
+  ?d=="mysql"{when="datetime"}
+  ?d=="clickhouse"{
+    id="UInt32"
+    text="String"
+    dec="Decimal(10,2)"
+    when="DateTime"
+    end=" ENGINE = MergeTree ORDER BY id"
+  }
+  ?d=="mssql"{
+    text="nvarchar(40)"
+    when="datetime2, note nvarchar(100) NULL"
+    now="SYSDATETIME()"
+    ago="DATEADD(@u,-@,SYSDATETIME())"
+  }
+  ?str_contains(" mysql clickhouse duckdb ",d)==true{ago="now() - interval @ @u"}
+  ?d=="sqlite"{
+    dec="real"
+    when="text"
+    now="datetime('now')"
+    ago="datetime('now','-@ @us')"
+  }
+  ^[str_join(["CREATE TABLE ",t()," (id ",id,", customer ",text,", amount ",dec,", created_at ",when,")",end,";"],""),str_join(["INSERT INTO ",t()," (id, customer, amount, created_at) VALUES (1,'ana',10.5,",now,"),(2,'bob',20,",back(ago,"3","day"),"),(3,'cy',5,",back(ago,"40","day"),"),(4,'ana',7.25,",back(ago,"30","hour"),");"],""),str_join(["CREATE VIEW e2e_recent AS SELECT * FROM ",t()," WHERE amount > 6;"],"")]
+}
+f/back(shape:S,n:S,u:S)>S{^str_replace(str_replace(shape,"@u",u),"@",n)}
+/// these take one statement for each call
+f/single(d:S)>B{^str_contains(" clickhouse mssql ",str_join([" ",d," "],""))}
+f/fixtures(d:S)>S/io,fs{
+  xs:=setup(d)
+  o:=""
+  ?single(d)==false{^e2e_kit.sql(str_join(xs,"\n"))}
+  i:=0
+  @i<len(xs){
+    o=e2e_kit.sql(get(xs,i))
+    i=i+1
+  }
+  ^o
+}
+f/here_pg(db:S,q:S)>L[S]/io,fs{^pg.run(["","postgres","127.0.0.1",p("pg"),db,"zap","","",""],q)}
+f/cli(a:L[S])>S/io,fs{^str_trim(get(proc.run_quiet(a,[],"",60000),1))}
+f/my(more:L[S])>S/io,fs{
+  a:=["mysql","--no-defaults","-h","127.0.0.1","-P",p("my"),"-u","root","-N","-B"]
+  i:=0
+  @i<len(more){
+    a=push(a,get(more,i))
+    i=i+1
+  }
+  ^cli(a)
+}
+f/ch(q:S)>S/io,fs{^cli(["clickhouse-client","--port",p("ch"),"-q",q])}
+f/ms(db:S,q:S)>S/io,fs{^cli(["sqlcmd","-S",str_concat("127.0.0.1,",p("mssql")),"-U","sa","-P",ms_word(),"-C","-b","-h","-1","-W","-d",db,"-Q",str_concat("SET NOCOUNT ON; ",q)])}
+f/ms_word()>S/io{
+  s:=env_get("ZAP_MSSQL_PASS")
+  ?s==""{^"Zap_Str0ng!pw"}
+  ^s
+}
+/// an empty database e2e, made from outside Zap
+f/fresh(c:S)>I/io,fs{
+  s:=""
+  a:=["",""]
+  ?c=="pg"{
+    a=here_pg("postgres","DROP DATABASE IF EXISTS e2e")
+    a=here_pg("postgres","CREATE DATABASE e2e")
+    a=here_pg("e2e","CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
+  }
+  ?c=="my"{s=my(["-e","DROP DATABASE IF EXISTS e2e; CREATE DATABASE e2e"])}
+  ?c=="ch"{
+    s=ch("DROP DATABASE IF EXISTS e2e")
+    s=ch("CREATE DATABASE e2e")
+  }
+  ?c=="ms"{s=ms("master","IF DB_ID('e2e') IS NOT NULL BEGIN ALTER DATABASE e2e SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE e2e END; CREATE DATABASE e2e")}
+  ^0
+}
+/// how many of our queries the server is running
+f/running(d:S,mk:S)>S/io,fs{
+  ?d=="postgres"{
+    a:=here_pg("postgres",str_join(["SELECT count(*) AS n FROM pg_stat_activity WHERE query LIKE '%",mk,"%' AND query NOT LIKE '%pg_stat_activity%' AND state = 'active'"],""))
+    ^str_replace(str_replace(get(a,1),"[{\"n\":",""),"}]","")
+  }
+  ?d=="mysql"{^my(["-e",str_join(["SELECT count(*) FROM information_schema.processlist WHERE info LIKE '%",mk,"%' AND info NOT LIKE '%processlist%'"],"")])}
+  ?d=="clickhouse"{^ch(str_join(["SELECT count() FROM system.processes WHERE query LIKE '%",mk,"%' AND query NOT LIKE '%system.processes%'"],""))}
+  ?d=="mssql"{^ms("master",str_join(["SELECT count(*) FROM sys.dm_exec_requests r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t WHERE t.text LIKE '%",mk,"%' AND t.text NOT LIKE '%dm_exec_requests%'"],""))}
+  ^"0"
+}
+/// programs with this text in their command line
+f/programs(what:S)>I/io,fs{
+  xs:=list_dir("/proc")
+  me:=str_int(sys.pid())
+  n:=0
+  b:=ffi_mem(8193)
+  i:=0
+  @i<len(xs){
+    x:=get(xs,i)
+    ?str_contains("0123456789",str_slice(x,0,1))==true{?x!=me{
+      fd:=sys.open(str_join(["/proc/",x,"/cmdline"],""))
+      ?fd>=0{
+        k:=ffi_call(ffi_sym(0,"read"),[fd,b,8192])
+        r:=sys.close(fd)
+        ?k>0{?ffi_call(ffi_sym(0,"memmem"),[b,k,what,str_len(what)])!=0{n=n+1}}
+      }
+    }}
+    i=i+1
+  }
+  r2:=ffi_free(b)
+  ^n
+}
+f/set(k:S,v:S)>I/io{^ffi_int(ffi_sym(0,"setenv"),[k,v,1])}
+/// what Studio writes for this database: one block, or all of the first kind as [name, text, ...]
+f/written(d:S,user:S,schema:S,path:S,block:S)>S/io,fs{
+  r:=set("E2E_DRV",d)
+  r=set("E2E_TABLE",t())
+  r=set("E2E_TCOL","created_at")
+  r=set("E2E_USER",user)
+  r=set("E2E_SCHEMA",schema)
+  r=set("E2E_PATH",path)
+  r=set("E2E_BLOCK",block)
+  ^str_trim(e2e_kit.run("e2e_gen.lyn",[]))
+}
+f/block(all:S,name:S)>S{
+  k:=str_find(all,str_join(["@@",name,"\n"],""))
+  ?k<0{^""}
+  s:=str_slice(all,k+str_len(name)+3,str_len(all))
+  e:=str_find(str_concat("\n",s),"\n@@")
+  ?e>=0{s=str_slice(s,0,e)}
+  ^str_trim(s)
+}
+/// runs what was written: "" or why not
+f/does(d:S,g:S)>S/io,fs{
+  ?str_find(g,"ERR:")==0{^g}
+  xs:=[g]
+  ?single(d)==true{xs=str_split(str_replace(g,"\n"," "),";")}
+  i:=0
+  @i<len(xs){
+    ?str_trim(get(xs,i))!=""{
+      o:=e2e_kit.sql(get(xs,i))
+      ?e2e_kit.good(o)==false{^str_join([get(xs,i)," -> ",e2e_kit.why(o)],"")}
+    }
+    i=i+1
+  }
+  ^""
+}
+f/ran(c:S,what:S,s:S)>I/io{
+  ok:=e2e_kit.check(c,what,s=="")
+  ^e2e_kit.note(ok,s)
+}
+f/ok(c:S,what:S,o:S)>I/io{
+  g:=e2e_kit.check(c,what,e2e_kit.good(o))
+  ^e2e_kit.note(g,e2e_kit.why(o))
+}
+/// the changes of a comparison, in order: "+-~"
+f/changes(o:S)>S{
+  xs:=e2e_kit.rows(o)
+  s:=""
+  i:=0
+  @i<len(xs){
+    s=str_concat(s,map_or(get(xs,i),"change",""))
+    i=i+1
+  }
+  out:=""
+  ?str_contains(s,"+")==true{out="+"}
+  ?str_contains(s,"-")==true{out=str_concat(out,"-")}
+  ?str_contains(s,"~")==true{out=str_concat(out,"~")}
+  ?str_contains(s,"=")==true{out=str_concat(out,"=")}
+  ^out
+}
+f/explorer(c:S,d:S,db:S,path:S,at:S)>I/io,fs{
+  x:=e2e_kit.check(c,"dbs",e2e_kit.db(["dbs"])!="")
+  x=e2e_kit.check(c,"schemas",e2e_kit.db(["schemas",db])!="")
+  x=e2e_kit.check(c,"tables",e2e_kit.has_line(e2e_kit.db(["tables",path]),t()))
+  x=e2e_kit.check(c,"columns",e2e_kit.line_starts(e2e_kit.db(["columns",at]),"amount|"))
+  f:=e2e_kit.put("typef","views")
+  v:=e2e_kit.db(["tables",path])
+  good:=e2e_kit.has_line(v,"e2e_recent")
+  ?e2e_kit.has_line(v,t())==true{good=false}
+  x=e2e_kit.check(c,"view_filter_views",good)
+  f=e2e_kit.put("typef","tables")
+  v=e2e_kit.db(["tables",path])
+  good=e2e_kit.has_line(v,t())
+  ?e2e_kit.has_line(v,"e2e_recent")==true{good=false}
+  x=e2e_kit.check(c,"view_filter_tables",good)
+  f=e2e_kit.put("typef","")
+  f=e2e_kit.put("raw",e2e_kit.sql(str_join(["SELECT id, customer FROM ",t()," ORDER BY id"],"")))
+  g:=e2e_kit.db(["grid",f])
+  x=e2e_kit.check(c,"grid",get(str_split(g,"\n"),0)=="id\tcustomer")
+  x=e2e_kit.check(c,"error_json",e2e_kit.refused(e2e_kit.sql("SELECT * FROM no_such_table_zzz")))
+  ^0
+}
+f/generated(c:S,d:S,user:S,schema:S,at:S)>I/io,fs{
+  all:=written(d,user,schema,at,"")
+  xs:=["tr7d","trtoday","tryest","trdates","tr24h"]
+  i:=0
+  @i<len(xs){
+    w:=block(all,get(xs,i))
+    o:=e2e_kit.sql(str_join(["SELECT count(*) AS n FROM ",t()," WHERE ",w],""))
+    n:=e2e_kit.value(o,"n")
+    good:=e2e_kit.good(o)
+    ?w==""{good=false}
+    ?good==true{
+      /// rows of today, 30 hours, 3 days and 40 days ago
+      ?i==0{good=n=="3"}
+      ?i==1{good=n!="0"}
+      ?i==4{good=n=="1"}
+    }
+    good=e2e_kit.check(c,str_concat("time_",get(xs,i)),good)
+    r:=e2e_kit.note(good,str_join([w," -> ",n," ",e2e_kit.why(o)],""))
+    i=i+1
+  }
+  xs=["mvac","mana","mrei","mfull","audit","cdc"]
+  i=0
+  @i<len(xs){
+    s:=block(all,get(xs,i))
+    /// a comment: this database has nothing of the kind
+    ?str_slice(s,0,2)=="--"{?str_contains(s,"\n")==false{s=""}}
+    ?s!=""{r:=ok(c,str_concat("sql_",get(xs,i)),e2e_kit.sql(s))}
+    i=i+1
+  }
+  s:=block(all,"kill")
+  ?str_slice(s,0,2)!="--"{
+    o:=e2e_kit.sql(s)
+    e:=str_lower(e2e_kit.why(o))
+    good:=e2e_kit.good(o)
+    /// there is no such session: that it says so is right
+    ys:=["unknown thread id","no such query","no query to kill","not a valid session","is not valid"]
+    j:=0
+    @j<len(ys){
+      ?str_contains(e,get(ys,j))==true{good=true}
+      j=j+1
+    }
+    good=e2e_kit.check(c,"sql_kill",good)
+    r:=e2e_kit.note(good,e)
+  }
+  ^0
+}
+f/dba(c:S)>I/io,fs{
+  xs:=str_split(e2e_kit.db(["dba_list"]),"\n")
+  i:=0
+  @i<len(xs){
+    v:=str_split(get(xs,i),"|")
+    ?len(v)>1{
+      name:=str_replace(get(v,1),"click:dba.","")
+      r:=ok(c,str_concat("dba_",name),e2e_kit.sql(e2e_kit.db(["dba_sql",name])))
+    }
+    i=i+1
+  }
+  ^0
+}
+f/panels(c:S,d:S,db:S,path:S,at:S)>I/io,fs{
+  s:=e2e_kit.db(["structure",at])
+  good:=str_contains(s,t())
+  ?str_contains(s,"amount")==false{good=false}
+  x:=e2e_kit.check(c,"structure",good)
+  ?str_contains(" sqlite duckdb ",d)==false{
+    good=e2e_kit.line_starts(s,"INDEXES")
+    ?e2e_kit.line_starts(s,"COLUMNS")==true{good=true}
+    x=e2e_kit.check(c,"structure_sections",good)
+  }
+  s=str_lower(e2e_kit.db(["ddl",at]))
+  good=str_contains(s,"create table")
+  ?str_contains(s,"amount")==false{good=false}
+  x=e2e_kit.check(c,"ddl_text",good)
+  s=e2e_kit.db(["props",at])
+  good=str_contains(s,t())
+  ?str_contains(str_lower(s),"create table")==true{good=false}
+  x=e2e_kit.check(c,"props_text",good)
+  /// a copy with one row changed, one missing and one more
+  q:="CREATE TABLE e2e_copy AS SELECT * FROM e2e_orders WHERE id <> 3"
+  ?d=="mssql"{q="SELECT * INTO e2e_copy FROM e2e_orders WHERE id <> 3"}
+  ?d=="clickhouse"{q="CREATE TABLE e2e_copy ENGINE = MergeTree ORDER BY id AS SELECT * FROM e2e_orders WHERE id NOT IN (2, 3)"}
+  o:=e2e_kit.sql(q)
+  o=e2e_kit.sql("INSERT INTO e2e_copy (id, customer, amount) VALUES (9,'zed',1)")
+  ?d=="clickhouse"{o=e2e_kit.sql("INSERT INTO e2e_copy (id, customer, amount) VALUES (2,'bobby',20)")}:{o=e2e_kit.sql("UPDATE e2e_copy SET customer = 'bobby' WHERE id = 2")}
+  o=e2e_kit.db(["data_compare",at,str_join([path,"e2e_copy"],".")])
+  r:=ok(c,"data_compare_ok",o)
+  x=e2e_kit.check(c,"data_compare_diff",changes(o)=="+-~")
+  x=e2e_kit.check(c,"data_compare_same",changes(e2e_kit.db(["data_compare",at,at]))=="=")
+  o=e2e_kit.sql("DROP TABLE e2e_copy")
+  ?str_contains(" postgres mysql ",d)==true{
+    lv:="schemas"
+    ?d=="mysql"{lv="dbs"}
+    a:=e2e_kit.lines(e2e_kit.db([lv,db]))
+    s=e2e_kit.db(["sysobj_toggle"])
+    b:=e2e_kit.lines(e2e_kit.db([lv,db]))
+    s=e2e_kit.db(["sysobj_toggle"])
+    x=e2e_kit.check(c,"sysobj_toggle",b>a)
+  }
+  ^0
+}
+f/changes_of_table(c:S,d:S,user:S,schema:S,path:S,at:S)>I/io,fs{
+  r:=ran(c,"alter_add",does(d,written(d,user,schema,at,"alt_add")))
+  x:=e2e_kit.check(c,"alter_add_visible",e2e_kit.line_starts(e2e_kit.db(["columns",at]),"extra_c|"))
+  r=ran(c,"alter_rename",does(d,written(d,user,schema,at,"alt_ren")))
+  x=e2e_kit.check(c,"alter_rename_visible",e2e_kit.line_starts(e2e_kit.db(["columns",at]),"extra_d|"))
+  r=ran(c,"alter_drop",does(d,written(d,user,schema,at,"alt_drop")))
+  s:=e2e_kit.db(["columns",at])
+  good:=e2e_kit.line_starts(s,"amount|")
+  ?e2e_kit.line_starts(s,"extra_d|")==true{good=false}
+  x=e2e_kit.check(c,"alter_drop_visible",good)
+  r=ran(c,"form_parent",does(d,written(d,user,schema,at,"cf_parent")))
+  g:=written(d,user,schema,at,"cf_child")
+  ?d=="clickhouse"{x=e2e_kit.check(c,"form_child_fk_refused",str_find(g,"ERR:")==0)}:{
+    r=ran(c,"form_child",does(d,g))
+    q:="INSERT INTO e2e_parent (name) VALUES ('p1')"
+    ?str_contains(" sqlite duckdb ",d)==true{q="INSERT INTO e2e_parent (id, name) VALUES (1, 'p1')"}
+    o:=e2e_kit.sql(q)
+    ?d!="sqlite"{x=e2e_kit.check(c,"form_fk_enforced",e2e_kit.refused(e2e_kit.sql("INSERT INTO e2e_child (pid, note) VALUES (4242, 'x')")))}
+  }
+  r=ran(c,"form_view",does(d,written(d,user,schema,at,"cf_view")))
+  x=e2e_kit.check(c,"form_tables_listed",e2e_kit.has_line(e2e_kit.db(["tables",path]),"e2e_parent"))
+  r=ran(c,"truncate",does(d,written(d,user,schema,at,"trunc")))
+  x=e2e_kit.check(c,"truncate_emptied",e2e_kit.count("SELECT count(*) AS n FROM e2e_orders")=="0")
+  r=ran(c,"drop_table",does(d,written(d,user,schema,at,"droptbl")))
+  s=e2e_kit.db(["tables",path])
+  good=e2e_kit.has_line(s,"e2e_parent")
+  ?e2e_kit.has_line(s,t())==true{good=false}
+  x=e2e_kit.check(c,"drop_table_gone",good)
+  xs:=["DROP VIEW IF EXISTS e2e_v2","DROP TABLE IF EXISTS e2e_child","DROP TABLE IF EXISTS e2e_parent","DROP VIEW IF EXISTS e2e_recent"]
+  i:=0
+  @i<len(xs){
+    o:=e2e_kit.sql(get(xs,i))
+    i=i+1
+  }
+  o:=fixtures(d)
+  x=e2e_kit.check(c,"fixtures_back",e2e_kit.count("SELECT count(*) AS n FROM e2e_orders")=="4")
+  ^0
+}
+f/cancel(c:S,d:S)>I/io,fs{
+  mk:=str_concat("zapcancel",str_int(sys.pid()))
+  q:="SELECT pg_sleep(40)"
+  ?d=="mysql"{q="SELECT SLEEP(40)"}
+  ?d=="clickhouse"{q="SELECT count() FROM numbers(100000000000) WHERE number % 7 = 999999999"}
+  ?d=="mssql"{q="WAITFOR DELAY '00:00:40'"}
+  ?d=="duckdb"{q="SELECT count(*) FROM range(100000000000)"}
+  ?d=="sqlite"{q="WITH RECURSIVE r(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM r LIMIT 100000000000) SELECT count(*) FROM r"}
+  f:=e2e_kit.put("long.sql",str_join([q," /* ",mk," */\n"],""))
+  r:=set("ZAP_JOB_WAIT","100")
+  x:=e2e_kit.check(c,"cancel_running",e2e_kit.db(["job_start",f])=="running")
+  r=sys.sleep_ms(1000)
+  outside:=str_contains(" sqlite duckdb ",d)==false
+  ?outside==true{x=e2e_kit.check(c,"cancel_server_saw_query",str_trim(running(d,mk))=="1")}:{x=e2e_kit.check(c,"cancel_program_runs",programs(mk)>0)}
+  s:=str_lower(e2e_kit.db(["job_cancel"]))
+  x=e2e_kit.check(c,"cancel_reported",str_contains(s,"cancel"))
+  r=sys.sleep_ms(1500)
+  ?outside==true{x=e2e_kit.check(c,"cancel_server_stopped",str_trim(running(d,mk))=="0")}
+  x=e2e_kit.check(c,"cancel_client_gone",programs(mk)==0)
+  ^0
+}
+f/dump(c:S)>I/io,fs{
+  a:=e2e_kit.at("dump.sql")
+  s:=e2e_kit.db(["dump_db",e2e_kit.put("dp",str_concat(a,"\n"))])
+  good:=false
+  ?file_exists(a)==true{good=str_contains(read_file(a),t())}
+  good=e2e_kit.check(c,"dump",good)
+  r:=e2e_kit.note(good,s)
+  b:=e2e_kit.at("dump_s.sql")
+  s=e2e_kit.db(["dump_db",e2e_kit.put("dps",str_concat(b,"\n")),"schema"])
+  good=false
+  ?file_exists(b)==true{
+    x:=str_lower(read_file(b))
+    good=str_contains(x,t())
+    ?str_contains(x,"insert into")==true{good=false}
+    ?str_contains(x,"copy public.e2e")==true{good=false}
+  }
+  good=e2e_kit.check(c,"dump_schema_only",good)
+  r=e2e_kit.note(good,s)
+  q:="SELECT id, customer, amount, created_at FROM e2e_orders ORDER BY id"
+  was:=e2e_kit.sql(q)
+  o:=e2e_kit.sql("DROP VIEW e2e_recent")
+  o=e2e_kit.sql("DROP TABLE e2e_orders")
+  s=e2e_kit.db(["restore_db",e2e_kit.at("dp")])
+  now:=e2e_kit.sql(q)
+  good=was==now
+  ?len(e2e_kit.rows(now))!=4{good=false}
+  good=e2e_kit.check(c,"restore_same_rows",good)
+  r=e2e_kit.note(good,str_join([s,was,now]," | "))
+  x:=e2e_kit.check(c,"restore_view",e2e_kit.count("SELECT count(*) AS n FROM e2e_recent")=="3")
+  ^0
+}
+f/engine(c:S,d:S,db:S,user:S)>I/io,fs{
+  r:=e2e_kit.use(c)
+  r=fresh(c)
+  o:=e2e_kit.sql("SELECT 1 AS ok")
+  r=ok(c,"connect",o)
+  ?e2e_kit.good(o)==false{^0}
+  o=fixtures(d)
+  good:=e2e_kit.check(c,"fixtures",e2e_kit.count("SELECT count(*) AS n FROM e2e_orders")=="4")
+  r=e2e_kit.note(good,e2e_kit.why(o))
+  path:="main.main"
+  schema:="main"
+  ?d=="postgres"{
+    path=str_concat(db,".public")
+    schema="public"
+  }
+  ?str_contains(" mysql clickhouse ",d)==true{
+    path=db
+    schema=db
+  }
+  ?d=="mssql"{
+    path=str_concat(db,".dbo")
+    schema="dbo"
+  }
+  at:=str_join([path,t()],".")
+  r=explorer(c,d,db,path,at)
+  r=generated(c,d,user,schema,at)
+  r=dba(c)
+  r=panels(c,d,db,path,at)
+  r=changes_of_table(c,d,user,schema,path,at)
+  r=cancel(c,d)
+  ?str_contains(" postgres mysql sqlite mssql ",str_join([" ",d," "],""))==true{r=dump(c)}
+  ^0
+}
+/// a transaction that lasts several clicks, seen from another session
+f/transaction(c:S)>I/io,fs{
+  r:=e2e_kit.use(c)
+  o:=e2e_kit.sql("DROP TABLE IF EXISTS txt_t")
+  o=e2e_kit.sql("CREATE TABLE txt_t(a int)")
+  s:=e2e_kit.db(["tx_begin"])
+  good:=e2e_kit.check(c,"tx_begin",str_contains(s,"manual transaction open"))
+  r=e2e_kit.note(good,s)
+  x:=e2e_kit.check(c,"tx_state_manual",e2e_kit.db(["tx_state"])=="manual")
+  r=ok(c,"tx_insert_in_tx",e2e_kit.sql("INSERT INTO txt_t VALUES (1)"))
+  x=e2e_kit.check(c,"tx_sees_own_uncommitted",e2e_kit.count("SELECT count(*) AS n FROM txt_t")=="1")
+  x=e2e_kit.check(c,"tx_uncommitted_invisible_outside",outside_count(c)=="0")
+  x=e2e_kit.check(c,"tx_rollback",str_contains(e2e_kit.db(["tx_rollback"]),"ROLLBACK done"))
+  x=e2e_kit.check(c,"tx_rollback_discards",e2e_kit.count("SELECT count(*) AS n FROM txt_t")=="0")
+  s=e2e_kit.db(["tx_begin"])
+  o=e2e_kit.sql("INSERT INTO txt_t VALUES (2)")
+  x=e2e_kit.check(c,"tx_commit",str_contains(e2e_kit.db(["tx_commit"]),"COMMIT done"))
+  x=e2e_kit.check(c,"tx_committed_visible_outside",outside_count(c)=="1")
+  x=e2e_kit.check(c,"tx_state_auto_after",e2e_kit.db(["tx_state"])=="auto")
+  o=e2e_kit.sql("DROP TABLE txt_t")
+  ^0
+}
+f/outside_count(c:S)>S/io,fs{
+  ?c=="pg"{
+    a:=here_pg("e2e","SELECT count(*) AS n FROM txt_t")
+    ^str_replace(str_replace(get(a,1),"[{\"n\":",""),"}]","")
+  }
+  ?c=="sl"{^cli(["sqlite3",e2e_kit.at("e2e.sqlite"),"SELECT count(*) FROM txt_t"])}
+  ^my(["e2e","-e","SELECT count(*) FROM txt_t"])
+}
+f/postgres_more()>I/io,fs{
+  /// an aborted transaction does not say that it was saved
+  r:=e2e_kit.use("pg")
+  o:=e2e_kit.sql("CREATE TABLE txt_u(a int)")
+  s:=e2e_kit.db(["tx_begin"])
+  o=e2e_kit.sql("INSERT INTO txt_u VALUES (1)")
+  o=e2e_kit.sql("SELECT nope")
+  x:=e2e_kit.check("pg","tx_commit_of_a_failed_one",str_find(e2e_kit.db(["tx_commit"]),"ERROR")==0)
+  x=e2e_kit.check("pg","tx_failed_saved_nothing",e2e_kit.count("SELECT count(*) AS n FROM txt_u")=="0")
+  o=e2e_kit.sql("DROP TABLE txt_u")
+  q:="SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()"
+  r=e2e_kit.use("pgtls")
+  x=e2e_kit.check("pg","tls_negotiated",e2e_kit.value(e2e_kit.sql(q),"ssl")=="true")
+  r=e2e_kit.use("pgnotls")
+  x=e2e_kit.check("pg","tls_disable_honoured",e2e_kit.value(e2e_kit.sql(q),"ssl")=="false")
+  /// Brain: its SQL function, on a small database
+  a:=here_pg("postgres","DROP DATABASE IF EXISTS brainfx")
+  a=here_pg("postgres","CREATE DATABASE brainfx")
+  a=here_pg("brainfx","CREATE SCHEMA brain; CREATE TABLE brain.chunks(path text, chunk_text text); INSERT INTO brain.chunks VALUES ('vault/a.md','Zap Studio is the Lyn database IDE'),('vault/b.md','unrelated cooking note'); CREATE FUNCTION brain.consult(q text, n int) RETURNS TABLE(chunk_text text, path text, score real) LANGUAGE sql AS $$ SELECT c.chunk_text, c.path, (CASE WHEN c.chunk_text ILIKE '%'||split_part(q,' ',1)||'%' THEN 0.9 ELSE 0.1 END)::real FROM brain.chunks c LIMIT n $$;")
+  f:=e2e_kit.put("bq.txt","Zap\n")
+  was:=env_get("PATH")
+  r=set("PATH","/usr/bin:/bin")
+  r=set("BRAIN_CLI","")
+  r=set("BRAIN_MCP","")
+  dsn:=str_join(["postgresql://zap@127.0.0.1:",p("pg"),"/"],"")
+  r=set("BRAIN_DSN",str_concat(dsn,"brainfx"))
+  s=e2e_kit.run("tools.lyn",["brain_ask",f])
+  good:=str_find(s,"[vault/a.md · 0.900]")==0
+  good=e2e_kit.check("pg","brain_ask_consult_sql",good)
+  r=e2e_kit.note(good,s)
+  r=set("BRAIN_DSN",str_concat(dsn,"nope"))
+  s=e2e_kit.run("tools.lyn",["brain_ask",f])
+  x=e2e_kit.check("pg","brain_ask_reports_sql_error",str_contains(s,"does not exist"))
+  r=set("BRAIN_MCP",str_join([sys.full("/proc/self/exe")," --eval ",lab.here(),"/e2e.lyn fake_mcp"],""))
+  s=e2e_kit.run("tools.lyn",["brain_ask",f])
+  good=e2e_kit.check("pg","brain_ask_mcp_stdio",str_contains(s,"answer for Zap"))
+  r=e2e_kit.note(good,s)
+  r=set("BRAIN_MCP","")
+  r=set("PATH",was)
+  a=here_pg("postgres","DROP DATABASE IF EXISTS brainfx")
+  ^0
+}
+/// a server of the Model Context Protocol that always answers the same
+f/fake_mcp()>U/io{
+  b:=ffi_mem(65537)
+  line:=""
+  go:=true
+  @go==true{
+    n:=ffi_call(ffi_sym(0,"read"),[0,b,65536])
+    ?n<=0{go=false}:{
+      r:=ffi_put(b,n,1,0)
+      xs:=str_split(str_concat(line,ffi_str(b)),"\n")
+      i:=0
+      @i<len(xs)-1{
+        ?str_trim(get(xs,i))!=""{r=fake_answer(json_parse(get(xs,i)))}
+        i=i+1
+      }
+      line=get(xs,len(xs)-1)
+    }
+  }
+}
+f/fake_answer(q:Json)>I/io{
+  how:=map_or(q,"method","")
+  body:=""
+  ?how=="initialize"{body="{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"serverInfo\":{\"name\":\"fake\"}}"}
+  ?how=="tools/call"{
+    w:=map_or(map_or(map_or(q,"params",json_parse("{}")),"arguments",json_parse("{}")),"query","")
+    hit:=str_join(["{\"q\":\"x\",\"hits\":[{\"path\":\"vault/x.md\",\"score\":0.5,\"text\":\"answer for ",w,"\"}]}"],"")
+    body=str_join(["{\"content\":[{\"type\":\"text\",\"text\":",jobs.raw([hit]),"}],\"isError\":false}"],"")
+  }
+  ?body==""{^0}
+  ^sys.line(str_join(["{\"jsonrpc\":\"2.0\",\"id\":",json_stringify(map_or(q,"id",0)),",\"result\":",body,"}"],""))
+}
+f/mysql_more()>I/io,fs{
+  r:=e2e_kit.use("mytls")
+  q:="SHOW SESSION STATUS LIKE 'Ssl_cipher'"
+  x:=e2e_kit.check("my","tls_negotiated",e2e_kit.value(e2e_kit.sql(q),"Value")!="")
+  ^0
+}
+f/click_more()>I/io,fs{
+  r:=e2e_kit.use("chtls")
+  x:=e2e_kit.check("ch","tls_require_encrypted_port",e2e_kit.value(e2e_kit.sql("SELECT 'tls' AS v"),"v")=="tls")
+  r=e2e_kit.use("chplain")
+  x=e2e_kit.check("ch","tls_disable_refused_by_secure_port",e2e_kit.refused(e2e_kit.sql("SELECT 1")))
+  /// a password never goes where everybody sees it: in the command
+  r=e2e_kit.use("chpw")
+  x=e2e_kit.check("ch","password_accepted",e2e_kit.value(e2e_kit.sql("SELECT currentUser() AS v"),"v")=="zappw")
+  r=e2e_kit.use("chpwtls")
+  x=e2e_kit.check("ch","password_with_tls",e2e_kit.value(e2e_kit.sql("SELECT currentUser() AS v"),"v")=="zappw")
+  r=e2e_kit.use("chpwbad")
+  x=e2e_kit.check("ch","wrong_password_refused",e2e_kit.refused(e2e_kit.sql("SELECT 1")))
+  f:=e2e_kit.put("long.sql","SELECT sleep(3) /* zappwseen */\n")
+  r=e2e_kit.use("chpw")
+  r=set("ZAP_JOB_WAIT","100")
+  s:=e2e_kit.db(["job_start",f])
+  /// until the client is running
+  i:=0
+  @i<20{
+    r=sys.sleep_ms(100)
+    i=i+1
+    ?programs("--user")>0{?programs("zappwseen")>0{i=20}}
+  }
+  good:=programs("s3cret<&")==0
+  ?programs("zappwseen")==0{good=false}
+  x=e2e_kit.check("ch","password_not_in_the_command",good)
+  s=e2e_kit.db(["job_cancel"])
+  r=e2e_kit.use("chvca")
+  x=e2e_kit.check("ch","tls_verify_ca_rejects_unknown_ca",e2e_kit.refused(e2e_kit.sql("SELECT 1")))
+  r=e2e_kit.use("chvcaopt")
+  x=e2e_kit.check("ch","tls_verify_ca_with_ca_option",e2e_kit.value(e2e_kit.sql("SELECT 'yes' AS v"),"v")=="yes")
+  ^0
+}
+/// ClickHouse in HTTP and HTTPS, that Zap speaks itself
+f/click_http()>I/io,fs{
+  xs:=["chh","chhs"]
+  i:=0
+  @i<2{
+    c:=get(xs,i)
+    r:=e2e_kit.use(c)
+    o:=e2e_kit.sql("SELECT 1 AS a, 'ñ' AS b, NULL AS c, toDecimal64(1.5,3) AS d")
+    good:=e2e_kit.value(o,"b")=="ñ"
+    ?e2e_kit.value(o,"d")!="1.5"{good=false}
+    good=e2e_kit.check(c,"types",good)
+    r=e2e_kit.note(good,o)
+    x:=e2e_kit.check(c,"error_json",str_contains(e2e_kit.why(e2e_kit.sql("SELECT nope")),"UNKNOWN_IDENTIFIER"))
+    x=e2e_kit.check(c,"dbs",e2e_kit.has_line(e2e_kit.db(["dbs"]),"system"))
+    x=e2e_kit.check(c,"tables",e2e_kit.has_line(e2e_kit.db(["tables","system"]),"one"))
+    x=e2e_kit.check(c,"columns",e2e_kit.line_starts(e2e_kit.db(["columns","system.one"]),"dummy|"))
+    i=i+1
+  }
+  ^0
+}
+f/redis()>I/io,fs{
+  c:="redis"
+  r:=e2e_kit.use(c)
+  x:=e2e_kit.check(c,"ping",e2e_kit.value(e2e_kit.sql("PING"),"result")=="PONG")
+  o:=e2e_kit.sql("DEL e2e:s e2e:h e2e:l e2e:z")
+  o=e2e_kit.sql("SET e2e:s \"hola ñ\"")
+  x=e2e_kit.check(c,"text",e2e_kit.value(e2e_kit.sql("GET e2e:s"),"result")=="hola ñ")
+  o=e2e_kit.sql("HSET e2e:h a 1 b 2")
+  o=e2e_kit.sql("HGETALL e2e:h")
+  x=e2e_kit.check(c,"hash",len(e2e_kit.rows(o))==2)
+  o=e2e_kit.sql("RPUSH e2e:l x y z")
+  x=e2e_kit.check(c,"list",len(e2e_kit.rows(e2e_kit.sql("LRANGE e2e:l 0 -1")))==3)
+  x=e2e_kit.check(c,"error_json",str_contains(e2e_kit.why(e2e_kit.sql("NOPE 1")),"unknown command"))
+  x=e2e_kit.check(c,"keys_listed",str_contains(e2e_kit.db(["tables","0"]),"e2e"))
+  o=e2e_kit.sql("DEL e2e:s e2e:h e2e:l")
+  ^0
+}
+f/mongo()>I/io,fs{
+  c:="mongo"
+  r:=e2e_kit.use(c)
+  r=ok(c,"ping",e2e_kit.sql("ping"))
+  x:=e2e_kit.check(c,"error_json",e2e_kit.refused(e2e_kit.sql("select 1")))
+  /// with TLS, a user and data
+  r=e2e_kit.use("mongos")
+  o:=e2e_kit.sql("find people {} limit 10")
+  r=ok("mongos","find",o)
+  x=e2e_kit.check("mongos","find_rows",len(e2e_kit.rows(o))==2)
+  o=e2e_kit.sql("find people {\"age\":{\"$gt\":35}}")
+  x=e2e_kit.check("mongos","find_filter",e2e_kit.value(o,"name")=="bob")
+  r=ok("mongos","count",e2e_kit.sql("count people"))
+  r=ok("mongos","indexes",e2e_kit.sql("indexes people"))
+  x=e2e_kit.check("mongos","dbs",e2e_kit.has_line(e2e_kit.db(["dbs"]),"e2edb"))
+  x=e2e_kit.check("mongos","tables",e2e_kit.has_line(e2e_kit.db(["tables","e2edb"]),"people"))
+  x=e2e_kit.check("mongos","columns",str_contains(e2e_kit.db(["columns","e2edb.people"]),"age"))
+  r=e2e_kit.use("mongobad")
+  x=e2e_kit.check("mongos","wrong_password_refused",e2e_kit.refused(e2e_kit.sql("find people {}")))
+  r=e2e_kit.use("mongoanon")
+  x=e2e_kit.check("mongos","without_user_refused",e2e_kit.refused(e2e_kit.sql("find people {}")))
+  r=e2e_kit.use("mongonoca")
+  x=e2e_kit.check("mongos","unknown_ca_refused",str_contains(e2e_kit.why(e2e_kit.sql("ping")),"certificate"))
+  ^0
+}
+/// SQL Server: values of every kind there and back
+f/mssql_more()>I/io,fs{
+  c:="ms"
+  xs:=["zrt","zrt2"]
+  i:=0
+  s:=""
+  @i<2{
+    n:=get(xs,i)
+    s=ms("master",str_replace("IF DB_ID('@') IS NOT NULL BEGIN ALTER DATABASE @ SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE @ END; CREATE DATABASE @","@",n))
+    i=i+1
+  }
+  ys:=["CREATE SCHEMA ops","CREATE TABLE ops.parent (id int IDENTITY(5,2) PRIMARY KEY, name nvarchar(50) NOT NULL DEFAULT 'x')","CREATE TABLE dbo.wide (id bigint NOT NULL, pid int NULL, txt nvarchar(max), vc varchar(30), f float, r real, m money, b bit, bin varbinary(20), g uniqueidentifier, d date, t time(3), dt datetime, dto datetimeoffset(2), dec decimal(18,4), CONSTRAINT pk_w PRIMARY KEY (id), CONSTRAINT fk_w FOREIGN KEY (pid) REFERENCES ops.parent(id) ON DELETE CASCADE)","CREATE INDEX ix_w_vc ON dbo.wide (vc DESC) INCLUDE (f)","CREATE VIEW dbo.v_w AS SELECT id, vc FROM dbo.wide WHERE b = 1","INSERT INTO ops.parent (name) VALUES (N'ünï'),(DEFAULT)","INSERT INTO dbo.wide VALUES (1,5,N'it''s a'+CHAR(13)+CHAR(10)+N'tab'+CHAR(9)+N'x 日本','plain',3.14159265358979,2.5,12.3456,1,0xDEADBEEF,'D72FCB68-C553-49B2-8904-7AAFC30A6782','2026-02-03','12:34:56.789','2026-02-03 04:05:06.123','2026-02-03 04:05:06.12 +05:30',-12.3456),(2,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL),(3,7,N'',N'NULL',-1e20,0,-5,0,0x,'5D2F511A-85F5-46E4-A2FA-ADD830FDC9C7','0001-01-01','00:00:00','1753-01-01','9999-12-31 23:59:59.99 +00:00',0)"]
+  i=0
+  @i<len(ys){
+    s=ms("zrt",get(ys,i))
+    i=i+1
+  }
+  r:=e2e_kit.use("zrt")
+  q:="SELECT * FROM dbo.wide ORDER BY id"
+  was:=e2e_kit.sql(q)
+  x:=e2e_kit.check(c,"null_columns_typed",str_contains(was,"{\"id\":2,\"pid\":null,\"txt\":null,\"vc\":null,\"f\":null"))
+  good:=e2e_kit.value(was,"b")=="true"
+  ?e2e_kit.value(was,"dec")!="-12.3456"{good=false}
+  x=e2e_kit.check(c,"typed_values_and_text",good)
+  f:=e2e_kit.put("mdp",str_concat(e2e_kit.at("ms_dump.sql"),"\n"))
+  x=e2e_kit.check(c,"dump_awkward_data",str_find(e2e_kit.db(["dump_db",f]),"dumped")==0)
+  r=e2e_kit.use("zrt2")
+  x=e2e_kit.check(c,"restore_awkward_data",str_find(e2e_kit.db(["restore_db",f]),"restored")==0)
+  now:=e2e_kit.sql(q)
+  good=was==now
+  ?len(e2e_kit.rows(now))!=3{good=false}
+  x=e2e_kit.check(c,"roundtrip_identical_rows",good)
+  x=e2e_kit.check(c,"roundtrip_identity_and_defaults",str_contains(e2e_kit.sql("SELECT name FROM ops.parent ORDER BY id"),"[{\"name\":\"ünï\"},{\"name\":\"x\"}]"))
+  good=e2e_kit.count("SELECT count(*) AS n FROM sys.foreign_keys WHERE name = 'fk_w'")=="1"
+  ?e2e_kit.count("SELECT count(*) AS n FROM sys.indexes WHERE name = 'ix_w_vc'")!="1"{good=false}
+  ?e2e_kit.count("SELECT count(*) AS n FROM sys.views WHERE name = 'v_w'")!="1"{good=false}
+  x=e2e_kit.check(c,"roundtrip_fk_index_view",good)
+  r=e2e_kit.use("msbad")
+  x=e2e_kit.check(c,"wrong_password_refused",e2e_kit.refused(e2e_kit.sql("SELECT 1 AS ok")))
+  e:="SELECT encrypt_option AS e FROM sys.dm_exec_connections WHERE session_id = @@SPID"
+  r=e2e_kit.use("msplain")
+  r=ok(c,"tls_disable_connects",e2e_kit.sql(e))
+  r=e2e_kit.use("ms")
+  x=e2e_kit.check(c,"tls_require_encrypted",e2e_kit.value(e2e_kit.sql(e),"e")=="TRUE")
+  r=e2e_kit.use("msvca")
+  x=e2e_kit.check(c,"tls_verify_ca_rejects_self_signed",e2e_kit.refused(e2e_kit.sql("SELECT 1 AS ok")))
+  i=0
+  @i<2{
+    s=ms("master",str_replace("ALTER DATABASE @ SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE @","@",get(xs,i)))
+    i=i+1
+  }
+  ^0
+}
+f/audit()>I/io,fs{
+  r:=e2e_kit.use("sl")
+  f:=e2e_kit.put("audit","")
+  f=e2e_kit.put("aud.sql","CREATE USER bob IDENTIFIED BY 'hunter2';\nALTER ROLE x PASSWORD 'abc123';\nSET password = \"s3cret\";\nselect 'postgres://u:pw0rd@host/db' as u;\n")
+  s:=e2e_kit.db(["exec",f])
+  log:=read_file(e2e_kit.at("audit"))
+  good:=str_contains(log,"redacted")
+  xs:=["hunter2","abc123","s3cret","pw0rd"]
+  i:=0
+  @i<len(xs){
+    ?str_contains(log,get(xs,i))==true{good=false}
+    i=i+1
+  }
+  x:=e2e_kit.check("all","audit_redacted",good)
+  ^0
+}
+f/main()>U/io,fs{
+  ?len(args())>0{?get(args(),0)=="fake_mcp"{
+    fake_mcp()
+    exit(0)
+  }}
+  d:=e2e_kit.start("E2E")
+  ca:=sys.join(lab.certs(),"ca.pem")
+  l:="127.0.0.1|"
+  mp:=ms_word()
+  m:=str_join(["|mssql|",l,p("mssql"),"|"],"")
+  r:=e2e_kit.conns([
+    str_join(["pg|postgres|",l,p("pg"),"|e2e|zap||"],""),
+    str_join(["pgtls|postgres|",l,p("pg"),"|e2e|zap|||tls=require"],""),
+    str_join(["pgnotls|postgres|",l,p("pg"),"|e2e|zap|||tls=disable"],""),
+    str_join(["my|mysql|",l,p("my"),"|e2e|root||"],""),
+    str_join(["mytls|mysql|",l,p("my"),"|e2e|root|||tls=require"],""),
+    str_join(["ch|clickhouse|",l,p("ch"),"|e2e|default||"],""),
+    str_join(["chtls|clickhouse|",l,p("chs"),"|e2e|default|||tls=require"],""),
+    str_join(["chplain|clickhouse|",l,p("chs"),"|e2e|default|||tls=disable"],""),
+    str_join(["chvca|clickhouse|localhost|",p("chs"),"|e2e|default|||tls=verify-ca"],""),
+    str_join(["chvcaopt|clickhouse|localhost|",p("chs"),"|e2e|default|||tls=verify-ca;ca=",ca],""),
+    str_join(["chpw|clickhouse|",l,p("ch"),"|default|zappw|s3cret<&||"],""),
+    str_join(["chpwtls|clickhouse|localhost|",p("chs"),"|default|zappw|s3cret<&||tls=verify-ca;ca=",ca],""),
+    str_join(["chpwbad|clickhouse|",l,p("ch"),"|default|zappw|no||"],""),
+    str_join(["chh|chhttp|",l,p("chh"),"|default|default|||"],""),
+    str_join(["chhs|chhttp|localhost|",p("chsh"),"|default|default|||tls=verify-full;ca=",ca],""),
+    str_join(["redis|redis|",l,p("redis"),"|0||||"],""),
+    str_join(["mongo|mongo|",l,p("mongo"),"|e2edb||||"],""),
+    str_join(["mongos|mongo|localhost|",p("mongos"),"|e2edb|zapadmin|s3cret||tls=verify-full;ca=",ca],""),
+    str_join(["mongobad|mongo|localhost|",p("mongos"),"|e2edb|zapadmin|no||tls=verify-full;ca=",ca],""),
+    str_join(["mongoanon|mongo|localhost|",p("mongos"),"|e2edb||||tls=verify-full;ca=",ca],""),
+    str_join(["mongonoca|mongo|localhost|",p("mongos"),"|e2edb||||tls=verify-full"],""),
+    str_join(["ms",m,"e2e|sa|",mp,"||tls=require"],""),
+    str_join(["msbad",m,"e2e|sa|wrong||tls=require"],""),
+    str_join(["msplain",m,"e2e|sa|",mp,"||tls=disable"],""),
+    str_join(["msvca",m,"e2e|sa|",mp,"||tls=verify-ca"],""),
+    str_join(["zrt",m,"zrt|sa|",mp,"||tls=require"],""),
+    str_join(["zrt2",m,"zrt2|sa|",mp,"||tls=require"],""),
+    str_join(["dk|duckdb||||||",d,"/e2e.duckdb|"],""),
+    str_join(["sl|sqlite||||||",d,"/e2e.sqlite|"],"")])
+  xs:=e2e_kit.wants("pg my ch dk sl redis mongo chh ms")
+  i:=0
+  @i<len(xs){
+    w:=get(xs,i)
+    at:=w
+    ?w=="ms"{at="mssql"}
+    n:=lab.port(at)
+    here:=true
+    ?n>0{here=lab.open_port(n)}
+    ?here==false{
+      print(str_join(["E2E ",w," SKIPPED: nothing on port ",str_int(n)," (lyn --eval studio/lab.lyn up ",at,")"],""))
+      /// asked by name: it is a failure, not a pass
+      ?len(args())>0{x:=e2e_kit.check(w,"server_is_up",false)}
+    }:{
+      ?w=="pg"{
+        r=engine("pg","postgres","e2e","zap")
+        r=transaction("pg")
+        r=postgres_more()
+      }
+      ?w=="my"{
+        r=engine("my","mysql","e2e","root@localhost")
+        r=transaction("my")
+        r=mysql_more()
+      }
+      ?w=="ch"{
+        r=engine("ch","clickhouse","e2e","default")
+        r=click_more()
+      }
+      ?w=="dk"{r=engine("dk","duckdb","main","zap")}
+      ?w=="sl"{
+        r=engine("sl","sqlite","main","zap")
+        r=transaction("sl")
+      }
+      ?w=="ms"{
+        r=engine("ms","mssql","e2e","sa")
+        r=mssql_more()
+      }
+      ?w=="chh"{r=click_http()}
+      ?w=="redis"{r=redis()}
+      ?w=="mongo"{r=mongo()}
+    }
+    i=i+1
+  }
+  r=audit()
+  e2e_kit.finish()
+}

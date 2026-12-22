@@ -1,0 +1,589 @@
+m/lab
+i/lab_certs
+i/engines
+i/web
+i/net
+i/pg
+i/proc
+i/sys
+
+/// Real database servers of this computer for the tests: no root, no containers.
+///   lyn --eval studio/lab.lyn up [pg my ch redis mongo mongos es mssql trino bq]   start (all that are there)
+///   lyn --eval studio/lab.lyn down | status
+///   lyn --eval studio/lab.lyn get [duckdb ch mongo base trino bq es sqlcmd mssql]    bring the programs that are missing
+///   lyn --eval studio/lab.lyn certs DIR                                          certificates for tests
+/// Everything lives in ZAP_ENGINES (~/.local/zap-engines). A program is looked for there, then in PATH.
+/// Then: lyn --eval studio/e2e.lyn      lyn --eval studio/e2e_tls.lyn
+
+.f/home()>S/io{
+  s:=env_get("ZAP_ENGINES")
+  ?s!=""{^s}
+  ^sys.join(env_get("HOME"),".local/zap-engines")
+}
+/// below 32768: above it any connection that leaves this computer may have taken the port
+.f/port(name:S)>I{
+  xs:=str_split("pg 25432 my 23306 ch 29000 chh 28123 chs 29440 chsh 28443 redis 26379 mongo 27018 mongos 27020 es 29210 mssql 21433 trino 28080 bq 29050"," ")
+  i:=0
+  @i<len(xs){
+    ?get(xs,i)==name{^json_parse(get(xs,i+1))}
+    i=i+2
+  }
+  ^0
+}
+/// where a program is, "" when it is not here
+.f/tool(name:S)>S/io,fs{
+  e:=home()
+  xs:=str_split(env_get("PATH"),":")
+  ds:=[sys.join(e,"env/bin"),sys.join(e,"env2/bin"),sys.join(e,"duck"),sys.join(e,"ch"),sys.join(e,"cli"),sys.join(e,"odbc/bin")]
+  i:=0
+  @i<len(xs){
+    ds=push(ds,get(xs,i))
+    i=i+1
+  }
+  ds=push(push(push(push(ds,"/usr/sbin"),"/usr/lib/postgresql/18/bin"),"/usr/lib/postgresql/17/bin"),"/usr/lib/postgresql/16/bin")
+  i=0
+  @i<len(ds){
+    p:=sys.join(get(ds,i),name)
+    ?get(ds,i)!=""{?sys.can_run(p)==true{^p}}
+    i=i+1
+  }
+  ^""
+}
+.f/open_port(n:I)>B/io{
+  fd:=net.dial("127.0.0.1",n,300)
+  ?fd<0{^false}
+  r:=net.close(fd)
+  ^true
+}
+.f/wait_port(n:I,seconds:I)>B/io{
+  i:=0
+  @i<seconds*5{
+    ?open_port(n)==true{^true}
+    r:=sys.sleep_ms(200)
+    i=i+1
+  }
+  ^false
+}
+f/say(name:S,s:S)>U/io{
+  print(str_concat(sys.right(name,11),s))
+}
+/// a program on its own, with what it writes in logs/NAME.log
+.f/leave(name:S,a:L[S],env:L[S])>I/io{
+  l:=sys.join(home(),"logs")
+  r:=sys.mkdirs(l)
+  ^proc.leave(a,env,sys.join(l,str_concat(name,".log")))
+}
+.f/certs()>S/io,fs{
+  d:=sys.join(home(),"certs")
+  ?file_exists(sys.join(d,"ca.secret"))==true{^d}
+  r:=sys.mkdirs(d)
+  r=lab_certs.authority(d,"ca","zap-test-ca")
+  r=lab_certs.issue(d,"srv","localhost","server",sys.join(d,"ca"))
+  ^d
+}
+/// a new PostgreSQL in dir: "" or why not
+.f/pg_start(dir:S,at:I,conf:S,hba:S)>S/io,fs{
+  init:=tool("initdb")
+  ctl:=tool("pg_ctl")
+  ?init==""{^"no initdb"}
+  a:=["0",""]
+  ?file_exists(sys.join(dir,"postgresql.conf"))==false{
+    a=proc.run([init,"-D",dir,"-A","trust","-U","zap"],[],"",60000)
+    ?get(a,0)!="0"{^str_concat("initdb: ",get(a,1))}
+    d:=certs()
+    ok:=sys.copy_file(sys.join(d,"srv.crt"),sys.join(dir,"server.crt"))
+    ok=sys.copy_file(sys.join(d,"srv.key"),sys.join(dir,"server.key"))
+    ok=sys.copy_file(sys.join(d,"ca.pem"),sys.join(dir,"root.crt"))
+    r:=ffi_int(ffi_sym(0,"chmod"),[sys.join(dir,"server.key"),384])
+    p:=sys.join(dir,"postgresql.conf")
+    done:=write_file(p,str_join([read_file(p),"\nssl = on\nport = ",str_int(at),"\nlisten_addresses = '127.0.0.1'\nunix_socket_directories = '",dir,"'\n",conf],""))
+    ?hba!=""{done=write_file(sys.join(dir,"pg_hba.conf"),hba)}
+  }
+  a=proc.run([ctl,"-D",dir,"-l",sys.join(dir,"server.log"),"-w","start"],[],"",60000)
+  ?open_port(at)==true{^""}
+  ^get(a,1)
+}
+.f/pg_stop(dir:S)>I/io,fs{
+  a:=proc.run([tool("pg_ctl"),"-D",dir,"-m","fast","stop"],[],"",30000)
+  ^0
+}
+.f/my_start(dir:S,at:I,more:L[S])>S/io,fs{
+  d:=tool("mysqld")
+  ?d==""{^"no mysqld"}
+  /// the folder of the server: ours has bin/ beside share/, the one of a distribution is /usr
+  base:=sys.dir(sys.dir(sys.full(d)))
+  a:=["0",""]
+  ?sys.is_dir(dir)==false{
+    a=proc.run([d,"--no-defaults","--initialize-insecure",str_concat("--datadir=",dir),str_concat("--basedir=",base)],[],"",120000)
+    ?get(a,0)!="0"{^str_concat("mysqld: ",get(a,1))}
+  }
+  argv:=[d,"--no-defaults",str_concat("--datadir=",dir),str_concat("--basedir=",base),str_concat("--port=",str_int(at)),"--bind-address=127.0.0.1",str_join(["--socket=",dir,"/s.sock"],""),"--mysqlx=OFF",str_join(["--pid-file=",dir,"/s.pid"],"")]
+  i:=0
+  @i<len(more){
+    argv=push(argv,get(more,i))
+    i=i+1
+  }
+  r:=leave(str_concat("my",str_int(at)),argv,[])
+  ?wait_port(at,60)==true{^""}
+  ^"mysqld did not start"
+}
+.f/my_stop(at:I)>I/io,fs{
+  a:=proc.run([tool("mysqladmin"),"--no-defaults","-h","127.0.0.1","-P",str_int(at),"-u","root","shutdown"],[],"",30000)
+  ^0
+}
+/// ports: native, its TLS, http, its TLS. Users: default without a password, zappw with s3cret<&
+.f/ch_start(dir:S,ps:L[I],more:L[S])>S/io,fs{
+  b:=tool("clickhouse")
+  ?b==""{^"no clickhouse"}
+  d:=certs()
+  r:=sys.mkdirs(dir)
+  who:="<networks><ip>::/0</ip></networks><profile>default</profile><quota>default</quota><access_management>1</access_management>"
+  done:=write_file(sys.join(dir,"users.xml"),str_join(["<clickhouse><profiles><default/></profiles><quotas><default/></quotas><users><default><password></password>",who,"</default><zappw><password>s3cret&lt;&amp;</password>",who,"</zappw></users></clickhouse>\n"],""))
+  done=write_file(sys.join(dir,"config.xml"),str_join(["<clickhouse><user_directories><users_xml><path>",dir,"/users.xml</path></users_xml></user_directories><mark_cache_size>268435456</mark_cache_size><processes/><query_log><database>system</database><table>query_log</table></query_log></clickhouse>\n"],""))
+  ssl:="--openSSL.server."
+  argv:=[b,"server",str_join(["--config-file=",dir,"/config.xml"],""),"--",str_join(["--path=",dir,"/"],""),str_concat("--tcp_port=",str_int(get(ps,0))),str_concat("--tcp_port_secure=",str_int(get(ps,1))),str_concat("--http_port=",str_int(get(ps,2))),str_concat("--https_port=",str_int(get(ps,3))),"--listen_host=127.0.0.1",str_join([ssl,"certificateFile=",d,"/srv.crt"],""),str_join([ssl,"privateKeyFile=",d,"/srv.key"],""),str_join([ssl,"caConfig=",d,"/ca.pem"],""),str_join(["--logger.log=",dir,"/ch.log"],""),str_join(["--logger.errorlog=",dir,"/ch.err"],"")]
+  i:=0
+  @i<len(more){
+    argv=push(argv,get(more,i))
+    i=i+1
+  }
+  /// it writes files where it starts
+  here:=sys.cwd()
+  r=ffi_int(ffi_sym(0,"chdir"),[dir])
+  pid:=leave(str_concat("ch",str_int(get(ps,0))),argv,[])
+  r=ffi_int(ffi_sym(0,"chdir"),[here])
+  ?wait_port(get(ps,0),40)==true{^""}
+  ^"clickhouse did not start"
+}
+.f/mongo_start(dir:S,at:I,more:L[S])>S/io,fs{
+  b:=tool("mongod")
+  ?b==""{^"no mongod"}
+  r:=sys.mkdirs(dir)
+  argv:=[b,"--dbpath",dir,"--port",str_int(at),"--bind_ip","127.0.0.1"]
+  i:=0
+  @i<len(more){
+    argv=push(argv,get(more,i))
+    i=i+1
+  }
+  r=leave(str_concat("mongo",str_int(at)),argv,[])
+  ?wait_port(at,40)==true{^""}
+  ^"mongod did not start"
+}
+.f/mongo_tls(strict:B)>L[S]/io,fs{
+  d:=certs()
+  a:=["--tlsMode","requireTLS","--tlsCertificateKeyFile",sys.join(d,"srv.pem"),"--tlsCAFile",sys.join(d,"ca.pem")]
+  ?strict==true{^a}
+  ^push(a,"--tlsAllowConnectionsWithoutCertificates")
+}
+/// ends the programs whose command line has this text. Ours have our own folder or port in it
+.f/end_all(what:S)>I/io,fs{
+  xs:=list_dir("/proc")
+  me:=str_int(sys.pid())
+  n:=0
+  b:=ffi_mem(8193)
+  i:=0
+  @i<len(xs){
+    x:=get(xs,i)
+    ?str_contains("0123456789",str_slice(x,0,1))==true{?x!=me{
+      fd:=sys.open(str_join(["/proc/",x,"/cmdline"],""))
+      ?fd>=0{
+        k:=ffi_call(ffi_sym(0,"read"),[fd,b,8192])
+        r:=sys.close(fd)
+        ?k>0{?ffi_call(ffi_sym(0,"memmem"),[b,k,what,str_len(what)])!=0{
+          r=ffi_int(ffi_sym(0,"kill"),[json_parse(x),15])
+          n=n+1
+        }}
+      }
+    }}
+    i=i+1
+  }
+  r2:=ffi_free(b)
+  ^n
+}
+.f/mongo_at(at:I,db:S,user:S,pw:S,opts:S)>L[S]{^["lab","mongo","localhost",str_int(at),db,user,pw,"",opts]}
+
+f/up_one(w:S)>S/io,fs{
+  e:=home()
+  d:=sys.join(e,"data")
+  ?open_port(port(w))==true{^"up already"}
+  ?w=="pg"{^pg_start(sys.join(d,"pg"),port("pg"),"shared_preload_libraries = 'pg_stat_statements'\n","")}
+  ?w=="my"{^my_start(sys.join(d,"my"),port("my"),[])}
+  ?w=="ch"{^ch_start(sys.join(d,"ch"),[port("ch"),port("chs"),port("chh"),port("chsh")],["--openSSL.server.verificationMode=none","--openSSL.server.loadDefaultCAFile=true"])}
+  ?w=="redis"{
+    b:=tool("redis-server")
+    ?b==""{^"no redis-server"}
+    r:=leave("redis",[b,"--port",str_int(port("redis")),"--bind","127.0.0.1","--dir",d,"--daemonize","no"],[])
+    ?wait_port(port("redis"),10)==true{^""}
+    ^"redis-server did not start"
+  }
+  ?w=="mongo"{^mongo_start(sys.join(d,"mongo2"),port("mongo"),[])}
+  ?w=="mongos"{
+    /// with users and TLS: zapadmin / s3cret, and a database with two documents
+    dir:=sys.join(d,"mongos")
+    at:=port("mongos")
+    ?sys.is_dir(dir)==false{
+      s:=mongo_start(dir,at,[])
+      ?s!=""{^s}
+      a:=engines.mongo_command(mongo_at(at,"admin","","","tls=disable"),["createUser","\"zapadmin\"","pwd","\"s3cret\"","roles","[{\"role\":\"root\",\"db\":\"admin\"}]"])
+      b:=engines.mongo_command(mongo_at(at,"e2edb","","","tls=disable"),["insert","\"people\"","documents","[{\"name\":\"ana\",\"age\":30},{\"name\":\"bob\",\"age\":41}]"])
+      n:=end_all(dir)
+      r:=sys.sleep_ms(2000)
+      ?get(a,0)!="0"{
+        ok:=sys.remove_tree(dir)
+        ^get(a,1)
+      }
+    }
+    ^mongo_start(dir,at,push(mongo_tls(false),"--auth"))
+  }
+  ?w=="es"{
+    s:=sys.join(e,"es/elasticsearch-9.2.0")
+    ?sys.is_dir(s)==false{^"not here"}
+    r:=leave("es",[sys.join(s,"bin/elasticsearch")],["ES_JAVA_OPTS=-Xms512m -Xmx512m"])
+    ^"starting"
+  }
+  ?w=="mssql"{
+    ?file_exists(sys.join(e,"mssql/x/opt/mssql/bin/sqlservr"))==false{^"not here"}
+    r:=leave("mssql",[sys.full("/proc/self/exe"),"--eval",sys.join(here(),"lab.lyn"),"mssql_run",sys.join(e,"mssql")],[])
+    ^"starting"
+  }
+  ?w=="trino"{
+    s:=sys.join(e,"trino/trino-server-core-484")
+    ?sys.is_dir(s)==false{^"not here"}
+    ^trino(s)
+  }
+  ?w=="bq"{
+    s:=sys.join(e,"bq/bigquery-emulator")
+    ?sys.can_run(s)==false{^"not here"}
+    r:=leave("bq",[s,"--project=zapproj","--dataset=ds1",str_concat("--port=",str_int(port("bq")))],[])
+    ^"starting"
+  }
+  ^"not known"
+}
+.f/here()>S/io{
+  r:=env_get("ZAP_ROOT")
+  ?r!=""{^sys.join(r,"studio")}
+  ^sys.dir(sys.full(get(script(),0)))
+}
+/// the .lyn file that runs
+f/script()>L[S]/io{
+  fd:=sys.open("/proc/self/cmdline")
+  b:=ffi_mem(8193)
+  n:=ffi_call(ffi_sym(0,"read"),[fd,b,8192])
+  r:=sys.close(fd)
+  r=ffi_put(b,n,1,0)
+  at:=0
+  out:=["studio/lab.lyn"]
+  @at<n{
+    s:=ffi_str(b+at)
+    ?str_slice(s,str_len(s)-4,str_len(s))==".lyn"{
+      out=[s]
+      at=n
+    }
+    at=at+str_len(s)+1
+  }
+  r=ffi_free(b)
+  ^out
+}
+f/trino(s:S)>S/io,fs{
+  xs:=str_split(read_file(sys.join(s,"etc/jvm.config")),"\n")
+  t:=sys.dir(s)
+  argv:=[sys.join(t,"jdk/bin/java")]
+  i:=0
+  @i<len(xs){
+    ?str_slice(get(xs,i),0,1)=="-"{argv=push(argv,get(xs,i))}
+    i=i+1
+  }
+  more:=["-Dnode.environment=zap","-Dnode.id=zap-e2e",str_join(["-Dnode.data-dir=",t,"/data"],""),"-Dconfig=etc/config.properties","-cp",sys.join(s,"lib/*"),"io.trino.server.TrinoServer"]
+  i=0
+  @i<len(more){
+    argv=push(argv,get(more,i))
+    i=i+1
+  }
+  now:=sys.cwd()
+  r:=ffi_int(ffi_sym(0,"chdir"),[s])
+  r=leave("trino",argv,[])
+  r=ffi_int(ffi_sym(0,"chdir"),[now])
+  ^"starting"
+}
+/// SQL Server without root (Microsoft does not support it): a view of the files of its own, where its folder is ours
+f/mssql_run(d:S)>U/io,fs{
+  uid:=str_int(ffi_int(ffi_sym(0,"getuid"),[]))
+  gid:=str_int(ffi_int(ffi_sym(0,"getgid"),[]))
+  ?ffi_int(ffi_sym(0,"unshare"),[268566528])!=0{
+    print(str_concat("unshare: ",sys.why("")))
+    exit(1)
+  }
+  ok:=write_file("/proc/self/setgroups","deny")
+  ok=write_file("/proc/self/uid_map",str_join(["0 ",uid," 1"],""))
+  ok=write_file("/proc/self/gid_map",str_join(["0 ",gid," 1"],""))
+  /// nothing of this is seen outside
+  r:=ffi_int(ffi_sym(0,"mount"),["none","/",0,278528,0])
+  r=ffi_int(ffi_sym(0,"mount"),["tmpfs","/var/opt","tmpfs",0,0])
+  ?r!=0{
+    print(str_concat("mount: ",sys.why("")))
+    exit(1)
+  }
+  r=sys.mkdirs("/var/opt/mssql")
+  data:=env_get("ZAP_MSSQL_DATA")
+  ?data==""{data=sys.join(d,"data")}
+  r=ffi_int(ffi_sym(0,"mount"),[data,"/var/opt/mssql",0,4096,0])
+  ?r!=0{
+    print(str_concat("mount: ",sys.why("")))
+    exit(1)
+  }
+  pw:=env_get("ZAP_MSSQL_PASS")
+  ?pw==""{pw="Zap_Str0ng!pw"}
+  at:=env_get("ZAP_MSSQL_PORT")
+  ?at==""{at=str_int(port("mssql"))}
+  exit(proc.run_here([sys.join(d,"x/opt/mssql/bin/sqlservr")],[str_concat("LD_LIBRARY_PATH=",sys.join(d,"stub")),"ACCEPT_EULA=Y","MSSQL_PID=Developer","MSSQL_TELEMETRY_ENABLED=FALSE",str_concat("MSSQL_SA_PASSWORD=",pw),str_concat("MSSQL_TCP_PORT=",at)]))
+}
+
+/// ---- bringing the programs ----------------------------------------------------------------------------------
+
+f/bring(url:S,to:S)>S/io,fs{
+  ?get(sys.look(to,true),5)>0{?file_exists(to)==true{^""}}
+  r:=sys.mkdirs(sys.dir(to))
+  print(str_concat("  ",url))
+  ^web.save(url,to,60000)
+}
+/// brings an archive and opens it in dir
+f/unpack(url:S,dir:S,more:L[S])>S/io,fs{
+  p:=sys.join(home(),str_join(["dl/",sys.base(url)],""))
+  s:=bring(url,p)
+  ?s!=""{^s}
+  r:=sys.mkdirs(dir)
+  argv:=["tar","-xf",p,"-C",dir]
+  ?str_slice(p,str_len(p)-4,str_len(p))==".zip"{argv=["unzip","-qo",p,"-d",dir]}
+  ?str_slice(p,str_len(p)-4,str_len(p))==".whl"{argv=["unzip","-qo",p,"-d",dir]}
+  i:=0
+  @i<len(more){
+    argv=push(argv,get(more,i))
+    i=i+1
+  }
+  a:=proc.run(argv,[],"",0)
+  ?get(a,0)=="0"{^""}
+  ^get(a,1)
+}
+f/deb(url:S,dir:S)>S/io,fs{
+  p:=sys.join(home(),str_join(["dl/",sys.base(url)],""))
+  s:=bring(url,p)
+  ?s!=""{^s}
+  t:=str_concat(p,".d")
+  r:=sys.mkdirs(t)
+  r=sys.mkdirs(dir)
+  a:=proc.run(["ar","x","--output",t,p],[],"",0)
+  xs:=list_dir(t)
+  i:=0
+  @i<len(xs){
+    ?str_find(get(xs,i),"data.tar")==0{a=proc.run(["tar","-xf",sys.join(t,get(xs,i)),"-C",dir],[],"",0)}
+    i=i+1
+  }
+  ok:=sys.remove_tree(t)
+  ?get(a,0)=="0"{^""}
+  ^get(a,1)
+}
+/// the newest package with this name in the page of a folder
+f/newest(url:S,name:S)>S/io,fs{
+  a:=web.fetch("GET",url,[],"",30000)
+  xs:=str_split(get(a,1),str_join(["\"",name,"_"],""))
+  out:=[]
+  i:=1
+  @i<len(xs){
+    k:=str_find(get(xs,i),"\"")
+    s:=str_slice(get(xs,i),0,k)
+    ?str_contains(s,"amd64.deb")==true{out=push(out,str_join([name,"_",s],""))}
+    i=i+1
+  }
+  ?len(out)==0{^""}
+  best:=get(out,0)
+  i=1
+  @i<len(out){
+    ?newer(get(out,i),best)==true{best=get(out,i)}
+    i=i+1
+  }
+  ^best
+}
+/// 16.0.10000 comes after 16.0.4236
+f/newer(a:S,b:S)>B{
+  xs:=str_split(str_replace(str_replace(a,"-","."),"_","."),".")
+  ys:=str_split(str_replace(str_replace(b,"-","."),"_","."),".")
+  i:=0
+  @i<len(xs){
+    ?i>=len(ys){^true}
+    x:=get(xs,i)
+    y:=get(ys,i)
+    ?x!=y{
+      ?str_len(x)!=str_len(y){^str_len(x)>str_len(y)}
+      ^x>y
+    }
+    i=i+1
+  }
+  ^false
+}
+/// three libraries that SQL Server asks for and does not use here: functions that answer 0, in assembly
+f/stub(dir:S,file:S,tag:S,names:S)>S/io,fs{
+  xs:=str_split(names," ")
+  out:=["\t.text"]
+  i:=0
+  @i<len(xs){
+    n:=get(xs,i)
+    out=push(out,str_join(["\t.globl ",n,"\n\t.type ",n,",@function\n",n,":\n\txorl %eax,%eax\n\tret"],""))
+    i=i+1
+  }
+  out=push(out,"\t.section .note.GNU-stack,\"\",@progbits\n")
+  r:=sys.mkdirs(dir)
+  p:=sys.join(dir,file)
+  ok:=write_file(str_concat(p,".S"),str_join(out,"\n"))
+  ok=write_file(str_concat(p,".map"),str_concat(tag," { global: *; };\n"))
+  a:=proc.run(["cc","-shared","-nostdlib",str_join(["-Wl,--version-script=",p,".map"],""),str_concat("-Wl,-soname,",file),str_concat(p,".S"),"-o",p],[],"",0)
+  ?get(a,0)=="0"{^""}
+  ^get(a,1)
+}
+f/stubs(d:S)>S/io,fs{
+  s:=stub(d,"liblber-2.5.so.0","OPENLDAP_2.5","ber_pvt_opt_on")
+  ?s!=""{^s}
+  s=stub(d,"libldap-2.5.so.0","OPENLDAP_2.5","ldap_err2string ldap_first_entry ldap_get_option ldap_get_values_len ldap_initialize ldap_msgfree ldap_next_entry ldap_sasl_interactive_bind_s ldap_search_ext_s ldap_set_option ldap_unbind_ext ldap_value_free_len")
+  ?s!=""{^s}
+  ^stub(d,"libsss_nss_idmap.so.0","","sss_nss_getnamebysid sss_nss_getsidbyname")
+}
+f/get_one(w:S)>S/io,fs{
+  e:=home()
+  gh:="https://github.com/"
+  ?w=="ch"{
+    v:="24.8.14.39"
+    s:=unpack(str_join([gh,"ClickHouse/ClickHouse/releases/download/v",v,"-lts/clickhouse-common-static-",v,"-amd64.tgz"],""),sys.join(e,"ch"),["--strip-components=3",str_join(["clickhouse-common-static-",v,"/usr/bin"],"")])
+    ?s!=""{^s}
+    r:=ffi_int(ffi_sym(0,"symlink"),["clickhouse",sys.join(e,"ch/clickhouse-client")])
+    ^""
+  }
+  ?w=="duckdb"{^unpack(str_concat(gh,"duckdb/duckdb/releases/latest/download/duckdb-cli-linux-amd64.tar.gz"),sys.join(e,"duck"),[])}
+  ?w=="sqlcmd"{^unpack(str_concat(gh,"microsoft/go-sqlcmd/releases/latest/download/sqlcmd-linux-amd64.tar.bz2"),sys.join(e,"cli"),[])}
+  ?w=="bq"{^unpack(str_concat(gh,"goccy/bigquery-emulator/releases/download/v0.8.1/bigquery-emulator_v0.8.1_linux_amd64.tar.gz"),sys.join(e,"bq"),[])}
+  mm:=sys.join(e,"bin/micromamba")
+  ?str_contains(" base mongo ",str_join([" ",w," "],""))==true{
+    ?sys.can_run(mm)==false{
+      s:=unpack("https://conda.anaconda.org/conda-forge/linux-64/micromamba-2.10.0-1.tar.bz2",e,["bin/micromamba"])
+      ?s!=""{^s}
+    }
+    argv:=[mm,"-r",sys.join(e,"mamba"),"create","-y","-p",sys.join(e,"env2"),"-c","conda-forge","mongodb=8"]
+    ?w=="base"{argv=[mm,"-r",sys.join(e,"mamba"),"create","-y","-p",sys.join(e,"env"),"-c","conda-forge","postgresql","mysql-server","mysql-client","redis-server","sqlite"]}
+    a:=proc.run(argv,[],"",0)
+    ?get(a,0)=="0"{^""}
+    ^get(a,1)
+  }
+  ?w=="es"{
+    s:=unpack("https://artifacts.elastic.co/downloads/elasticsearch/elasticsearch-9.2.0-linux-x86_64.tar.gz",sys.join(e,"es"),[])
+    ?s!=""{^s}
+    d:=sys.join(e,"es/elasticsearch-9.2.0")
+    c:=certs()
+    r:=sys.mkdirs(sys.join(d,"config/certs"))
+    ok:=sys.copy_file(sys.join(c,"srv.crt"),sys.join(d,"config/certs/srv.crt"))
+    ok=sys.copy_file(sys.join(c,"srv.key"),sys.join(d,"config/certs/srv.key"))
+    ok=sys.copy_file(sys.join(c,"ca.pem"),sys.join(d,"config/certs/ca.pem"))
+    done:=write_file(sys.join(d,"config/elasticsearch.yml"),str_join(["cluster.name: zap-e2e","discovery.type: single-node","network.host: 127.0.0.1","http.port: 29210","transport.port: 29300","xpack.security.enabled: true","xpack.security.transport.ssl.enabled: false","xpack.security.http.ssl.enabled: true","xpack.security.http.ssl.key: certs/srv.key","xpack.security.http.ssl.certificate: certs/srv.crt","xpack.security.http.ssl.certificate_authorities: [ \"certs/ca.pem\" ]","xpack.ml.enabled: false","xpack.watcher.enabled: false",str_concat("path.data: ",sys.join(e,"data/es")),str_concat("path.logs: ",sys.join(e,"logs/es")),""],"\n"))
+    k:=sys.join(d,"bin/elasticsearch-keystore")
+    a:=proc.run([k,"create"],[],"y\n",60000)
+    a=proc.run([k,"add","-x","-f","bootstrap.password"],[],"zapelastic1",60000)
+    ?get(a,0)=="0"{^""}
+    ^get(a,1)
+  }
+  ?w=="trino"{
+    v:="484"
+    t:=sys.join(e,"trino")
+    rel:=str_join([gh,"trinodb/trino/releases/download/",v,"/trino-"],"")
+    s:=unpack(str_join([rel,"server-core-",v,".tar.gz"],""),t,[])
+    ?s!=""{^s}
+    ?sys.is_dir(sys.join(t,"jdk"))==false{
+      s=bring("https://api.adoptium.net/v3/binary/latest/25/ga/linux/x64/jdk/hotspot/normal/eclipse",sys.join(e,"dl/jdk.tgz"))
+      ?s!=""{^s}
+      r:=sys.mkdirs(sys.join(t,"jdk"))
+      a:=proc.run(["tar","-xf",sys.join(e,"dl/jdk.tgz"),"-C",sys.join(t,"jdk"),"--strip-components=1"],[],"",0)
+      ?get(a,0)!="0"{^get(a,1)}
+    }
+    d:=sys.join(t,str_concat("trino-server-core-",v))
+    s=unpack(str_join([rel,"tpch-",v,".zip"],""),sys.join(d,"plugin"),[])
+    ?s!=""{^s}
+    s=unpack(str_join([rel,"memory-",v,".zip"],""),sys.join(d,"plugin"),[])
+    ?s!=""{^s}
+    r:=sys.mkdirs(sys.join(d,"etc/catalog"))
+    r=sys.mkdirs(sys.join(t,"data"))
+    done:=write_file(sys.join(d,"etc/node.properties"),str_join(["node.environment=zap\nnode.id=zap-e2e\nnode.data-dir=",t,"/data\n"],""))
+    done=write_file(sys.join(d,"etc/jvm.config"),"-server\n-Xmx1G\n-XX:+ExitOnOutOfMemoryError\n-XX:+UseG1GC\n--enable-native-access=ALL-UNNAMED\n--add-opens=java.base/java.nio=ALL-UNNAMED\n-Djdk.attach.allowAttachSelf=true\n--add-modules=jdk.incubator.vector\n")
+    done=write_file(sys.join(d,"etc/config.properties"),"coordinator=true\nnode-scheduler.include-coordinator=true\nhttp-server.http.port=28080\ndiscovery.uri=http://127.0.0.1:28080\n")
+    done=write_file(sys.join(d,"etc/catalog/tpch.properties"),"connector.name=tpch\n")
+    done=write_file(sys.join(d,"etc/catalog/memory.properties"),"connector.name=memory\n")
+    ^""
+  }
+  ?w=="mssql"{
+    m:=sys.join(e,"mssql")
+    u:="https://packages.microsoft.com/ubuntu/22.04/mssql-server-2022/pool/main/m/mssql-server/"
+    n:=newest(u,"mssql-server")
+    ?n==""{^str_concat("no package in ",u)}
+    s:=deb(str_concat(u,n),sys.join(m,"x"))
+    ?s!=""{^s}
+    r:=sys.mkdirs(sys.join(m,"data"))
+    done:=write_file(sys.join(m,"data/mssql.conf"),"[telemetry]\ncustomerfeedback = false\nuserrequestedlocalauditdirectory = \n\n[memory]\nmemorylimitmb = 3072\n")
+    ^stubs(sys.join(m,"stub"))
+  }
+  ^"not known: duckdb ch mongo base trino bq es sqlcmd mssql"
+}
+f/status()>U/io{
+  xs:=["pg","my","ch","redis","mongo","mongos","es","mssql","trino","bq"]
+  i:=0
+  @i<len(xs){
+    s:="-"
+    ?open_port(port(get(xs,i)))==true{s=str_concat("up on ",str_int(port(get(xs,i))))}
+    say(get(xs,i),s)
+    i=i+1
+  }
+}
+f/down()>U/io,fs{
+  d:=sys.join(home(),"data")
+  ?open_port(port("pg"))==true{r:=pg_stop(sys.join(d,"pg"))}
+  ?open_port(port("my"))==true{r:=my_stop(port("my"))}
+  /// what has our folder in its command line is ours
+  r:=end_all(str_concat(d,"/"))
+  r=end_all(sys.join(home(),"es/"))
+  r=end_all(sys.join(home(),"mssql"))
+  r=end_all(sys.join(home(),"trino/"))
+  r=end_all(sys.join(home(),"bq/"))
+  r=end_all(str_concat("127.0.0.1:",str_int(port("redis"))))
+  print("down")
+}
+f/main()>U/io,fs{
+  a:=args()
+  w:="status"
+  ?len(a)>0{w=get(a,0)}
+  xs:=[]
+  ?len(a)>1{xs=list_slice(a,1,len(a))}
+  ?w=="up"{
+    ?len(xs)==0{xs=["pg","my","ch","redis","mongo","mongos","es","mssql","trino","bq"]}
+    i:=0
+    @i<len(xs){
+      s:=up_one(get(xs,i))
+      ?s==""{s=str_concat("up on ",str_int(port(get(xs,i))))}
+      say(get(xs,i),s)
+      i=i+1
+    }
+  }
+  ?w=="get"{
+    i:=0
+    @i<len(xs){
+      s:=get_one(get(xs,i))
+      ?s==""{s="here"}
+      say(get(xs,i),s)
+      i=i+1
+    }
+  }
+  ?w=="certs"{
+    d:=get(xs,0)
+    r:=sys.mkdirs(d)
+    r=lab_certs.authority(d,"ca","zap-test-ca")
+    r=lab_certs.issue(d,"srv","localhost","server",sys.join(d,"ca"))
+    r=lab_certs.issue(d,"client","zapclient","client",sys.join(d,"ca"))
+  }
+  ?w=="stubs"{print(stubs(get(xs,0)))}
+  ?w=="mssql_run"{mssql_run(get(xs,0))}
+  ?w=="status"{status()}
+  ?w=="down"{down()}
+}
