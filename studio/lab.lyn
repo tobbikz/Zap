@@ -1,5 +1,8 @@
 m/lab
 i/lab_certs
+i/pack
+i/packages
+i/stub
 i/engines
 i/web
 i/net
@@ -341,41 +344,12 @@ f/bring(url:S,to:S)>S/io,fs{
   print(str_concat("  ",url))
   ^web.save(url,to,60000)
 }
-/// brings an archive and opens it in dir
-f/unpack(url:S,dir:S,more:L[S])>S/io,fs{
+/// brings an archive and opens it in dir: all of it, or only `more`, without the first `strip` parts of the names
+f/unpack(url:S,dir:S,more:L[S],strip:I)>S/io,fs{
   p:=sys.join(home(),str_join(["dl/",sys.base(url)],""))
   s:=bring(url,p)
   ?s!=""{^s}
-  r:=sys.mkdirs(dir)
-  argv:=["tar","-xf",p,"-C",dir]
-  ?str_slice(p,str_len(p)-4,str_len(p))==".zip"{argv=["unzip","-qo",p,"-d",dir]}
-  ?str_slice(p,str_len(p)-4,str_len(p))==".whl"{argv=["unzip","-qo",p,"-d",dir]}
-  i:=0
-  @i<len(more){
-    argv=push(argv,get(more,i))
-    i=i+1
-  }
-  a:=proc.run(argv,[],"",0)
-  ?get(a,0)=="0"{^""}
-  ^get(a,1)
-}
-f/deb(url:S,dir:S)>S/io,fs{
-  p:=sys.join(home(),str_join(["dl/",sys.base(url)],""))
-  s:=bring(url,p)
-  ?s!=""{^s}
-  t:=str_concat(p,".d")
-  r:=sys.mkdirs(t)
-  r=sys.mkdirs(dir)
-  a:=proc.run(["ar","x","--output",t,p],[],"",0)
-  xs:=list_dir(t)
-  i:=0
-  @i<len(xs){
-    ?str_find(get(xs,i),"data.tar")==0{a=proc.run(["tar","-xf",sys.join(t,get(xs,i)),"-C",dir],[],"",0)}
-    i=i+1
-  }
-  ok:=sys.remove_tree(t)
-  ?get(a,0)=="0"{^""}
-  ^get(a,1)
+  ^pack.open(p,dir,more,strip)
 }
 /// the newest package with this name in the page of a folder
 f/newest(url:S,name:S)>S/io,fs{
@@ -415,79 +389,50 @@ f/newer(a:S,b:S)>B{
   }
   ^false
 }
-/// three libraries that SQL Server asks for and does not use here: functions that answer 0, in assembly
-f/stub(dir:S,file:S,tag:S,names:S)>S/io,fs{
-  xs:=str_split(names," ")
-  out:=["\t.text"]
-  i:=0
-  @i<len(xs){
-    n:=get(xs,i)
-    out=push(out,str_join(["\t.globl ",n,"\n\t.type ",n,",@function\n",n,":\n\txorl %eax,%eax\n\tret"],""))
-    i=i+1
-  }
-  out=push(out,"\t.section .note.GNU-stack,\"\",@progbits\n")
+/// three libraries that SQL Server asks for and does not use here: functions that answer 0
+f/stub_of(dir:S,file:S,tag:S,names:S)>S/io{
   r:=sys.mkdirs(dir)
-  p:=sys.join(dir,file)
-  ok:=write_file(str_concat(p,".S"),str_join(out,"\n"))
-  ok=write_file(str_concat(p,".map"),str_concat(tag," { global: *; };\n"))
-  a:=proc.run(["cc","-shared","-nostdlib",str_join(["-Wl,--version-script=",p,".map"],""),str_concat("-Wl,-soname,",file),str_concat(p,".S"),"-o",p],[],"",0)
-  ?get(a,0)=="0"{^""}
-  ^get(a,1)
+  ?stub.write(sys.join(dir,file),file,tag,str_split(names," "))==true{^""}
+  ^sys.why(sys.join(dir,file))
 }
 f/stubs(d:S)>S/io,fs{
-  s:=stub(d,"liblber-2.5.so.0","OPENLDAP_2.5","ber_pvt_opt_on")
+  s:=stub_of(d,"liblber-2.5.so.0","OPENLDAP_2.5","ber_pvt_opt_on")
   ?s!=""{^s}
-  s=stub(d,"libldap-2.5.so.0","OPENLDAP_2.5","ldap_err2string ldap_first_entry ldap_get_option ldap_get_values_len ldap_initialize ldap_msgfree ldap_next_entry ldap_sasl_interactive_bind_s ldap_search_ext_s ldap_set_option ldap_unbind_ext ldap_value_free_len")
+  s=stub_of(d,"libldap-2.5.so.0","OPENLDAP_2.5","ldap_err2string ldap_first_entry ldap_get_option ldap_get_values_len ldap_initialize ldap_msgfree ldap_next_entry ldap_sasl_interactive_bind_s ldap_search_ext_s ldap_set_option ldap_unbind_ext ldap_value_free_len")
   ?s!=""{^s}
-  ^stub(d,"libsss_nss_idmap.so.0","","sss_nss_getnamebysid sss_nss_getsidbyname")
+  ^stub_of(d,"libsss_nss_idmap.so.0","","sss_nss_getnamebysid sss_nss_getsidbyname")
 }
 /// packages of conda-forge in a folder
-f/conda(dir:S,what:L[S])>S/io,fs{
-  e:=home()
-  mm:=sys.join(e,"bin/micromamba")
-  ?sys.can_run(mm)==false{
-    s:=unpack("https://conda.anaconda.org/conda-forge/linux-64/micromamba-2.10.0-1.tar.bz2",e,["bin/micromamba"])
-    ?s!=""{^s}
-  }
-  argv:=[mm,"-r",sys.join(e,"mamba"),"create","-y","-p",dir,"-c","conda-forge"]
-  i:=0
-  @i<len(what){
-    argv=push(argv,get(what,i))
-    i=i+1
-  }
-  a:=proc.run(argv,[],"",0)
-  ?get(a,0)=="0"{^""}
-  ^get(a,1)
-}
+f/conda(dir:S,what:L[S])>S/io,fs{^packages.into(dir,sys.join(home(),"dl/conda"),what)}
 f/get_one(w:S)>S/io,fs{
   e:=home()
   gh:="https://github.com/"
   ?w=="ch"{
     v:="24.8.14.39"
-    s:=unpack(str_join([gh,"ClickHouse/ClickHouse/releases/download/v",v,"-lts/clickhouse-common-static-",v,"-amd64.tgz"],""),sys.join(e,"ch"),["--strip-components=3",str_join(["clickhouse-common-static-",v,"/usr/bin"],"")])
+    s:=unpack(str_join([gh,"ClickHouse/ClickHouse/releases/download/v",v,"-lts/clickhouse-common-static-",v,"-amd64.tgz"],""),sys.join(e,"ch"),[str_join(["clickhouse-common-static-",v,"/usr/bin"],"")],3)
     ?s!=""{^s}
     r:=ffi_int(ffi_sym(0,"symlink"),["clickhouse",sys.join(e,"ch/clickhouse-client")])
     ^""
   }
-  ?w=="duckdb"{^unpack(str_concat(gh,"duckdb/duckdb/releases/latest/download/duckdb-cli-linux-amd64.tar.gz"),sys.join(e,"duck"),[])}
-  ?w=="sqlcmd"{^unpack(str_concat(gh,"microsoft/go-sqlcmd/releases/latest/download/sqlcmd-linux-amd64.tar.bz2"),sys.join(e,"cli"),[])}
-  ?w=="bq"{^unpack(str_concat(gh,"goccy/bigquery-emulator/releases/download/v0.8.1/bigquery-emulator_v0.8.1_linux_amd64.tar.gz"),sys.join(e,"bq"),[])}
+  ?w=="duckdb"{^unpack(str_concat(gh,"duckdb/duckdb/releases/latest/download/duckdb-cli-linux-amd64.tar.gz"),sys.join(e,"duck"),[],0)}
+  ?w=="sqlcmd"{^unpack(str_concat(gh,"microsoft/go-sqlcmd/releases/latest/download/sqlcmd-linux-amd64.tar.bz2"),sys.join(e,"cli"),[],0)}
+  ?w=="bq"{^unpack(str_concat(gh,"goccy/bigquery-emulator/releases/download/v0.8.1/bigquery-emulator_v0.8.1_linux_amd64.tar.gz"),sys.join(e,"bq"),[],0)}
   ?w=="mongo"{^conda(sys.join(e,"env2"),["mongodb=8"])}
   ?w=="base"{^conda(sys.join(e,"env"),["postgresql","mysql-server","redis-server","sqlite"])}
   ?w=="trino"{
     v:="484"
     t:=sys.join(e,"trino")
     rel:=str_join([gh,"trinodb/trino/releases/download/",v,"/trino-"],"")
-    s:=unpack(str_join([rel,"server-core-",v,".tar.gz"],""),t,[])
+    s:=unpack(str_join([rel,"server-core-",v,".tar.gz"],""),t,[],0)
     ?s!=""{^s}
     ?sys.can_run(sys.join(t,"jdk/bin/java"))==false{
       s=conda(sys.join(t,"jdk"),["openjdk=25"])
       ?s!=""{^s}
     }
     d:=sys.join(t,str_concat("trino-server-core-",v))
-    s=unpack(str_join([rel,"tpch-",v,".zip"],""),sys.join(d,"plugin"),[])
+    s=unpack(str_join([rel,"tpch-",v,".zip"],""),sys.join(d,"plugin"),[],0)
     ?s!=""{^s}
-    s=unpack(str_join([rel,"memory-",v,".zip"],""),sys.join(d,"plugin"),[])
+    s=unpack(str_join([rel,"memory-",v,".zip"],""),sys.join(d,"plugin"),[],0)
     ?s!=""{^s}
     r:=sys.mkdirs(sys.join(d,"etc/catalog"))
     r=sys.mkdirs(sys.join(t,"data"))
@@ -503,7 +448,7 @@ f/get_one(w:S)>S/io,fs{
     u:="https://packages.microsoft.com/ubuntu/22.04/mssql-server-2022/pool/main/m/mssql-server/"
     n:=newest(u,"mssql-server")
     ?n==""{^str_concat("no package in ",u)}
-    s:=deb(str_concat(u,n),sys.join(m,"x"))
+    s:=unpack(str_concat(u,n),sys.join(m,"x"),[],0)
     ?s!=""{^s}
     r:=sys.mkdirs(sys.join(m,"data"))
     done:=write_file(sys.join(m,"data/mssql.conf"),"[telemetry]\ncustomerfeedback = false\nuserrequestedlocalauditdirectory = \n\n[memory]\nmemorylimitmb = 3072\n")
