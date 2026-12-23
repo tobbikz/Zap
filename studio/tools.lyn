@@ -3,6 +3,7 @@ i/sys
 i/proc
 i/jobs
 i/drive
+i/kept
 i/pg
 i/web
 
@@ -198,6 +199,11 @@ f/terminal(text:S)>S/io,fs{
   ?mine!=""{
     pid:=proc.leave(push(proc.words(mine),f0),[],"/dev/null")
     ^"launched"
+  }
+  /// Windows: a console of its own, with the shell of Lyn
+  ?sys.windows()==true{
+    pid:=proc.leave(["conhost",kept.lyn(),"sh",f0],[],"/dev/null")
+    ^"launched in a console"
   }
   xs:=["kitty","alacritty","foot","wezterm","gnome-terminal","konsole","xterm"]
   i:=0

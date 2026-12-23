@@ -32,12 +32,14 @@ f/main()>U/io{
   ok:=stub.write(p,"libselftest.so.3","SELF_3",["one","two"])
   /// the loader of the system is who has to like it
   r:=proc.run(["/lib64/ld-linux-x86-64.so.2","--preload",p,"/bin/true"],[],"",5000)
-  check("stub_loads",ok and get(r,0)=="0" and str_len(get(r,1))==0)
+  /// only Linux has one: in Windows nobody would load it
+  linux:=sys.windows()==false
+  ?linux==true{check("stub_loads",ok and get(r,0)=="0" and str_len(get(r,1))==0)}
   b:=sys.all(p)
   names:=0
   %w~["one","two","SELF_3","libselftest.so.3"]{?ffi_call(ffi_sym(0,"memmem"),[get(b,0),get(b,1),w,str_len(w)+1])!=0{names=names+1}}
   check("stub_names",names==4)
   ok=sys.unlink(p)
   r=proc.run(["/lib64/ld-linux-x86-64.so.2","--preload",p,"/bin/true"],[],"",5000)
-  check("stub_missed",str_contains(get(r,1),"cannot be preloaded"))
+  ?linux==true{check("stub_missed",str_contains(get(r,1),"cannot be preloaded"))}
 }

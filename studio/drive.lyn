@@ -601,6 +601,10 @@ f/filled(q:S,a:S,b:S)>S{^str_replace(str_replace(q,"@s",sq(a)),"@t",sq(b))}
     pid:=proc.leave([mine,url],[],"/dev/null")
     ^mine
   }
+  ?sys.windows()==true{
+    pid:=proc.leave(["rundll32","url.dll,FileProtocolHandler",url],[],"/dev/null")
+    ^"the browser"
+  }
   xs:=["firefox","xdg-open","gio","sensible-browser"]
   i:=0
   @i<len(xs){
