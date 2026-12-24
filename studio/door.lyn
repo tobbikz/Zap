@@ -1,0 +1,46 @@
+m/door
+i/sys
+
+/// Where a text that came from outside (a file, another program, the network, a folder that is read) becomes the path of a file. Each function here looks at
+/// something, and what it lets in is V[S,path]: Lyn refuses any other text from outside as a path.
+///   door.below(dir,way)      dir/way, for a name or a way of names that stays in dir. The program ends when it does not
+///   door.stays(way)          does it, as its text says?
+///   door.in_folder(dir,way)  the same with the links that are there looked at too: "" when it goes out of dir or is not there
+///   door.beside(path,more)   the file beside it with more at the end of its name, as ".part"
+
+/// a Lyn from before the marks takes this word for a type
+e/path{for_path}
+
+.f/stays(way:S)>B/io{
+  ?way=="" or str_slice(way,0,1)=="/" or str_contains(str_join(["/",way,"/"],""),"/../"){^false}
+  ^sys.windows()==false or in_windows(way)
+}
+/// the same where the system is Windows. There \ is another /; a : goes to another disk, or to another part of a file; a name loses the spaces and points at its end,
+/// so that ".. " is the folder above; and NUL, CON or aux.txt are no files of any folder: the program would talk to a device
+f/in_windows(way:S)>B{
+  ?str_contains(way,"\\") or str_contains(way,":"){^false}
+  %n~str_split(way,"/"){
+    end:=str_slice(n,str_len(n)-1,str_len(n))
+    ?n!="."{?end=="." or end==" "{^false}}
+    first:=str_lower(str_trim(get(str_split(n,"."),0)))
+    ?str_contains(" con prn aux nul conin$ conout$ ",str_join([" ",first," "],"")){^false}
+    ?str_find(first,"com")==0 or str_find(first,"lpt")==0{?str_contains(" 0 1 2 3 4 5 6 7 8 9 ¹ ² ³ ",str_join([" ",str_slice(first,3,str_len(first))," "],"")){^false}}
+  }
+  ^true
+}
+.f/below(dir:V[S,path],way:Tn[S])>V[S,path]/io{
+  assert(stays(way))
+  ^str_join([dir,way],"/")
+}
+.f/in_folder(dir:V[S,path],way:Tn[S])>V[S,path]/io{
+  ?stays(way)==false{^""}
+  p:=str_join([dir,way],"/")
+  /// what is not there may be a link to something that can be made
+  ?get(sys.look(p,true),0)==0{^""}
+  ?str_find(sys.full(p),str_concat(sys.full(dir),"/"))!=0{^""}
+  ^p
+}
+.f/beside(p:V[S,path],more:S)>V[S,path]/io{
+  assert(p!="" and str_contains(more,"/")==false and stays(str_concat("x",more)))
+  ^str_concat(p,more)
+}
