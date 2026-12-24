@@ -5,7 +5,7 @@ m/stub
 ///   stub.write("/tmp/libx.so.1","libx.so.1","VERS_1",["one","two"])       true when it is there. tag "" without versions
 /// In the file: head, names (dynsym, dynstr), their index (hash), versions, the code, and on a page of its own the table (dynamic)
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/two(b:I,at:I,v:I)>I/io{^ffi_put(b,at,2,v)}
 f/four(b:I,at:I,v:I)>I/io{^ffi_put(b,at,4,v)}
 f/eight(b:I,at:I,v:I)>I/io{^ffi_put(b,at,8,v)}
@@ -45,7 +45,7 @@ f/xor(a:I,b:I)>I{
   }
   ^v
 }
-.f/write(path:S,name:S,tag:S,names:L[S])>B/io{
+.f/write(path:S,name:S,tag:S,names:L[S])>B/io,ffi{
   n:=len(names)
   room:=16384+n*200
   b:=ffi_mem(room)

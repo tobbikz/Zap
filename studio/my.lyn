@@ -15,7 +15,7 @@ i/pg
 /// tls: disable, prefer (the usual: encrypted when the server can), require, verify-ca, verify-full
 /// A server may ask for a file of this computer (LOAD DATA LOCAL): it never gets one.
 
-f/c0(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c0(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
 /// numbers come with the lowest byte first
@@ -215,7 +215,7 @@ f/in_clear(h:I,pw:S)>S/io{
   r=ffi_free(d)
   ^""
 }
-f/sign_in(h:I,c:L[S],secure:B,must:B)>S/io,fs{
+f/sign_in(h:I,c:L[S],secure:B,must:B)>S/io,fs,net{
   pw:=get(c,6)
   a:=hear(h)
   b:=get(a,1)
@@ -325,7 +325,7 @@ f/sign_in(h:I,c:L[S],secure:B,must:B)>S/io,fs{
   }
   ^"the sign-in does not end"
 }
-f/reach(c:L[S],secure:B,must:B)>I/io,fs{
+f/reach(c:L[S],secure:B,must:B)>I/io,fs,net{
   h:=ffi_mem(64)
   r:=c0("memset",[h,0,64])
   host:=pg.or(get(c,2),"127.0.0.1")
@@ -346,7 +346,7 @@ f/reach(c:L[S],secure:B,must:B)>I/io,fs{
   r=p(g(h,8),40,0-1)
   ^h
 }
-.f/open(c:L[S])>I/io,fs{
+.f/open(c:L[S])>I/io,fs,net{
   t:=pg.or(pg.opt(c,"tls"),"prefer")
   ?t=="disable"{^reach(c,false,false)}
   must:=true
@@ -543,7 +543,7 @@ f/collect(h:I,o:I)>L[S]/io{
   ?bad!=""{^["1",bad]}
   ^["0",last]
 }
-.f/run(c:L[S],q:S)>L[S]/io,fs{
+.f/run(c:L[S],q:S)>L[S]/io,fs,net{
   h:=open(c)
   a:=query(h,q)
   r:=close(h)
@@ -554,7 +554,7 @@ f/collect(h:I,o:I)>L[S]/io{
 
 /// the statements of a file as [where, length] in memory, with DELIMITER as the programs of MySQL understand it.
 /// Quotes and comments may have anything in them
-.f/script(c:L[S],text:S)>L[S]/io,fs{
+.f/script(c:L[S],text:S)>L[S]/io,fs,net{
   h:=open(c)
   ?trouble(h)!=""{
     a:=["1",trouble(h)]
@@ -845,7 +845,7 @@ f/body(h:I,fd:I,only:B)>S/io{
   ?ok==false{^"the file cannot be written"}
   ^""
 }
-.f/dump(c:L[S],path:S,only:B)>L[S]/io,fs{
+.f/dump(c:L[S],path:S,only:B)>L[S]/io,fs,net{
   fd:=sys.create(path,0)
   ?fd<0{^["1",sys.why(path)]}
   h:=open(c)

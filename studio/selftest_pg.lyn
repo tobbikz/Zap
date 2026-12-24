@@ -6,7 +6,7 @@ i/sys
 /// pg.lyn against a small PostgreSQL server of its own, that also lies when it is told to.
 /// Prints SELFTEST pg_NAME=ok for each check. Real servers: lyn --eval studio/e2e.lyn pg
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 /// a message: its letter and its body in hex
 f/tell(fd:I,k:S,hex:S)>B/io{
   n:=str_len(hex)/2
@@ -103,11 +103,11 @@ f/serve(fd:I)>I/io,fs{
 f/check(name:S,got:S,want:S)>U/io{
   ?got==want{print(str_join(["SELFTEST pg_",name,"=ok"],""))}:{print(str_join(["SELFTEST pg_",name,"=FAIL got ",got],""))}
 }
-f/ask(port:I,db:S,q:S,opts:S)>S/io,fs{
+f/ask(port:I,db:S,q:S,opts:S)>S/io,fs,net{
   a:=pg.run(["t","postgres","127.0.0.1",str_int(port),db,"u","pw","",opts],q)
   ^str_join(a," ")
 }
-f/main()>U/io,fs{
+f/main()>U/io,fs,ffi,net{
   l:=net.listen(0)
   port:=net.port_of(l)
   me:=ffi_int(ffi_sym(0,"fork"),[])
@@ -131,7 +131,7 @@ f/main()>U/io,fs{
   t:=sys.sleep_ms(100)
   p:=str_join(["/tmp/zap_selftest_pg_",str_int(sys.pid())],"")
   check("script",str_concat(get(a,0),read_file(p)),"0Q set a;@Q COPY t (a) FROM stdin;@d 1\n\\N\n@c @Q set b;")
-  t=sys.unlink(p)
+  gone:=sys.unlink(p)
   a=pg.script(["t","postgres","127.0.0.1",str_int(port),"x","u","pw","",""],"\\! rm x\n")
   check("script_psql",str_join(a," "),"1 this command of the PostgreSQL client is not known here: \\! rm x")
   check("address",str_join(pg.address("postgresql://a%40b:p%25w@h:6/d?x=1&sslmode=require"),"|"),"|postgres|h|6|d|a@b|p%w||tls=require")

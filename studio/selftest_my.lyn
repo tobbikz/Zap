@@ -6,7 +6,7 @@ i/sys
 /// my.lyn against a small MySQL server of its own, that also lies when it is told to.
 /// Prints SELFTEST my_NAME=ok for each check. Real servers: lyn --eval studio/e2e.lyn my
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 /// a packet: its number and its body in hex
 f/tell(fd:I,k:I,hex:S)>B/io{
   n:=str_len(hex)/2
@@ -92,8 +92,8 @@ f/serve(fd:I)>I/io{
 f/check(name:S,got:S,want:S)>U/io{
   ?got==want{print(str_join(["SELFTEST my_",name,"=ok"],""))}:{print(str_join(["SELFTEST my_",name,"=FAIL got ",got],""))}
 }
-f/ask(port:I,db:S,opts:S)>S/io,fs{^str_join(my.run(["t","mysql","127.0.0.1",str_int(port),db,"u","pw","",opts],"select 1")," ")}
-f/main()>U/io,fs{
+f/ask(port:I,db:S,opts:S)>S/io,fs,net{^str_join(my.run(["t","mysql","127.0.0.1",str_int(port),db,"u","pw","",opts],"select 1")," ")}
+f/main()>U/io,fs,ffi,net{
   l:=net.listen(0)
   port:=net.port_of(l)
   me:=ffi_int(ffi_sym(0,"fork"),[])

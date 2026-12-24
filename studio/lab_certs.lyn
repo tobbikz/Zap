@@ -22,7 +22,7 @@ f/byte(n:I)>S{
   b:=n-a*16
   ^str_concat(str_slice(d,a,a+1),str_slice(d,b,b+1))
 }
-f/text(tag:S,s:S)>S/io{^der(tag,hash.hex(ffi_call(ffi_sym(0,"strdup"),[s]),str_len(s)))}
+f/text(tag:S,s:S)>S/io,ffi{^der(tag,hash.hex(ffi_call(ffi_sym(0,"strdup"),[s]),str_len(s)))}
 f/name(cn:S)>S/io{^der("30",der("31",der("30",str_concat("0603550403",text("0c",cn)))))}
 f/how()>S{^"300a06082a8648ce3d040302"}
 f/key_kind()>S{^"301306072a8648ce3d020106082a8648ce3d030107"}
@@ -32,7 +32,7 @@ f/extension(oid:S,must:B,body:S)>S{
   ^der("30",str_join([oid,c,der("04",body)],""))
 }
 /// an empty file that only its owner can open, before a key is in it
-f/alone(path:S)>I/io{
+f/alone(path:S)>I/io,ffi{
   old:=sys.unlink(path)
   ^sys.close(ffi_int(ffi_sym(0,"open"),[path,577,384]))
 }
@@ -53,7 +53,7 @@ f/save(path:S,what:S,h:S)>I/io,fs{
 }
 /// signer: the hexadecimal of its key
 f/mark(public:S)>S/io{^hash.hex(hash.of(1,hash.from_hex(public),65),20)}
-f/build(dir:S,file:S,cn:S,by:S,signer0:S,top0:S,kind:S)>L[S]/io,fs{
+f/build(dir:S,file:S,cn:S,by:S,signer0:S,top0:S,kind:S)>L[S]/io,fs,ffi{
   k:=big.p256(0)
   secret:=hash.hex(get(k,0),32)
   public:=hash.hex(get(k,1),65)

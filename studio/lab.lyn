@@ -53,13 +53,13 @@ i/sys
   }
   ^""
 }
-.f/open_port(n:I)>B/io{
+.f/open_port(n:I)>B/io,net{
   fd:=net.dial("127.0.0.1",n,300)
   ?fd<0{^false}
   r:=net.close(fd)
   ^true
 }
-.f/wait_port(n:I,seconds:I)>B/io{
+.f/wait_port(n:I,seconds:I)>B/io,net{
   i:=0
   @i<seconds*5{
     ?open_port(n)==true{^true}
@@ -86,7 +86,7 @@ f/say(name:S,s:S)>U/io{
   ^d
 }
 /// a new PostgreSQL in dir: "" or why not
-.f/pg_start(dir:S,at:I,conf:S,hba:S)>S/io,fs{
+.f/pg_start(dir:S,at:I,conf:S,hba:S)>S/io,fs,ffi,net{
   init:=tool("initdb")
   ctl:=tool("pg_ctl")
   ?init==""{^"no initdb"}
@@ -111,7 +111,7 @@ f/say(name:S,s:S)>U/io{
   a:=proc.run([tool("pg_ctl"),"-D",dir,"-m","fast","stop"],[],"",30000)
   ^0
 }
-.f/my_start(dir:S,at:I,more:L[S])>S/io,fs{
+.f/my_start(dir:S,at:I,more:L[S])>S/io,fs,net{
   d:=tool("mysqld")
   ?d==""{^"no mysqld"}
   /// the folder of the server: ours has bin/ beside share/, the one of a distribution is /usr
@@ -131,12 +131,12 @@ f/say(name:S,s:S)>U/io{
   ?wait_port(at,60)==true{^""}
   ^"mysqld did not start"
 }
-.f/my_stop(at:I)>I/io,fs{
+.f/my_stop(at:I)>I/io,fs,net{
   a:=my.run(["","mysql","127.0.0.1",str_int(at),"","root","","",""],"SHUTDOWN")
   ^0
 }
 /// ports: native, its TLS, http, its TLS. Users: default without a password, zappw with s3cret<&
-.f/ch_start(dir:S,ps:L[I],more:L[S])>S/io,fs{
+.f/ch_start(dir:S,ps:L[I],more:L[S])>S/io,fs,ffi,net{
   b:=tool("clickhouse")
   ?b==""{^"no clickhouse"}
   d:=certs()
@@ -159,7 +159,7 @@ f/say(name:S,s:S)>U/io{
   ?wait_port(get(ps,0),40)==true{^""}
   ^"clickhouse did not start"
 }
-.f/mongo_start(dir:S,at:I,more:L[S])>S/io,fs{
+.f/mongo_start(dir:S,at:I,more:L[S])>S/io,fs,net{
   b:=tool("mongod")
   ?b==""{^"no mongod"}
   r:=sys.mkdirs(dir)
@@ -180,7 +180,7 @@ f/say(name:S,s:S)>U/io{
   ^push(a,"--tlsAllowConnectionsWithoutCertificates")
 }
 /// ends the programs whose command line has this text. Ours have our own folder or port in it
-.f/end_all(what:S)>I/io,fs{
+.f/end_all(what:S)>I/io,fs,ffi{
   xs:=list_dir("/proc")
   me:=str_int(sys.pid())
   n:=0
@@ -206,7 +206,7 @@ f/say(name:S,s:S)>U/io{
 }
 .f/mongo_at(at:I,db:S,user:S,pw:S,opts:S)>L[S]{^["lab","mongo","localhost",str_int(at),db,user,pw,"",opts]}
 
-f/up_one(w:S)>S/io,fs{
+f/up_one(w:S)>S/io,fs,net{
   e:=home()
   d:=sys.join(e,"data")
   ?open_port(port(w))==true{^"up already"}
@@ -263,7 +263,7 @@ f/up_one(w:S)>S/io,fs{
   ^sys.dir(sys.full(get(script(),0)))
 }
 /// the .lyn file that runs
-f/script()>L[S]/io{
+f/script()>L[S]/io,ffi{
   fd:=sys.open("/proc/self/cmdline")
   b:=ffi_mem(8193)
   n:=ffi_call(ffi_sym(0,"read"),[fd,b,8192])
@@ -282,7 +282,7 @@ f/script()>L[S]/io{
   r=ffi_free(b)
   ^out
 }
-f/trino(s:S)>S/io,fs{
+f/trino(s:S)>S/io,fs,ffi{
   xs:=str_split(read_file(sys.join(s,"etc/jvm.config")),"\n")
   t:=sys.dir(s)
   argv:=[sys.join(t,"jdk/bin/java")]
@@ -304,7 +304,7 @@ f/trino(s:S)>S/io,fs{
   ^"starting"
 }
 /// SQL Server without root (Microsoft does not support it): a view of the files of its own, where its folder is ours
-f/mssql_run(d:S)>U/io,fs{
+f/mssql_run(d:S)>U/io,fs,ffi{
   uid:=str_int(ffi_int(ffi_sym(0,"getuid"),[]))
   gid:=str_int(ffi_int(ffi_sym(0,"getgid"),[]))
   ?ffi_int(ffi_sym(0,"unshare"),[268566528])!=0{
@@ -338,21 +338,21 @@ f/mssql_run(d:S)>U/io,fs{
 
 /// ---- bringing the programs ----------------------------------------------------------------------------------
 
-f/bring(url:S,to:S)>S/io,fs{
+f/bring(url:S,to:S)>S/io,fs,net{
   ?get(sys.look(to,true),5)>0{?file_exists(to)==true{^""}}
   r:=sys.mkdirs(sys.dir(to))
   print(str_concat("  ",url))
   ^web.save(url,to,60000)
 }
 /// brings an archive and opens it in dir: all of it, or only `more`, without the first `strip` parts of the names
-f/unpack(url:S,dir:S,more:L[S],strip:I)>S/io,fs{
+f/unpack(url:S,dir:S,more:L[S],strip:I)>S/io,fs,net{
   p:=sys.join(home(),str_join(["dl/",sys.base(url)],""))
   s:=bring(url,p)
   ?s!=""{^s}
   ^pack.open(p,dir,more,strip)
 }
 /// the newest package with this name in the page of a folder
-f/newest(url:S,name:S)>S/io,fs{
+f/newest(url:S,name:S)>S/io,fs,net{
   a:=web.fetch("GET",url,[],"",30000)
   xs:=str_split(get(a,1),str_join(["\"",name,"_"],""))
   out:=[]
@@ -403,8 +403,8 @@ f/stubs(d:S)>S/io,fs{
   ^stub_of(d,"libsss_nss_idmap.so.0","","sss_nss_getnamebysid sss_nss_getsidbyname")
 }
 /// packages of conda-forge in a folder
-f/conda(dir:S,what:L[S])>S/io,fs{^packages.into(dir,sys.join(home(),"dl/conda"),what)}
-f/get_one(w:S)>S/io,fs{
+f/conda(dir:S,what:L[S])>S/io,fs,net{^packages.into(dir,sys.join(home(),"dl/conda"),what)}
+f/get_one(w:S)>S/io,fs,ffi,net{
   e:=home()
   gh:="https://github.com/"
   ?w=="ch"{
@@ -456,7 +456,7 @@ f/get_one(w:S)>S/io,fs{
   }
   ^"not known: duckdb ch mongo base trino bq sqlcmd mssql"
 }
-f/status()>U/io{
+f/status()>U/io,net{
   xs:=["pg","my","ch","redis","mongo","mongos","mssql","trino","bq"]
   i:=0
   @i<len(xs){
@@ -466,7 +466,7 @@ f/status()>U/io{
     i=i+1
   }
 }
-f/down()>U/io,fs{
+f/down()>U/io,fs,net{
   d:=sys.join(home(),"data")
   ?open_port(port("pg"))==true{r:=pg_stop(sys.join(d,"pg"))}
   ?open_port(port("my"))==true{r:=my_stop(port("my"))}
@@ -478,7 +478,7 @@ f/down()>U/io,fs{
   r=end_all(str_concat("127.0.0.1:",str_int(port("redis"))))
   print("down")
 }
-f/main()>U/io,fs{
+f/main()>U/io,fs,net{
   a:=args()
   w:="status"
   ?len(a)>0{w=get(a,0)}

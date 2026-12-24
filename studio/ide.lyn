@@ -9,7 +9,7 @@ i/kept
 /// Env: ZAP_ROOT (repo root) LAT_HOST LAT_PORT LAT_INTENT_CLIENT TMPDIR
 
 /// now, in universal time
-.f/utc() > S / io {
+.f/utc() > S / io,ffi {
   b := ffi_mem(80)
   t := ffi_mem(8)
   r := ffi_put(t, 0, 8, sys.now())

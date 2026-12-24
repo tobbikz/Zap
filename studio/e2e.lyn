@@ -61,17 +61,17 @@ f/fixtures(d:S)>S/io,fs{
   }
   ^o
 }
-f/here_pg(db:S,q:S)>L[S]/io,fs{^pg.run(["","postgres","127.0.0.1",p("pg"),db,"zap","","",""],q)}
+f/here_pg(db:S,q:S)>L[S]/io,fs,net{^pg.run(["","postgres","127.0.0.1",p("pg"),db,"zap","","",""],q)}
 f/cli(a:L[S])>S/io,fs{^str_trim(get(proc.run_quiet(a,[],"",60000),1))}
 /// from outside Zap: a session of its own. One number, or what went wrong
-f/my_in(db:S,q:S)>S/io,fs{
+f/my_in(db:S,q:S)>S/io,fs,net{
   a:=my.run(["","mysql","127.0.0.1",p("my"),db,"root","","",""],q)
   ?get(a,0)!="0"{^get(a,1)}
   xs:=json_parse(get(a,1))
   ?len(xs)==0{^""}
   ^str_int(map_or(get(xs,0),"n",0-1))
 }
-f/ch(q:S)>S/io,fs{
+f/ch(q:S)>S/io,fs,net{
   a:=web.fetch("POST",str_join(["http://127.0.0.1:",p("chh"),"/"],""),[],q,20000)
   ^str_trim(get(a,1))
 }
@@ -82,7 +82,7 @@ f/ms_word()>S/io{
   ^s
 }
 /// an empty database e2e, made from outside Zap
-f/fresh(c:S)>I/io,fs{
+f/fresh(c:S)>I/io,fs,net{
   s:=""
   a:=["",""]
   ?c=="pg"{
@@ -99,7 +99,7 @@ f/fresh(c:S)>I/io,fs{
   ^0
 }
 /// how many of our queries the server is running
-f/running(d:S,mk:S)>S/io,fs{
+f/running(d:S,mk:S)>S/io,fs,net{
   ?d=="postgres"{
     a:=here_pg("postgres",str_join(["SELECT count(*) AS n FROM pg_stat_activity WHERE query LIKE '%",mk,"%' AND query NOT LIKE '%pg_stat_activity%' AND state = 'active'"],""))
     ^str_replace(str_replace(get(a,1),"[{\"n\":",""),"}]","")
@@ -110,7 +110,7 @@ f/running(d:S,mk:S)>S/io,fs{
   ^"0"
 }
 /// programs with this text in their command line
-f/programs(what:S)>I/io,fs{
+f/programs(what:S)>I/io,fs,ffi{
   xs:=list_dir("/proc")
   me:=str_int(sys.pid())
   n:=0
@@ -131,7 +131,7 @@ f/programs(what:S)>I/io,fs{
   r2:=ffi_free(b)
   ^n
 }
-f/set(k:S,v:S)>I/io{^ffi_int(ffi_sym(0,"setenv"),[k,v,1])}
+f/set(k:S,v:S)>I/io,ffi{^ffi_int(ffi_sym(0,"setenv"),[k,v,1])}
 /// what Studio writes for this database: one block, or all of the first kind as [name, text, ...]
 f/written(d:S,user:S,schema:S,path:S,block:S)>S/io,fs{
   r:=set("E2E_DRV",d)
@@ -350,7 +350,7 @@ f/changes_of_table(c:S,d:S,user:S,schema:S,path:S,at:S)>I/io,fs{
   x=e2e_kit.check(c,"fixtures_back",e2e_kit.count("SELECT count(*) AS n FROM e2e_orders")=="4")
   ^0
 }
-f/cancel(c:S,d:S)>I/io,fs{
+f/cancel(c:S,d:S)>I/io,fs,net{
   mk:=str_concat("zapcancel",str_int(sys.pid()))
   q:="SELECT pg_sleep(40)"
   ?d=="mysql"{q="SELECT SLEEP(40)"}
@@ -402,7 +402,7 @@ f/dump(c:S)>I/io,fs{
   x:=e2e_kit.check(c,"restore_view",e2e_kit.count("SELECT count(*) AS n FROM e2e_recent")=="3")
   ^0
 }
-f/engine(c:S,d:S,db:S,user:S)>I/io,fs{
+f/engine(c:S,d:S,db:S,user:S)>I/io,fs,net{
   r:=e2e_kit.use(c)
   r=fresh(c)
   o:=e2e_kit.sql("SELECT 1 AS ok")
@@ -436,7 +436,7 @@ f/engine(c:S,d:S,db:S,user:S)>I/io,fs{
   ^0
 }
 /// a transaction that lasts several clicks, seen from another session
-f/transaction(c:S)>I/io,fs{
+f/transaction(c:S)>I/io,fs,net{
   r:=e2e_kit.use(c)
   o:=e2e_kit.sql("DROP TABLE IF EXISTS txt_t")
   o=e2e_kit.sql("CREATE TABLE txt_t(a int)")
@@ -457,7 +457,7 @@ f/transaction(c:S)>I/io,fs{
   o=e2e_kit.sql("DROP TABLE txt_t")
   ^0
 }
-f/outside_count(c:S)>S/io,fs{
+f/outside_count(c:S)>S/io,fs,net{
   ?c=="pg"{
     a:=here_pg("e2e","SELECT count(*) AS n FROM txt_t")
     ^str_replace(str_replace(get(a,1),"[{\"n\":",""),"}]","")
@@ -465,7 +465,7 @@ f/outside_count(c:S)>S/io,fs{
   ?c=="sl"{^cli(["sqlite3",e2e_kit.at("e2e.sqlite"),"SELECT count(*) FROM txt_t"])}
   ^my_in("e2e","SELECT count(*) AS n FROM txt_t")
 }
-f/postgres_more()>I/io,fs{
+f/postgres_more()>I/io,fs,net{
   /// an aborted transaction does not say that it was saved
   r:=e2e_kit.use("pg")
   o:=e2e_kit.sql("CREATE TABLE txt_u(a int)")
@@ -508,7 +508,7 @@ f/postgres_more()>I/io,fs{
   ^0
 }
 /// a server of the Model Context Protocol that always answers the same
-f/fake_mcp()>U/io{
+f/fake_mcp()>U/io,ffi{
   b:=ffi_mem(65537)
   line:=""
   go:=true
@@ -544,7 +544,7 @@ f/mysql_more()>I/io,fs{
   x:=e2e_kit.check("my","tls_negotiated",e2e_kit.value(e2e_kit.sql(q),"Value")!="")
   ^0
 }
-f/click_more()>I/io,fs{
+f/click_more()>I/io,fs,net{
   r:=e2e_kit.use("chtls")
   x:=e2e_kit.check("ch","tls_require_encrypted_port",e2e_kit.value(e2e_kit.sql("SELECT 'tls' AS v"),"v")=="tls")
   r=e2e_kit.use("chplain")
@@ -734,7 +734,7 @@ f/audit()>I/io,fs{
   x:=e2e_kit.check("all","audit_redacted",good)
   ^0
 }
-f/main()>U/io,fs{
+f/main()>U/io,fs,ffi,net{
   ?len(args())>0{?get(args(),0)=="fake_mcp"{
     fake_mcp()
     exit(0)

@@ -15,7 +15,7 @@ f/foreign(name:S)>B{
   e:=str_concat(str_concat(" ",str_lower(get(parts,len(parts)-1)))," ")
   ^str_contains(" c h cc cpp cxx hpp m mm py rs go js jsx ts tsx mjs java kt swift rb pl lua zig cs php sh bash zsh fish ps1 bat cmd awk ",e)
 }
-f/is_dir(p:S)>B/io{^ffi_call(ffi_sym(0,"access"),[str_concat(p,"/."),0])==0}
+f/is_dir(p:S)>B/io,ffi{^ffi_call(ffi_sym(0,"access"),[str_concat(p,"/."),0])==0}
 f/allowed(p:S)>I{
   i:=0
   a:=""

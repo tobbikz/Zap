@@ -6,7 +6,7 @@ i/proc
 ///   lyn --eval selftest_bridge.lyn          prints SELFTEST bridge_NAME=ok, one per check
 ///   lyn --eval selftest_bridge.lyn play lsp|dap|sql       be one of those programs
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 
 /// ---- the programs ------------------------------------------------------------------
 

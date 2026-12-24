@@ -8,7 +8,7 @@ i/sys
 /// The answers of MongoDB were recorded from another implementation of its format.
 /// Prints SELFTEST engine_NAME=ok for each check. They prove our side, not the real services.
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/say(fd:I,s:S)>B/io{^net.say(fd,s)}
 f/web(fd:I,status:S,body:S)>B/io{^say(fd,str_join(["HTTP/1.1 ",status," X\r\nContent-Length: ",str_int(str_len(body)),"\r\n\r\n",body],""))}
 
@@ -121,7 +121,7 @@ f/http(h:I,fd:I)>I/io{
   ^0
 }
 /// a server in a process of its own: its port
-f/serve(kind:S)>L[I]/io{
+f/serve(kind:S)>L[I]/io,ffi,net{
   l:=net.listen(0)
   port:=net.port_of(l)
   pid:=ffi_int(ffi_sym(0,"fork"),[])
@@ -147,7 +147,7 @@ f/check(name:S,a:L[S],want:S)>I/io{
 }
 f/at(d:S,s:L[I],db:S,user:S,pass:S)>L[S]{^["x",d,"127.0.0.1",str_int(get(s,1)),db,user,pass,"","tls=disable"]}
 
-f/main()>U/io,fs{
+f/main()>U/io,fs,net{
   s:=serve("redis")
   k:=at("redis",s,"","","pw")
   r:=check("redis",engines.run(k,"sql","PING"),"0 [{\"result\":\"PONG\"}]")
