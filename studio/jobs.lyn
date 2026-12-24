@@ -1,4 +1,5 @@
 m/jobs
+i/door
 i/csv
 i/toml
 i/sys
@@ -295,10 +296,10 @@ f/plain(s:S)>S{
 f/sources(dir:S,deep:I)>L[S]/io,fs{
   out:=[]
   ?deep>12{^out}
-  xs:=sys.names_in(dir)
+  xs:=door.only(sys.names_in(dir))
   i:=0
   @i<len(xs){
-    p:=sys.join(dir,get(xs,i))
+    p:=door.below(dir,get(xs,i))
     k:=get(sys.look(p,false),0)
     ?k==1{?get(xs,i)=="dataSources.xml"{out=push(out,p)}}
     ?k==2{

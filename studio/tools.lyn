@@ -1,4 +1,5 @@
 m/tools
+i/door
 i/sys
 i/proc
 i/jobs
@@ -78,7 +79,9 @@ f/sync(push:B)>S/io,fs{
 f/walk(dir:S,at:S,deep:I)>L[S]/io,fs{
   out:=[]
   ?deep>20{^out}
-  xs:=sys.names_in(sys.join(dir,at))
+  here:=dir
+  ?at!=""{here=door.below(dir,at)}
+  xs:=door.only(sys.names_in(here))
   i:=0
   @i<len(xs){
     p:=get(xs,i)
@@ -94,7 +97,7 @@ f/walk(dir:S,at:S,deep:I)>L[S]/io,fs{
 f/project()>L[S]/io,fs{
   d:=root()
   r:=git_at(d,["-c","core.quotepath=off","ls-files","-co","--exclude-standard"])
-  ?get(r,0)=="0"{^drive.lines(get(r,1))}
+  ?get(r,0)=="0"{^door.only(drive.lines(get(r,1)))}
   ^walk(d,"",0)
 }
 f/search(file:S)>I/io,fs{
@@ -107,7 +110,7 @@ f/search(file:S)>I/io,fs{
   shown:=0
   r:=0
   @i<len(xs){
-    p:=sys.join(d,get(xs,i))
+    p:=door.below(d,get(xs,i))
     k:=sys.look(p,true)
     fit:=shown<300
     ?get(k,0)!=1{fit=false}
@@ -228,11 +231,11 @@ f/wait_enter(s:S)>S{^str_concat(s,"; printf 'Press Enter to close'; read x")}
 f/toml_files(d:S)>L[S]/io,fs{
   out:=[]
   ?sys.is_dir(d)==false{^out}
-  xs:=sys.names_in(d)
+  xs:=door.only(sys.names_in(d))
   i:=0
   @i<len(xs){
     n:=str_len(get(xs,i))
-    ?n>5{?str_slice(get(xs,i),n-5,n)==".toml"{out=push(out,sys.join(d,get(xs,i)))}}
+    ?n>5{?str_slice(get(xs,i),n-5,n)==".toml"{out=push(out,door.below(d,get(xs,i)))}}
     i=i+1
   }
   ^out
@@ -261,21 +264,28 @@ f/plugins()>L[S]/io,fs{
   }
   ^out
 }
-f/plugin_run(id:S,path:S,line:S)>S/io,fs{
+f/plugin_run(id:S,path:S,line:S)>S/io,fs,ffi{
   fs0:=toml_files(conf("ZAP_STUDIO_PLUGINS","plugins"))
   cmd:=""
+  from:=""
   i:=0
   @i<len(fs0){
     s:=jobs.field(jobs.with_id(get(fs0,i),"commands",id),"run","")
-    ?s!=""{cmd=s}
+    ?s!=""{
+      cmd=s
+      from=get(fs0,i)
+    }
     i=i+1
   }
   ?cmd==""{^str_concat("unknown plugin command ",id)}
   ?line==""{line="1"}
   /// a path is text, whatever characters it has
   cmd=str_replace(str_replace(str_replace(cmd,"{file}",word(path)),"{root}",word(root())),"{line}",word(line))
-  ^get(proc.run(["sh","-c",cmd],[],"",30000),1)
+  c:=door.command(from,cmd)
+  ?c==""{^not_ours(from)}
+  ^get(proc.run(["sh","-c",c],[],"",30000),1)
 }
+f/not_ours(file:S)>S{^str_concat("its commands do not run, as another user can write them: ",file)}
 f/word(s:S)>S{
   i:=0
   @i<str_len(s){
@@ -374,7 +384,8 @@ f/query_save(name:S,body:S)>S/io,fs{
   /// folder/name: one level
   ?len(xs)>1{n=str_join([get(xs,0),n],"/")}
   n=str_slice(n,0,60)
-  to:=sys.join(queries(),str_concat(n,".sql"))
+  ?door.stays(n)==false{^str_concat("Windows keeps this name for itself: ",n)}
+  to:=door.below(queries(),str_concat(n,".sql"))
   r:=drive.put(to,read_file(body))
   ^str_concat("saved ",to)
 }
@@ -387,7 +398,7 @@ f/stamp()>S/io{^sys.time_text(sys.now(),"%Y-%m-%dT%H:%M:%S")}
 f/mig_save(name:S,body:S)>S/io,fs{
   n:=str_slice(drive.safe(first(name),""),0,60)
   ?n==""{^"name required"}
-  to:=sys.join(migs(),str_join([sys.time_text(sys.now(),"%Y%m%d%H%M%S"),"_",n,".sql"],""))
+  to:=door.below(migs(),str_join([sys.time_text(sys.now(),"%Y%m%d%H%M%S"),"_",n,".sql"],""))
   r:=drive.put(to,read_file(body))
   r=journal(str_join([to,"saved",stamp()],"|"))
   ^to
@@ -421,8 +432,9 @@ f/pack_export(to:S)>S/io,fs{
   ^str_join(["exported ",str_int(len(xs))," connections (no passwords) to ",to],"")
 }
 f/pack_import(from:S)>S/io,fs{
-  ?file_exists(from)==false{^str_concat("no such file: ",from)}
-  xs:=drive.lines(drive.text(from))
+  f:=door.file(from)
+  ?f==""{^str_concat("no such file: ",from)}
+  xs:=drive.lines(drive.text(f))
   all:=drive.lines(drive.text(drive.conns()))
   new:=0
   i:=0
@@ -640,13 +652,17 @@ f/run(w:S,a:L[S])>I/io,fs,ffi,net{
   ?w=="agent_launch"{
     s:=jobs.field(jobs.with_id(agents_file(),"agent",x),"command","")
     ?s==""{^say(str_concat("unknown agent ",x))}
-    ^say(terminal(wait_enter(str_join(["cd ",in_quotes(root())," && ",s],""))))
+    c:=door.command(agents_file(),s)
+    ?c==""{^say(not_ours(agents_file()))}
+    ^say(terminal(wait_enter(str_join(["cd ",in_quotes(root())," && ",c],""))))
   }
   ?w=="sess_list"{^all(sessions())}
   ?w=="sess_launch"{
     s:=jobs.session(sessions_file(),x)
     ?s==""{^say(str_concat("unknown session ",x))}
-    ^say(terminal(wait_enter(s)))
+    c:=door.command(sessions_file(),s)
+    ?c==""{^say(not_ours(sessions_file()))}
+    ^say(terminal(wait_enter(c)))
   }
   ?w=="term_here"{^say(terminal(str_join(["cd ",in_quotes(root())," && exec ${SHELL:-sh}"],"")))}
   ?w=="cmd_run"{
@@ -692,7 +708,7 @@ f/run(w:S,a:L[S])>I/io,fs,ffi,net{
   ?w=="query_save"{^say(query_save(x,y))}
   ?w=="query_list"{^all(some(under(queries(),""),60))}
   ?w=="query_get"{
-    ?str_contains(x,"..")==true{^0}
+    ?door.stays(x)==false{^0}
     ^sys.put(drive.text(sys.join(queries(),str_concat(x,".sql"))))
   }
   ?w=="typef_set"{
@@ -711,11 +727,16 @@ f/run(w:S,a:L[S])>I/io,fs,ffi,net{
     ^say(str_concat("marked applied: ",x))
   }
   ?w=="mig_status"{^mig_status()}
-  ?w=="pack_export"{^say(pack_export(first(x)))}
+  ?w=="pack_export"{
+    to:=door.to_write(first(x))
+    ?to==""{^say(str_concat("not a file that can be written: ",first(x)))}
+    ^say(pack_export(to))
+  }
   ?w=="pack_import"{^say(pack_import(first(x)))}
   ?w=="mkdirp"{
     d:=first(x)
-    r=sys.mkdirs(d)
+    new:=door.to_write(d)
+    ?new!=""{r=sys.mkdirs(new)}
     ^say(d)
   }
   ?w=="root"{^say(root())}

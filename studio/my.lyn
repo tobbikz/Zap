@@ -1,4 +1,5 @@
 m/my
+i/door
 i/net
 i/tls
 i/hash
@@ -260,7 +261,7 @@ f/sign_in(h:I,c:L[S],secure:B,must:B)>S/io,fs,net{
       mode:="require"
       ?str_find(pg.opt(c,"tls"),"verify-")==0{mode="verify"}
       ?pg.opt(c,"tls")=="verify-ca"{mode="verify-ca"}
-      o:=tls.open(g(h,0),pg.or(get(c,2),"127.0.0.1"),mode,pg.opt(c,"ca"),pg.opt(c,"cert"),pg.opt(c,"key"))
+      o:=tls.open(g(h,0),pg.or(get(c,2),"127.0.0.1"),mode,door.named(pg.opt(c,"ca")),door.named(pg.opt(c,"cert")),door.named(pg.opt(c,"key")))
       r=p(h,0,get(o,0))
       r=p(h,16,get(o,1))
       s:=tls.greeting(get(o,0))

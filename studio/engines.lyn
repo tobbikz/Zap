@@ -1,4 +1,5 @@
 m/engines
+i/door
 i/net
 i/http
 i/hash
@@ -104,7 +105,7 @@ f/open(c:L[S],host:S,at:S,secure:B)>L[I]/io,fs,net{
   fd:=net.dial(host,json_parse(at),20000)
   ?fd<0{^[fd,fd,0]}
   ?secure==false{^[fd,fd,0]}
-  o:=tls.open(fd,host,checks(c,host),opt(c,"ca"),opt(c,"cert"),opt(c,"key"))
+  o:=tls.open(fd,host,checks(c,host),door.named(opt(c,"ca")),door.named(opt(c,"cert")),door.named(opt(c,"key")))
   ^[get(o,0),get(o,0),get(o,1)]
 }
 /// how much to ask of a certificate. A token for the real services only goes to them, said or not

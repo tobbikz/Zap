@@ -1,4 +1,5 @@
 m/only_lyn
+i/door
 
 /// Only Lyn (and the assembly inside Lyn). If we do not have it, we make it in Lyn.
 ///   lyn --eval studio/only_lyn.lyn      from the top of the repo; prints what broke the rule, or ok
@@ -27,7 +28,8 @@ f/allowed(p:S)>I{
   ^0
 }
 f/walk(root:S,at:S)>I/io,fs{
-  names:=list_dir(str_concat(root,at))
+  names:=list_dir(root)
+  ?at!=""{names=list_dir(door.below(root,at))}
   bad:=0
   i:=0
   n:=""
@@ -40,7 +42,7 @@ f/walk(root:S,at:S)>I/io,fs{
     ?str_slice(n,0,1)!="."{?p!="target"{
       ?is_dir(str_concat(root,p))==true{bad=bad+walk(root,p)}:{
         ?foreign(n)==true{
-          k=str_count(read_file(str_concat(root,p)),"\n")
+          k=str_count(read_file(door.below(root,p)),"\n")
           ?k>allowed(p){
             print(str_join([p,"has",str_int(k),"lines that are not Lyn, allowed",str_int(allowed(p))]," "))
             bad=bad+1
@@ -62,7 +64,7 @@ f/called(root:S)>I/io,fs{
   @i<len(names){
     n:=get(names,i)
     ?n!="only_lyn.lyn"{?str_find(n,"selftest")!=0{?str_contains(" e2e.lyn e2e_kit.lyn e2e_tls.lyn lab.lyn smoke.lyn ",str_join([" ",n," "],""))==false{?str_contains(n,".md")==false{
-      text=str_join([text,read_file(str_join([root,"studio/",n],""))],"\n")
+      text=str_join([text,read_file(door.below(str_concat(root,"studio"),n))],"\n")
     }}}}
     i=i+1
   }

@@ -1,4 +1,5 @@
 m/studio
+i/door
 i/gui
 i/ui
 i/ide
@@ -1343,8 +1344,8 @@ f/main()>U/io,fs{
   pers = ide.persona()
   pcd = ide.kv(pers, "confirm_destructive_ddl")
   ?ide.kv(pers, "mask_pii")=="1"{ msk = 1 }
-  sdir = ide.trim_nl(ide.tool("session_dir"))
-  tmpv = read_file_soft(str_concat(sdir, "/meta"))
+  sdir = door.folder(ide.trim_nl(ide.tool("session_dir")))
+  tmpv = read_file_soft(door.below(sdir, "meta"))
   ?str_len(tmpv)>0{
     ntab = json_parse(ide.nth(tmpv, 0))
     tact = json_parse(ide.nth(tmpv, 1))
@@ -1352,12 +1353,12 @@ f/main()>U/io,fs{
     ?tact>(ntab - 1){ tact = 0 }
     ?str_len(ide.nth(tmpv, 2))>0{ tpn = ide.nth(tmpv, 2) }
     ?str_len(ide.nth(tmpv, 3))>0{ tnm = ide.nth(tmpv, 3) }
-    e0 = read_file_soft(str_concat(sdir, "/tab0.sql"))
-    e1 = read_file_soft(str_concat(sdir, "/tab1.sql"))
-    e2 = read_file_soft(str_concat(sdir, "/tab2.sql"))
-    e3 = read_file_soft(str_concat(sdir, "/tab3.sql"))
-    e4 = read_file_soft(str_concat(sdir, "/tab4.sql"))
-    e5 = read_file_soft(str_concat(sdir, "/tab5.sql"))
+    e0 = read_file_soft(door.below(sdir, "tab0.sql"))
+    e1 = read_file_soft(door.below(sdir, "tab1.sql"))
+    e2 = read_file_soft(door.below(sdir, "tab2.sql"))
+    e3 = read_file_soft(door.below(sdir, "tab3.sql"))
+    e4 = read_file_soft(door.below(sdir, "tab4.sql"))
+    e5 = read_file_soft(door.below(sdir, "tab5.sql"))
     r = gui.send(gui.edit_set(gui.begin(), "sql", slot_get(tact, e0, e1, e2, e3, e4, e5)))
   }
   ?thm>0{ r = gui.send(gui.palette(gui.begin(), pairs_for(thm, thn))) }
@@ -3248,7 +3249,7 @@ f/main()>U/io,fs{
           ?str_len(proot)==0{ proot = ide.trim_nl(ide.tool("root")) }
           path = str_concat(proot, str_concat("/", path))
         }
-        body = read_file_soft(path)
+        body = read_file_soft(door.file(path))
         r = gui.send(gui.edit_set(gui.begin(), "sql", body))
         curf = (path)
         wr = ide.tools_text("recent_add", path)
@@ -3329,7 +3330,7 @@ f/main()>U/io,fs{
           mp = ide.trim_nl(ide.tool("mig_latest"))
           ?str_len(mp)==0{ body = "No migrations yet: save the current query with Migration: save." }
           ?str_len(mp)>0{
-            mb = read_file_soft(mp)
+            mb = read_file_soft(door.file(mp))
             ?tmpv=="dry"{
               out = ide.exec_rb(mb)
               body = str_concat("dry run (rolled back): ", str_concat(mp, str_concat("\n", ide.pretty(out))))
@@ -4182,7 +4183,7 @@ f/main()>U/io,fs{
           }
           ?pm==26{
             body = str_concat("no such file (or empty): ", nv)
-            tmpv = read_file_soft(nv)
+            tmpv = read_file_soft(door.file(nv))
             ?str_len(tmpv)>0{ body = zcore.golden_diff(tsv, tmpv) }
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             left = ide.nth(body, 0)
@@ -4948,7 +4949,7 @@ f/main()>U/io,fs{
       }
       ?act==40{
         r = gui.send(gui.file_save(gui.begin(), "Export results as"))
-        path = gui.cell(0)
+        path = door.to_write(gui.cell(0))
         ?str_len(path)>0{
           body = zcore.to_csv(tsv)
           ?ev=="click:xjson"{ body = zcore.to_json(tsv) }
@@ -5071,7 +5072,7 @@ f/main()>U/io,fs{
       }
       ?act==2{
         r = gui.send(gui.file_open(gui.begin(), "Open SQL"))
-        path = gui.cell(0)
+        path = door.file(gui.cell(0))
         ?str_len(path)>0{
           body = read_file_soft(path)
           r = gui.send(gui.edit_set(gui.begin(), "sql", body))
@@ -5083,7 +5084,7 @@ f/main()>U/io,fs{
       }
       ?act==3{
         r = gui.send(gui.file_save(gui.begin(), "Save SQL as"))
-        path = gui.cell(0)
+        path = door.to_write(gui.cell(0))
         ?str_len(path)>0{
           r = gui.send(gui.edit_get(gui.begin(), "sql"))
           body = gui.cell(0)
@@ -5270,12 +5271,12 @@ f/main()>U/io,fs{
   ?tact==3{ e3 = (body) }
   ?tact==4{ e4 = (body) }
   ?tact==5{ e5 = (body) }
-  wr = write_file(str_concat(sdir, "/tab0.sql"), e0)
-  wr = write_file(str_concat(sdir, "/tab1.sql"), e1)
-  wr = write_file(str_concat(sdir, "/tab2.sql"), e2)
-  wr = write_file(str_concat(sdir, "/tab3.sql"), e3)
-  wr = write_file(str_concat(sdir, "/tab4.sql"), e4)
-  wr = write_file(str_concat(sdir, "/tab5.sql"), e5)
-  wr = write_file(str_concat(sdir, "/meta"), str_concat(str_int(ntab), str_concat("\n", str_concat(str_int(tact), str_concat("\n", str_concat(tpn, str_concat("\n", tnm)))))))
+  wr = write_file(door.below(sdir, "tab0.sql"), e0)
+  wr = write_file(door.below(sdir, "tab1.sql"), e1)
+  wr = write_file(door.below(sdir, "tab2.sql"), e2)
+  wr = write_file(door.below(sdir, "tab3.sql"), e3)
+  wr = write_file(door.below(sdir, "tab4.sql"), e4)
+  wr = write_file(door.below(sdir, "tab5.sql"), e5)
+  wr = write_file(door.below(sdir, "meta"), str_concat(str_int(ntab), str_concat("\n", str_concat(str_int(tact), str_concat("\n", str_concat(tpn, str_concat("\n", tnm)))))))
   r = gui.send(gui.shutdown(gui.begin()))
 }

@@ -15,7 +15,18 @@ Zap Studio as a **Lyn application**: product logic in `app/**/*.lyn`, language +
 
 ## Unreleased
 
+### Security
+
+- A package of conda-forge (`lab.lyn get`) cannot change a file out of its folder any more, by `..` nor by a link.
+- In Windows a name that comes from outside does not leave its folder with `\` or with the letter of a disk either, and it is not `NUL`, `CON` or a name that ends in a point or a space.
+- A program of a package that has the name of its folder inside is written as a new file, not over the one that is there. That also works in Windows.
+- The command of a plugin, an agent or a session does not run when another user can write its file of settings, and it says so.
+- The bridge looks at who is at the other end of its socket too: another user gets no answer. Its socket was only for this user already.
+
 ### Changed
+
+- A name or a path that comes from outside goes through `studio/door.lyn`, and `lyn --check` refuses one that does not.
+- Dumping a database or exporting connections to a folder says so. Before, the dump stayed beside it as `NAME.part` and the message said that it was done.
 
 - The bridge (language servers, debuggers, terminals, SQL sessions, tunnels, Neovim) is `studio/bridge.lyn`; `bridge.py` is gone.
 - The launcher is `studio/start.lyn`; `scripts/zap_studio.sh` is gone.

@@ -1,4 +1,5 @@
 m/mssql
+i/door
 i/proc
 i/sys
 i/jobs
@@ -224,8 +225,9 @@ f/quoted(s:S)>S{^str_replace(s,"'","''")}
   ?w=="tables"{^column(ask(c,str_join(["SELECT table_name FROM INFORMATION_SCHEMA.TABLES WHERE table_schema='",quoted(t),"' ORDER BY 1"],""),s),"table_name","")}
   ?w=="columns"{^column(ask(c,str_join(["SELECT column_name, data_type FROM INFORMATION_SCHEMA.COLUMNS WHERE table_schema='",quoted(s),"' AND table_name='",quoted(t),"' ORDER BY ordinal_position"],""),db),"column_name","data_type")}
   ?w=="browse"{^good(str_join(["SELECT TOP 200 * FROM ",s,".",t,";"],""))}
-  ?w=="dump"{^dump(c,x,false)}
-  ?w=="dump_schema"{^dump(c,x,true)}
+  /// here x is the file to write, and not SQL
+  ?w=="dump"{^dump(c,door.to_write(x),false)}
+  ?w=="dump_schema"{^dump(c,door.to_write(x),true)}
   ?w=="restore"{
     r:=call(c,"",is_odbc(),["-i",x],600000)
     ?failed(r)==true{^bad(str_concat("restore failed: ",str_slice(str_trim(get(r,1)),0,400)))}

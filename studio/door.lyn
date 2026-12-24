@@ -1,16 +1,28 @@
 m/door
 i/sys
 
-/// Where a text that came from outside (a file, another program, the network, a folder that is read) becomes the path of a file. Each function here looks at
-/// something, and what it lets in is V[S,path]: Lyn refuses any other text from outside as a path.
+/// Where a text that came from outside (a file, another program, the network, a folder that is read) becomes the path of a file, or a program that starts.
+/// Each function here looks at something, and what it lets in is V[S,path] or V[S,program]: Lyn refuses any other text from outside there.
 ///   door.below(dir,way)      dir/way, for a name or a way of names that stays in dir. The program ends when it does not
-///   door.stays(way)          does it, as its text says?
 ///   door.in_folder(dir,way)  the same with the links that are there looked at too: "" when it goes out of dir or is not there
+///   door.only(names)         of the names in a folder, the ones that stay
+///   door.above(path)         the folder of a path that is good
 ///   door.beside(path,more)   the file beside it with more at the end of its name, as ".part"
+/// What the person writes, chooses in a window or keeps in the settings may be anywhere: they have the permissions of this program. It has to be a path:
+///   door.file(path)          one that is there and is no folder, "" when not
+///   door.to_write(path)      one that can be written: "" when it is a folder, or not one line
+///   door.folder(path)        a folder that is there, "" when not
+///   door.named(path)         a file that may not be there, as the certificates of a connection. The program ends when it is not one line, or a folder
+///   door.command(file,text)  a command that this file of settings has: "" when another user than this one (or root) made the file, or anybody can write in it
+///   door.program(dir,name)   dir/name, when it is a program that this user can start: "" when not
 
-/// a Lyn from before the marks takes this word for a type
+/// a Lyn from before the marks takes these words for types
 e/path{for_path}
+e/program{for_program}
+e/shell{for_shell}
 
+f/kind(p:S)>I/io{^get(sys.look(p,true),0)}
+f/one_line(p:S)>B{^p!="" and str_contains(p,"\n")==false}
 .f/stays(way:S)>B/io{
   ?way=="" or str_slice(way,0,1)=="/" or str_contains(str_join(["/",way,"/"],""),"/../"){^false}
   ^sys.windows()==false or in_windows(way)
@@ -32,6 +44,12 @@ f/in_windows(way:S)>B{
   assert(stays(way))
   ^str_join([dir,way],"/")
 }
+/// of the names that a folder, or git, has: the ones that can be opened here. In Windows that can be less than there are, as they came from another system
+.f/only(xs:L[S])>L[S]/io{
+  out:=[]
+  %x~xs{?stays(x){out=push(out,x)}}
+  ^out
+}
 .f/in_folder(dir:V[S,path],way:Tn[S])>V[S,path]/io{
   ?stays(way)==false{^""}
   p:=str_join([dir,way],"/")
@@ -40,7 +58,42 @@ f/in_windows(way:S)>B{
   ?str_find(sys.full(p),str_concat(sys.full(dir),"/"))!=0{^""}
   ^p
 }
+.f/above(p:V[S,path])>V[S,path]{^sys.folder(p)}
 .f/beside(p:V[S,path],more:S)>V[S,path]/io{
   assert(p!="" and str_contains(more,"/")==false and stays(str_concat("x",more)))
   ^str_concat(p,more)
+}
+.f/file(p:Tn[S])>V[S,path]/io{
+  ?one_line(p)==false{^""}
+  k:=kind(p)
+  ?k==0 or k==2{^""}
+  ^p
+}
+.f/to_write(p:Tn[S])>V[S,path]/io{
+  ?one_line(p)==false{^""}
+  ?kind(p)==2{^""}
+  ^p
+}
+.f/folder(p:Tn[S])>V[S,path]/io{
+  ?one_line(p)==false{^""}
+  ?kind(p)!=2{^""}
+  ^p
+}
+.f/named(p:Tn[S])>V[S,path]/io{
+  ?p==""{^""}
+  assert(one_line(p) and kind(p)!=2)
+  ^p
+}
+/// the shell gets the text as it is: that is what a file of settings with commands is for. So the question is whose file it is
+.f/command(file:S,text:S)>V[S,shell]/io,ffi{
+  k:=sys.look(file,true)
+  mode:=get(k,3)
+  ?get(k,0)!=1 or mode/2-mode/4*2==1{^""}
+  ?get(k,7)!=0 and get(k,7)!=ffi_int(ffi_sym(0,"getuid"),[]){^""}
+  ^text
+}
+.f/program(dir:S,name:S)>V[S,program]/io{
+  p:=sys.join(dir,name)
+  ?stays(name)==false or sys.can_run(p)==false{^""}
+  ^p
 }

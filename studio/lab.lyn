@@ -1,4 +1,5 @@
 m/lab
+i/door
 i/lab_certs
 i/pack
 i/packages
@@ -189,7 +190,7 @@ f/say(name:S,s:S)>U/io{
   @i<len(xs){
     x:=get(xs,i)
     ?str_contains("0123456789",str_slice(x,0,1))==true{?x!=me{
-      fd:=sys.open(str_join(["/proc/",x,"/cmdline"],""))
+      fd:=sys.open(door.below("/proc",str_concat(x,"/cmdline")))
       ?fd>=0{
         k:=ffi_call(ffi_sym(0,"read"),[fd,b,8192])
         r:=sys.close(fd)
@@ -340,13 +341,13 @@ f/mssql_run(d:S)>U/io,fs,ffi{
 
 f/bring(url:S,to:S)>S/io,fs,net{
   ?get(sys.look(to,true),5)>0{?file_exists(to)==true{^""}}
-  r:=sys.mkdirs(sys.dir(to))
+  r:=sys.mkdirs(door.above(to))
   print(str_concat("  ",url))
   ^web.save(url,to,60000)
 }
 /// brings an archive and opens it in dir: all of it, or only `more`, without the first `strip` parts of the names
 f/unpack(url:S,dir:S,more:L[S],strip:I)>S/io,fs,net{
-  p:=sys.join(home(),str_join(["dl/",sys.base(url)],""))
+  p:=door.below(home(),str_join(["dl/",sys.base(url)],""))
   s:=bring(url,p)
   ?s!=""{^s}
   ^pack.open(p,dir,more,strip)
