@@ -1,1 +1,0 @@
-SHOW VIEWS IN SCHEMA {schema}

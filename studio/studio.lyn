@@ -1,17 +1,17 @@
 m/studio
 i/gui
 i/ui
-i/lattice
+i/ide
 i/zui
 i/zcore
 i/createform
 
 /// Zap Studio 3.x — own-drawn UI (every pixel painted from .lyn via Lyn std/gui + the Zap kit in zui.lyn)
 /// over Lattice INTENT. The window is only a shell (GTK window/input/clipboard/dialogs); no stock widgets.
-///   scripts/zap_studio.sh                      real window (needs a display)
-///   scripts/zap_studio.sh --headless           scripted run: ZAP_STUDIO_SMOKE=/tmp/x drives it with sim input
+///   lyn --eval studio/start.lyn                real window (needs a display)
+///   lyn --eval studio/start.lyn --headless           scripted run: ZAP_STUDIO_SMOKE=/tmp/x drives it with sim input
 /// Needs the Lyn toolchain with eval `str_slice` / `str_contains`, std fallback imports and the v5 gui host
-/// (editor gutter + SQL colours, `dclick`): Lyn feat/aot-rec-par-wins, then `bash $LYN_ROOT/scripts/build_gui.sh`.
+/// (editor gutter + SQL colours, `dclick`): Lyn feat/aot-rec-par-wins.
 
 .f/seed() > S {
   ^"-- Zap Studio  ·  Ctrl+R runs the editor (lines starting with -- are ignored)\nSHOW METRICS;\n"
@@ -22,7 +22,7 @@ i/createform
 /// explorer width `sw` is animated (0..270); the main area starts after the 44px rail + explorer
 .f/mx(sw: I) > I { ^(44 + sw) }
 /// counters of the motion string `mo` = "ovn,tn,tph,swn,exl" (all ints; registers themselves live in the host)
-.f/mreg(mo: S, k: I) > I { ^json_parse(lattice.part(mo, ",", k)) }
+.f/mreg(mo: S, k: I) > I { ^json_parse(ide.part(mo, ",", k)) }
 .f/avail(ch: I) > I { ^(ch - 38 - 24 - 64) }
 .f/eh(ch: I) > I { ^((avail(ch) * 2) / 5) }
 .f/resy(edh: I) > I { ^(70 + edh) }
@@ -48,7 +48,7 @@ i/createform
   a = zui.tw(a, cv, x0 + 270 - 38, 46, 26, 1, 16, 400, zui.dim(), "⟳")
   a = zui.hl(a, cv, x0, 72, 269)
   ?nt==0{
-    a = zui.emptys(a, cv, x0, 130, 269, "d", "Not connected", "Connect to a Lattice server|to browse your databases.")
+    a = zui.emptys(a, cv, x0, 130, 269, "d", "Not connected", zcore.empty_hint(sp))
     a = zui.pbtn(a, cv, "connect", x0 + 77, 270, 116, 30, zui.accent(), zui.accent_h(), zui.accent_p())
     ^zui.tw(a, cv, x0 + 77, 270 + 7, 116, 1, 12, 600, "#ffffff", "Connect")
   }
@@ -72,12 +72,12 @@ i/createform
   open := 0
   j := ""
   @ti<i1{
-    ln = lattice.nth(tree, ti)
-    d = json_parse(lattice.part(ln, "|", 0))
-    kd = lattice.part(ln, "|", 1)
-    lb = lattice.part(ln, "|", 2)
-    op = lattice.part(ln, "|", 4)
-    ex = lattice.part(ln, "|", 5)
+    ln = ide.nth(tree, ti)
+    d = json_parse(ide.part(ln, "|", 0))
+    kd = ide.part(ln, "|", 1)
+    lb = ide.part(ln, "|", 2)
+    op = ide.part(ln, "|", 4)
+    ex = ide.part(ln, "|", 5)
     y = (77 + (ti * 24))
     rx = (x0 + 6 + (d * 14))
     nm = str_concat("n.", str_int(ti))
@@ -115,7 +115,7 @@ i/createform
   x := 56
   k := 0
   @k<c{
-    x = (x + json_parse(lattice.part(gw, ",", k)))
+    x = (x + json_parse(ide.part(gw, ",", k)))
     k = (k + 1)
   }
   ^x
@@ -144,17 +144,17 @@ i/createform
   c := 0
   cx := 0
   cw := 0
-  hd := lattice.nth(tsv, 0)
-  ty := lattice.nth(tsv, 1)
+  hd := ide.nth(tsv, 0)
+  ty := ide.nth(tsv, 1)
   hal := 0
   hn := ""
   ar := ""
   @c<ncols{
     cx = (x + colx(gw, c) - gx)
-    cw = json_parse(lattice.part(gw, ",", c))
+    cw = json_parse(ide.part(gw, ",", c))
     hal = 0
-    ?lattice.part(ty, "\t", c)=="n"{ hal = 2 }
-    hn = lattice.part(hd, "\t", c)
+    ?ide.part(ty, "\t", c)=="n"{ hal = 2 }
+    hn = ide.part(hd, "\t", c)
     a = zui.hit(a, cv, str_concat("h.", str_int(c)), cx, y, cw, 27, 0)
     a = zui.tw(a, cv, cx + 10, y + 7, cw - 20, hal, 12, 600, zui.fg(), hn)
     ?hn==sc{
@@ -189,7 +189,7 @@ i/createform
   @r<r1{
     ry = (gy + (r * 26))
     rn = str_concat("g.", str_int(r))
-    ln = lattice.nth(tsv, r + 2)
+    ln = ide.nth(tsv, r + 2)
     bg = zui.clear()
     ?gsel==r{ bg = zui.sel() }
     a = gui.region_x(a, cv, rn, x, ry, tww, 26, "button", "", "grid", "default")
@@ -204,8 +204,8 @@ i/createform
     ?str_len(ds)>1{ ?str_contains(ds, str_concat("|i", str_concat(str_int(r), "|"))){ dr = 1 } }
     @c<ncols{
       cx = (x + colx(gw, c))
-      cw = json_parse(lattice.part(gw, ",", c))
-      v = lattice.part(ln, "\t", c)
+      cw = json_parse(ide.part(gw, ",", c))
+      v = ide.part(ln, "\t", c)
       tc = zui.fg()
       al = 0
       ?v=="NULL"{ tc = zui.faint() }
@@ -216,7 +216,7 @@ i/createform
         a = gui.rect(a, cv, cx, ry + 2, 2, 22, zui.amber())
         tc = zui.amber()
       }
-      ?lattice.part(ty, "\t", c)=="n"{
+      ?ide.part(ty, "\t", c)=="n"{
         al = 2
         tc = "#7cc4ff"
       }
@@ -237,13 +237,13 @@ i/createform
   l := 0
   lim := nrows
   ?lim>60{ lim = 60 }
-  hd := lattice.nth(tsv, 0)
+  hd := ide.nth(tsv, 0)
   px := 0
   @c<ncols{
-    m = str_len(lattice.part(hd, "\t", c))
+    m = str_len(ide.part(hd, "\t", c))
     r = 0
     @r<lim{
-      l = str_len(lattice.part(lattice.nth(tsv, r + 2), "\t", c))
+      l = str_len(ide.part(ide.nth(tsv, r + 2), "\t", c))
       ?l>m{ m = l }
       r = (r + 1)
     }
@@ -310,9 +310,9 @@ i/createform
       pw2 = 150
       px2 := (x + w - 76 - fw - 8 - pw2)
       a = zui.tbtn(a, cv, "pgprev", px2, y + 4, 26, 24, "‹")
-      a = zui.tw(a, cv, px2 + 28, y + 9, 40, 1, 11, 600, zui.fg(), str_concat("p. ", lattice.part(pgs, "|", 0)))
+      a = zui.tw(a, cv, px2 + 28, y + 9, 40, 1, 11, 600, zui.fg(), str_concat("p. ", ide.part(pgs, "|", 0)))
       a = zui.tbtn(a, cv, "pgnext", px2 + 70, y + 4, 26, 24, "›")
-      a = zui.tbtn(a, cv, "pgsize", px2 + 98, y + 4, 52, 24, str_concat(lattice.part(pgs, "|", 1), " / p"))
+      a = zui.tbtn(a, cv, "pgsize", px2 + 98, y + 4, 52, 24, str_concat(ide.part(pgs, "|", 1), " / p"))
     }
   }
   re2 := (x + w - 76 - fw - 8)
@@ -328,8 +328,8 @@ i/createform
 /// bar chart of the first numeric column (labels from the first text column); numbers are scaled x100 (Lyn has no floats)
 .f/chartview(f: S, cv: I, x: I, y: I, w: I, h: I, tsv: S, ncols: I, nrows: I, ck: I) > S {
   a := gui.rect(f, cv, x, y, w, h, zui.bg())
-  hdr := lattice.nth(tsv, 0)
-  tys := lattice.nth(tsv, 1)
+  hdr := ide.nth(tsv, 0)
+  tys := ide.nth(tsv, 1)
   kind := (ck - (ck / 8) * 8)
   r1 := (ck / 8)
   vsel := (r1 - (r1 / 32) * 32)
@@ -339,7 +339,7 @@ i/createform
   k := 0
   seen := 0
   @k<ncols{
-    ?lattice.part(tys, "\t", k)=="s"{
+    ?ide.part(tys, "\t", k)=="s"{
       ?seen==0{
         lc = (k)
         seen = 1
@@ -349,9 +349,9 @@ i/createform
   }
   k = 0
   @k<ncols{
-    ?lattice.part(tys, "\t", k)=="n"{
+    ?ide.part(tys, "\t", k)=="n"{
       ?vc<0{ vc = (k) }
-      ?lattice.part(hdr, "\t", vc)=="id"{ vc = (k) }
+      ?ide.part(hdr, "\t", vc)=="id"{ vc = (k) }
     }
     k = k + 1
   }
@@ -370,20 +370,20 @@ i/createform
   r := 0
   v := 0
   @r<nr{
-    v = zcore.fixed(lattice.part(lattice.nth(tsv, r + 2), "\t", vc))
+    v = zcore.fixed(ide.part(ide.nth(tsv, r + 2), "\t", vc))
     ?v<0{ v = (0 - v) }
     ?v>mxv{ mxv = (v) }
     r = r + 1
   }
-  a = zui.tw(a, cv, x + 16, y + 10, w - 380, 0, 12, 600, zui.fg(), str_concat(lattice.part(hdr, "\t", vc), str_concat("  by  ", lattice.part(hdr, "\t", lc))))
+  a = zui.tw(a, cv, x + 16, y + 10, w - 380, 0, 12, 600, zui.fg(), str_concat(ide.part(hdr, "\t", vc), str_concat("  by  ", ide.part(hdr, "\t", lc))))
   ckl := "Bars"
   ?kind==1{ ckl = "Line" }
   ?kind==2{ ckl = "Share" }
   ?kind==3{ ckl = "Pie" }
   ?kind==4{ ckl = "Histogram" }
   a = zui.tbtn(a, cv, "chartk", x + w - 92, y + 6, 78, 24, ckl)
-  a = zui.tbtn(a, cv, "chartv", x + w - 232, y + 6, 134, 24, str_concat("Value: ", str_slice(lattice.part(hdr, "\t", vc), 0, 10)))
-  a = zui.tbtn(a, cv, "chartc", x + w - 372, y + 6, 134, 24, str_concat("By: ", str_slice(lattice.part(hdr, "\t", lc), 0, 10)))
+  a = zui.tbtn(a, cv, "chartv", x + w - 232, y + 6, 134, 24, str_concat("Value: ", str_slice(ide.part(hdr, "\t", vc), 0, 10)))
+  a = zui.tbtn(a, cv, "chartc", x + w - 372, y + 6, 134, 24, str_concat("By: ", str_slice(ide.part(hdr, "\t", lc), 0, 10)))
   cols := "#2f6bff #3ec28f #e5b254 #f0646c #6cb4ff #7fd6a0 #f2a66b #7aa7ff"
   ns := (nr)
   ?ns>8{ ns = 8 }
@@ -394,7 +394,7 @@ i/createform
     sw := (w - 64)
     ?sw<80{ sw = 80 }
     @r<nr{
-      v = zcore.fixed(lattice.part(lattice.nth(tsv, r + 2), "\t", vc))
+      v = zcore.fixed(ide.part(ide.nth(tsv, r + 2), "\t", vc))
       ?v<0{ v = (0 - v) }
       tot = tot + v
       r = r + 1
@@ -408,15 +408,15 @@ i/createform
     a = gui.round(a, cv, sx, y + 50, sw, 38, 6, zui.pnl())
     r = 0
     @r<ns{
-      v = zcore.fixed(lattice.part(lattice.nth(tsv, r + 2), "\t", vc))
+      v = zcore.fixed(ide.part(ide.nth(tsv, r + 2), "\t", vc))
       ?v<0{ v = (0 - v) }
       segw = (v * sw / tot)
-      ?segw>0{ a = gui.rect(a, cv, sx + segx, y + 50, segw, 38, lattice.part(cols, " ", r)) }
+      ?segw>0{ a = gui.rect(a, cv, sx + segx, y + 50, segw, 38, ide.part(cols, " ", r)) }
       segx = segx + segw
       used = used + v
-      a = gui.circle(a, cv, sx + 6, ly + (r * 24) + 8, 5, lattice.part(cols, " ", r))
-      a = zui.tw(a, cv, sx + 22, ly + (r * 24), 260, 0, 12, 400, zui.fg(), lattice.part(lattice.nth(tsv, r + 2), "\t", lc))
-      a = zui.tw(a, cv, sx + 300, ly + (r * 24), 160, 0, 12, 500, zui.dim(), str_concat(zcore.pct1(v, tot), str_concat("%   ", lattice.part(lattice.nth(tsv, r + 2), "\t", vc))))
+      a = gui.circle(a, cv, sx + 6, ly + (r * 24) + 8, 5, ide.part(cols, " ", r))
+      a = zui.tw(a, cv, sx + 22, ly + (r * 24), 260, 0, 12, 400, zui.fg(), ide.part(ide.nth(tsv, r + 2), "\t", lc))
+      a = zui.tw(a, cv, sx + 300, ly + (r * 24), 160, 0, 12, 500, zui.dim(), str_concat(zcore.pct1(v, tot), str_concat("%   ", ide.part(ide.nth(tsv, r + 2), "\t", vc))))
       r = r + 1
     }
     ?nr>8{
@@ -426,7 +426,7 @@ i/createform
   }
   ?kind==3{
     @r<nr{
-      v = zcore.fixed(lattice.part(lattice.nth(tsv, r + 2), "\t", vc))
+      v = zcore.fixed(ide.part(ide.nth(tsv, r + 2), "\t", vc))
       ?v<0{ v = (0 - v) }
       tot = tot + v
       r = r + 1
@@ -442,7 +442,7 @@ i/createform
     ends := ""
     r = 0
     @r<ns{
-      v = zcore.fixed(lattice.part(lattice.nth(tsv, r + 2), "\t", vc))
+      v = zcore.fixed(ide.part(ide.nth(tsv, r + 2), "\t", vc))
       ?v<0{ v = (0 - v) }
       cum = cum + v
       ends = str_concat(ends, str_concat(str_int(cum), " "))
@@ -457,7 +457,7 @@ i/createform
     ex := 0
     ey := 0
     colr := ""
-    nsl := lattice.nparts(ends, " ") - 1
+    nsl := ide.nparts(ends, " ") - 1
     dg = 0
     sl = 0
     sn := 0
@@ -467,7 +467,7 @@ i/createform
       found = 0
       @sl<nsl{
         ?found==0{
-          ?(dg * tot)<(json_parse(lattice.part(ends, " ", sl)) * 360){
+          ?(dg * tot)<(json_parse(ide.part(ends, " ", sl)) * 360){
             sn = (sl)
             found = 1
           }
@@ -477,7 +477,7 @@ i/createform
       ?found==0{ sn = (nsl - 1) }
       ex = (pcx + (rad * zcore.sin_deg(dg) / 1000))
       ey = (pcy - (rad * zcore.sin_deg(dg + 90) / 1000))
-      colr = lattice.part(cols, " ", sn)
+      colr = ide.part(cols, " ", sn)
       ?sn>7{ colr = "#566c8f" }
       a = gui.line(a, cv, pcx, pcy, ex, ey, 5, colr)
       dg = dg + 2
@@ -485,10 +485,10 @@ i/createform
     lx := (pcx + rad + 36)
     sl = 0
     @sl<ns{
-      v = zcore.fixed(lattice.part(lattice.nth(tsv, sl + 2), "\t", vc))
+      v = zcore.fixed(ide.part(ide.nth(tsv, sl + 2), "\t", vc))
       ?v<0{ v = (0 - v) }
-      a = gui.circle(a, cv, lx + 6, y + 60 + (sl * 24) + 8, 5, lattice.part(cols, " ", sl))
-      a = zui.tw(a, cv, lx + 22, y + 60 + (sl * 24), 200, 0, 12, 400, zui.fg(), lattice.part(lattice.nth(tsv, sl + 2), "\t", lc))
+      a = gui.circle(a, cv, lx + 6, y + 60 + (sl * 24) + 8, 5, ide.part(cols, " ", sl))
+      a = zui.tw(a, cv, lx + 22, y + 60 + (sl * 24), 200, 0, 12, 400, zui.fg(), ide.part(ide.nth(tsv, sl + 2), "\t", lc))
       a = zui.tw(a, cv, lx + 230, y + 60 + (sl * 24), 90, 0, 12, 500, zui.dim(), str_concat(zcore.pct1(v, tot), "%"))
       sl = sl + 1
     }
@@ -502,7 +502,7 @@ i/createform
     mx2 := 0
     r = 0
     @r<nr{
-      v = zcore.fixed(lattice.part(lattice.nth(tsv, r + 2), "\t", vc))
+      v = zcore.fixed(ide.part(ide.nth(tsv, r + 2), "\t", vc))
       ?r==0{
         mn = (v)
         mx2 = (v)
@@ -518,16 +518,16 @@ i/createform
     cc := 0
     r = 0
     @r<nr{
-      v = zcore.fixed(lattice.part(lattice.nth(tsv, r + 2), "\t", vc))
+      v = zcore.fixed(ide.part(ide.nth(tsv, r + 2), "\t", vc))
       bi = ((v - mn) * 12 / (span + 1))
       ?bi>11{ bi = 11 }
-      cnts = zcore.slot_set(cnts, " ", bi, str_int(json_parse(lattice.part(cnts, " ", bi)) + 1))
+      cnts = zcore.slot_set(cnts, " ", bi, str_int(json_parse(ide.part(cnts, " ", bi)) + 1))
       r = r + 1
     }
     mxc := 1
     bi = 0
     @bi<12{
-      cc = json_parse(lattice.part(cnts, " ", bi))
+      cc = json_parse(ide.part(cnts, " ", bi))
       ?cc>mxc{ mxc = (cc) }
       bi = bi + 1
     }
@@ -542,7 +542,7 @@ i/createform
     bh := 0
     bi = 0
     @bi<12{
-      cc = json_parse(lattice.part(cnts, " ", bi))
+      cc = json_parse(ide.part(cnts, " ", bi))
       bh = (cc * hh / mxc)
       ?cc>0{
         ?bh<2{ bh = 2 }
@@ -553,7 +553,7 @@ i/createform
     }
     a = zui.tw(a, cv, hx, hy + 8, 200, 0, 11, 400, zui.dim(), zcore.unfixed(mn))
     a = zui.tw(a, cv, hx + hw - 200, hy + 8, 200, 2, 11, 400, zui.dim(), zcore.unfixed(mx2))
-    ^zui.tw(a, cv, x + 16, y + 34, w - 32, 0, 11, 400, zui.faint(), str_concat(str_int(nr), str_concat(" values in 12 equal-width bins of ", lattice.part(hdr, "\t", vc))))
+    ^zui.tw(a, cv, x + 16, y + 34, w - 32, 0, 11, 400, zui.faint(), str_concat(str_int(nr), str_concat(" values in 12 equal-width bins of ", ide.part(hdr, "\t", vc))))
   }
   ?kind==1{
     pw := (w - 120)
@@ -570,7 +570,7 @@ i/createform
     py1 := 0
     r = 0
     @r<nr{
-      v = zcore.fixed(lattice.part(lattice.nth(tsv, r + 2), "\t", vc))
+      v = zcore.fixed(ide.part(ide.nth(tsv, r + 2), "\t", vc))
       ?v<0{ v = (0 - v) }
       px1 = (bx)
       ?nr>1{ px1 = (bx + (r * pw / (nr - 1))) }
@@ -581,9 +581,9 @@ i/createform
       py0 = (py1)
       r = r + 1
     }
-    a = zui.tw(a, cv, bx - 54, y + 44, 50, 2, 11, 400, zui.dim(), lattice.part(lattice.nth(tsv, 2), "\t", vc))
-    a = zui.tw(a, cv, bx, by + 8, 200, 0, 11, 400, zui.dim(), lattice.part(lattice.nth(tsv, 2), "\t", lc))
-    ^zui.tw(a, cv, bx + pw - 200, by + 8, 200, 2, 11, 400, zui.dim(), lattice.part(lattice.nth(tsv, nr + 1), "\t", lc))
+    a = zui.tw(a, cv, bx - 54, y + 44, 50, 2, 11, 400, zui.dim(), ide.part(ide.nth(tsv, 2), "\t", vc))
+    a = zui.tw(a, cv, bx, by + 8, 200, 0, 11, 400, zui.dim(), ide.part(ide.nth(tsv, 2), "\t", lc))
+    ^zui.tw(a, cv, bx + pw - 200, by + 8, 200, 2, 11, 400, zui.dim(), ide.part(ide.nth(tsv, nr + 1), "\t", lc))
   }
   a = gui.scroll_begin(a, cv, "chart", x, y + 34, w, h - 34, nr * 26 + 12)
   bw := (w - 16 - 200 - 110)
@@ -594,12 +594,12 @@ i/createform
   vs := ""
   @r<nr{
     ry = (y + 40 + (r * 26))
-    vs = lattice.part(lattice.nth(tsv, r + 2), "\t", vc)
+    vs = ide.part(ide.nth(tsv, r + 2), "\t", vc)
     v = zcore.fixed(vs)
     bl = (v * bw / mxv)
     ?bl<0{ bl = (0 - bl) }
     ?bl<3{ bl = 3 }
-    a = zui.tw(a, cv, x + 16, ry + 4, 170, 2, 12, 400, zui.dim(), lattice.part(lattice.nth(tsv, r + 2), "\t", lc))
+    a = zui.tw(a, cv, x + 16, ry + 4, 170, 2, 12, 400, zui.dim(), ide.part(ide.nth(tsv, r + 2), "\t", lc))
     a = gui.round(a, cv, x + 200, ry + 3, bw, 18, 5, zui.pnl())
     a = gui.round(a, cv, x + 200, ry + 3, bl, 18, 5, zui.accent())
     a = zui.tw(a, cv, x + 208 + bw, ry + 4, 96, 0, 12, 500, zui.fg(), vs)
@@ -611,10 +611,10 @@ i/createform
 /// ER diagram: table cards (columns with types, foreign-key columns marked) joined by FK lines
 .f/erview(f: S, cv: I, x: I, y: I, w: I, h: I, erm: S, erl: S) > S {
   a := gui.rect(f, cv, x, y, w, h, zui.bg())
-  nl := lattice.nlines(erl)
+  nl := ide.nlines(erl)
   ?nl<2{ ^zui.emptys(a, cv, x, y + 30, w, "d", "No diagram", "Right-click a schema in the explorer|and pick Show ER diagram.") }
-  a = gui.scroll_begin(a, cv, "er", x, y, w, h, json_parse(lattice.part(lattice.nth(erl, 0), "|", 1)) + 8)
-  n := lattice.nlines(erm)
+  a = gui.scroll_begin(a, cv, "er", x, y, w, h, json_parse(ide.part(ide.nth(erl, 0), "|", 1)) + 8)
+  n := ide.nlines(erm)
   k := 0
   ln := ""
   ia2 := 0
@@ -627,24 +627,24 @@ i/createform
   y2 := 0
   ci := 0
   @k<n{
-    ln = lattice.nth(erm, k)
-    ?lattice.part(ln, "|", 0)=="E"{
-      ia2 = zcore.er_find(erl, lattice.part(ln, "|", 1))
-      ib = zcore.er_find(erl, lattice.part(ln, "|", 3))
+    ln = ide.nth(erm, k)
+    ?ide.part(ln, "|", 0)=="E"{
+      ia2 = zcore.er_find(erl, ide.part(ln, "|", 1))
+      ib = zcore.er_find(erl, ide.part(ln, "|", 3))
       ?ia2>=0{
         ?ib>=0{
-          l1 = lattice.nth(erl, ia2 + 1)
-          l2 = lattice.nth(erl, ib + 1)
-          ci = zcore.er_colidx(erm, lattice.part(ln, "|", 1), lattice.part(ln, "|", 2))
-          y1 = (y + json_parse(lattice.part(l1, "|", 1)) + 44 + (ci * 18))
-          y2 = (y + json_parse(lattice.part(l2, "|", 1)) + 44)
-          ?json_parse(lattice.part(l1, "|", 0))<=json_parse(lattice.part(l2, "|", 0)){
-            x1 = (x + json_parse(lattice.part(l1, "|", 0)) + 220)
-            x2 = (x + json_parse(lattice.part(l2, "|", 0)))
+          l1 = ide.nth(erl, ia2 + 1)
+          l2 = ide.nth(erl, ib + 1)
+          ci = zcore.er_colidx(erm, ide.part(ln, "|", 1), ide.part(ln, "|", 2))
+          y1 = (y + json_parse(ide.part(l1, "|", 1)) + 44 + (ci * 18))
+          y2 = (y + json_parse(ide.part(l2, "|", 1)) + 44)
+          ?json_parse(ide.part(l1, "|", 0))<=json_parse(ide.part(l2, "|", 0)){
+            x1 = (x + json_parse(ide.part(l1, "|", 0)) + 220)
+            x2 = (x + json_parse(ide.part(l2, "|", 0)))
           }
-          ?json_parse(lattice.part(l1, "|", 0))>json_parse(lattice.part(l2, "|", 0)){
-            x1 = (x + json_parse(lattice.part(l1, "|", 0)))
-            x2 = (x + json_parse(lattice.part(l2, "|", 0)) + 220)
+          ?json_parse(ide.part(l1, "|", 0))>json_parse(ide.part(l2, "|", 0)){
+            x1 = (x + json_parse(ide.part(l1, "|", 0)))
+            x2 = (x + json_parse(ide.part(l2, "|", 0)) + 220)
           }
           a = gui.line(a, cv, x1, y1, x2, y2, 2, zui.accent())
           a = gui.circle(a, cv, x2, y2, 4, zui.accent())
@@ -663,29 +663,29 @@ i/createform
   cc := ""
   isfk := 0
   @k<n{
-    ln = lattice.nth(erm, k)
-    ?lattice.part(ln, "|", 0)=="T"{
-      ia2 = zcore.er_find(erl, lattice.part(ln, "|", 1))
-      l1 = lattice.nth(erl, ia2 + 1)
-      cx = (x + json_parse(lattice.part(l1, "|", 0)))
-      cy = (y + json_parse(lattice.part(l1, "|", 1)))
-      ch2 = json_parse(lattice.part(l1, "|", 3))
+    ln = ide.nth(erm, k)
+    ?ide.part(ln, "|", 0)=="T"{
+      ia2 = zcore.er_find(erl, ide.part(ln, "|", 1))
+      l1 = ide.nth(erl, ia2 + 1)
+      cx = (x + json_parse(ide.part(l1, "|", 0)))
+      cy = (y + json_parse(ide.part(l1, "|", 1)))
+      ch2 = json_parse(ide.part(l1, "|", 3))
       a = gui.shadow(a, cv, cx, cy, 220, ch2, 10, 14)
       a = gui.round(a, cv, cx, cy, 220, ch2, 10, zui.pnl())
       a = zui.outline(a, cv, cx, cy, 220, ch2, 10, zui.rulec())
       a = gui.round(a, cv, cx, cy, 220, 30, 10, zui.hover())
       a = gui.rect(a, cv, cx, cy + 20, 220, 10, zui.hover())
       a = zui.ic_table(a, cv, cx + 10, cy + 8, zui.accent())
-      a = zui.tw(a, cv, cx + 30, cy + 8, 180, 0, 12, 700, zui.fg(), lattice.part(ln, "|", 1))
-      cs = lattice.part(ln, "|", 2)
-      nc = lattice.nparts(cs, ",")
+      a = zui.tw(a, cv, cx + 30, cy + 8, 180, 0, 12, 700, zui.fg(), ide.part(ln, "|", 1))
+      cs = ide.part(ln, "|", 2)
+      nc = ide.nparts(cs, ",")
       j = 0
       @j<nc{
-        cc = lattice.part(cs, ",", j)
-        isfk = zcore.er_isfk(erm, lattice.part(ln, "|", 1), lattice.part(cc, ":", 0))
+        cc = ide.part(cs, ",", j)
+        isfk = zcore.er_isfk(erm, ide.part(ln, "|", 1), ide.part(cc, ":", 0))
         ?isfk==1{ a = gui.circle(a, cv, cx + 12, cy + 44 + (j * 18), 3, zui.accent()) }
-        a = zui.tw(a, cv, cx + 22, cy + 37 + (j * 18), 110, 0, 11, 500, zui.fg(), lattice.part(cc, ":", 0))
-        a = zui.tw(a, cv, cx + 120, cy + 37 + (j * 18), 90, 2, 10, 400, zui.faint(), lattice.part(cc, ":", 1))
+        a = zui.tw(a, cv, cx + 22, cy + 37 + (j * 18), 110, 0, 11, 500, zui.fg(), ide.part(cc, ":", 0))
+        a = zui.tw(a, cv, cx + 120, cy + 37 + (j * 18), 90, 2, 10, 400, zui.faint(), ide.part(cc, ":", 1))
         j = j + 1
       }
     }
@@ -697,7 +697,7 @@ i/createform
 /// query history list (newest first); click loads the statement, double-click runs it
 .f/histview(f: S, cv: I, x: I, y: I, w: I, h: I, hist: S) > S {
   a := gui.rect(f, cv, x, y, w, h, zui.bg())
-  nh := lattice.nlines(hist)
+  nh := ide.nlines(hist)
   ?nh==0{ ^zui.emptys(a, cv, x, y + 30, w, "q", "No queries yet", "Statements you run show up here.") }
   a = gui.scroll_begin(a, cv, "hist", x, y, w, h, nh * 26 + 8)
   k := 0
@@ -713,7 +713,7 @@ i/createform
     j = gui.var(j, rn, zui.hover(), zui.press(), "")
     a = gui.fin(a, j)
     a = gui.text_box(a, cv, x + 8, ry + 6, 30, 2, 11, zui.faint(), str_int(k + 1))
-    a = gui.text_box(a, cv, x + 48, ry + 6, w - 64, 0, 12, zui.fg(), lattice.nth(hist, k))
+    a = gui.text_box(a, cv, x + 48, ry + 6, w - 64, 0, 12, zui.fg(), ide.nth(hist, k))
     k = (k + 1)
   }
   ^gui.scroll_end(a, cv, "hist")
@@ -731,8 +731,8 @@ i/createform
   @k<ntab{
     tl = "console"
     ?k>0{ tl = str_concat("console ", str_int(k + 1)) }
-    ?str_len(lattice.part(lattice.part(tn2, "|", 1), ";", k))>0{ tl = lattice.part(lattice.part(tn2, "|", 1), ";", k) }
-    ?lattice.part(lattice.part(tn2, "|", 0), ",", k)=="1"{ tl = str_concat("* ", tl) }
+    ?str_len(ide.part(ide.part(tn2, "|", 1), ";", k))>0{ tl = ide.part(ide.part(tn2, "|", 1), ";", k) }
+    ?ide.part(ide.part(tn2, "|", 0), ",", k)=="1"{ tl = str_concat("* ", tl) }
     tn = str_concat("tab.", str_int(k))
     a = zui.hit(a, cv, tn, tx, 38, 118, 30, 7)
     a = zui.ic_db(a, cv, tx + 10, 46, zui.blue())
@@ -744,7 +744,7 @@ i/createform
     }
     a = zui.tw(a, cv, tx + 30, 47, 62, 0, 12, twt, tc, tl)
     ?ntab>1{
-     ?lattice.part(lattice.part(tn2, "|", 0), ",", k)!="1"{
+     ?ide.part(ide.part(tn2, "|", 0), ",", k)!="1"{
       tn = str_concat("tabx.", str_int(k))
       a = zui.hit(a, cv, tn, tx + 96, 44, 18, 18, 5)
       a = zui.tw(a, cv, tx + 96, 44, 18, 1, 13, 400, zui.dim(), "×")
@@ -777,10 +777,10 @@ i/createform
   ln := ""
   pt := ""
   @k<nt{
-    ln = lattice.nth(tree, k)
-    ?lattice.part(ln, "|", 1)=="t"{
-      pt = lattice.part(ln, "|", 3)
-      ^str_slice(pt, 0, str_len(pt) - str_len(lattice.part(pt, ".", lattice.nparts(pt, ".") - 1)) - 1)
+    ln = ide.nth(tree, k)
+    ?ide.part(ln, "|", 1)=="t"{
+      pt = ide.part(ln, "|", 3)
+      ^str_slice(pt, 0, str_len(pt) - str_len(ide.part(pt, ".", ide.nparts(pt, ".") - 1)) - 1)
     }
     k = k + 1
   }
@@ -793,11 +793,11 @@ i/createform
   ln := ""
   kd := ""
   @k<nt{
-    ln = lattice.nth(tree, k)
-    kd = lattice.part(ln, "|", 1)
+    ln = ide.nth(tree, k)
+    kd = ide.part(ln, "|", 1)
     ?kd!="c"{
-      out = lattice.joinl(out, lattice.part(ln, "|", 2))
-      ?kd!="k"{ out = lattice.joinl(out, lattice.part(ln, "|", 3)) }
+      out = ide.joinl(out, ide.part(ln, "|", 2))
+      ?kd!="k"{ out = ide.joinl(out, ide.part(ln, "|", 3)) }
     }
     k = k + 1
   }
@@ -828,11 +828,11 @@ i/createform
 .f/toolbar(f: S, cv: I, cw: I, tb: S) > S {
   tx := (cw / 2) + 160
   a := f
-  ?lattice.part(tb, "|", 0)=="0"{
+  ?ide.part(tb, "|", 0)=="0"{
     a = zui.tbtn(a, cv, "tx.begin", tx, 6, 62, 26, "Auto")
     tx = (tx + 68)
   }
-  ?lattice.part(tb, "|", 0)=="1"{
+  ?ide.part(tb, "|", 0)=="1"{
     a = zui.tbtn(a, cv, "tx.commit", tx, 6, 64, 26, "Commit")
     a = zui.tbtn(a, cv, "tx.rollback", tx + 68, 6, 70, 26, "Rollback")
     tx = (tx + 144)
@@ -840,14 +840,14 @@ i/createform
   a = zui.tbtn(a, cv, "explain", tx, 6, 62, 26, "Explain")
   tx = (tx + 68)
   sl := "Stage"
-  ?lattice.part(tb, "|", 1)=="1"{ sl = "Staging" }
+  ?ide.part(tb, "|", 1)=="1"{ sl = "Staging" }
   a = zui.tbtn(a, cv, "stg", tx, 6, 64, 26, sl)
   tx = (tx + 70)
-  ?lattice.part(tb, "|", 2)!="0"{ a = zui.tbtn(a, cv, "pend.apply", tx, 6, 72, 26, str_concat("Apply ", lattice.part(tb, "|", 2))) }
+  ?ide.part(tb, "|", 2)!="0"{ a = zui.tbtn(a, cv, "pend.apply", tx, 6, 72, 26, str_concat("Apply ", ide.part(tb, "|", 2))) }
   ^a
 }
 
-.f/frame(cv: I, cw: I, ch: I, on: I, conn: I, running: I, chip: S, tree: S, nt: I, tsel: I, toff: I, rtab: I, tsv: S, ncols: I, nrows: I, gw: S, goff: I, gsel: I, info: S, left: S, right: S, okk: I, edh: I, gx: I, ntab: I, tact: I, thm: I, sc: S, sd: I, flt: S, nres: I, ract: I, hist: S, ov: S, mi: S, acl: S, acsel: I, mo: S, ts: S, pgs: S, cl: S, dlg: S, erm: S, erl: S, tb: S, tinf: S, sp: S, fo: S, fcs: S, ds: S) > S {
+.f/frame(cv: I, cw: I, ch: I, on: I, conn: I, running: I, chip: S, tree: S, nt: I, tsel: I, toff: I, rtab: I, tsv: S, ncols: I, nrows: I, gw: S, goff: I, gsel: I, info: S, left: S, right: S, okk: I, edh: I, gx: I, ntab: I, tact: I, thm: I, sc: S, sd: I, flt: S, nres: I, ract: I, hist: S, ov: S, mi: S, acl: S, acsel: I, mo: S, ts: S, pgs: S, cl: S, dlg: S, erm: S, erl: S, tb: S, tinf: S, sp: S, fo: S, fcs: S, ds: S, ck: I) > S {
   f := gui.reset(gui.begin(), cv)
   f = gui.fill(f, cv, zui.bg())
   mxp := mx(on * 270)
@@ -855,7 +855,9 @@ i/createform
   f = gui.reg(f, "side", on * 270, 230)
   ?mreg(mo, 4)==1{
     f = gui.group_r(f, cv, 0 - 270, 0, 255, "side", "", "")
-    f = explorer(f, cv, ch, tree, nt, tsel, toff, conn, sp)
+    exs := (sp)
+    ?nt==0{ exs = (chip) }
+    f = explorer(f, cv, ch, tree, nt, tsel, toff, conn, exs)
     f = gui.group_end(f, cv)
   }
   f = zui.strip(f, cv, 38, ch - 38 - 24, on)
@@ -910,13 +912,13 @@ i/createform
     f = gui.reg_from(f, oyn, 10, 0, 190)
     f = gui.group_r(f, cv, 0, 0, 255, "", oyn, oan)
   }
-  ?ok1=="m"{ f = zui.menu(f, cv, cw, ch, json_parse(lattice.part(ov, "|", 1)), json_parse(lattice.part(ov, "|", 2)), mi) }
-  ?ok1=="a"{ f = zui.ac_popup(f, cv, json_parse(lattice.part(ov, "|", 1)), json_parse(lattice.part(ov, "|", 2)), acl, acsel) }
-  ?ok1=="e"{ f = celled(f, cv, cw, ch, json_parse(lattice.part(ov, "|", 1)), json_parse(lattice.part(ov, "|", 2)), lattice.part(ov, "|", 3), lattice.part(ov, "|", 4), lattice.part(ov, "|", 5)) }
+  ?ok1=="m"{ f = zui.menu(f, cv, cw, ch, json_parse(ide.part(ov, "|", 1)), json_parse(ide.part(ov, "|", 2)), mi) }
+  ?ok1=="a"{ f = zui.ac_popup(f, cv, json_parse(ide.part(ov, "|", 1)), json_parse(ide.part(ov, "|", 2)), acl, acsel) }
+  ?ok1=="e"{ f = celled(f, cv, cw, ch, json_parse(ide.part(ov, "|", 1)), json_parse(ide.part(ov, "|", 2)), ide.part(ov, "|", 3), ide.part(ov, "|", 4), ide.part(ov, "|", 5)) }
   ?ok1=="p"{ f = zui.cmdk(f, cv, cw, ch, acl, acsel) }
   ?ok1=="n"{ f = zui.conndlg(f, cv, cw, ch, cl, dlg) }
   ?ok1=="f"{ f = zui.createdlg(f, cv, cw, ch, fo, fcs) }
-  ?ok1=="w"{ f = zui.cellw(f, cv, cw, ch, lattice.part(ov, "|", 1)) }
+  ?ok1=="w"{ f = zui.cellw(f, cv, cw, ch, ide.part(ov, "|", 1)) }
   ?str_len(ov)>0{ f = gui.group_end(f, cv) }
   ?str_len(ts)>0{
     tan := str_concat("ta", str_int(mreg(mo, 1)))
@@ -954,7 +956,7 @@ i/createform
   f := gui.begin()
   i := 0
   @i<7{
-    f = gui.edit_set(f, str_concat("cf", str_int(i)), lattice.nth(sv, i))
+    f = gui.edit_set(f, str_concat("cf", str_int(i)), ide.nth(sv, i))
     i = i + 1
   }
   f = gui.edit_set(f, "cfbody", createform.seed_body(k))
@@ -988,7 +990,7 @@ i/createform
 /// column lines with name / default / foreign key taken from the grid inputs
 .f/cf_getcols(fc: S) > S / io,fs {
   ?str_len(fc)==0{ ^"" }
-  nr := lattice.nlines(fc)
+  nr := ide.nlines(fc)
   f := gui.begin()
   i := 0
   rs := ""
@@ -1005,8 +1007,8 @@ i/createform
   rw := ""
   i = 0
   @i<nr{
-    ln = lattice.nth(fc, i)
-    rw = str_concat(gui.cell(i * 3), str_concat("|", str_concat(lattice.part(ln, "|", 1), str_concat("|", str_concat(lattice.part(ln, "|", 2), str_concat("|", str_concat(lattice.part(ln, "|", 3), str_concat("|", str_concat(lattice.part(ln, "|", 4), str_concat("|", str_concat(lattice.part(ln, "|", 5), str_concat("|", str_concat(gui.cell(i * 3 + 1), str_concat("|", gui.cell(i * 3 + 2)))))))))))))))
+    ln = ide.nth(fc, i)
+    rw = str_concat(gui.cell(i * 3), str_concat("|", str_concat(ide.part(ln, "|", 1), str_concat("|", str_concat(ide.part(ln, "|", 2), str_concat("|", str_concat(ide.part(ln, "|", 3), str_concat("|", str_concat(ide.part(ln, "|", 4), str_concat("|", str_concat(ide.part(ln, "|", 5), str_concat("|", str_concat(gui.cell(i * 3 + 1), str_concat("|", gui.cell(i * 3 + 2)))))))))))))))
     ?i>0{ out = str_concat(out, "\n") }
     out = str_concat(out, rw)
     i = i + 1
@@ -1017,17 +1019,17 @@ i/createform
 /// push name / default / FK of the column lines back into the grid inputs
 .f/cf_setcols(fc: S) > S / io,fs {
   ?str_len(fc)==0{ ^"" }
-  nr := lattice.nlines(fc)
+  nr := ide.nlines(fc)
   f := gui.begin()
   i := 0
   rs := ""
   ln := ""
   @i<nr{
     rs = str_int(i)
-    ln = lattice.nth(fc, i)
-    f = gui.edit_set(f, str_concat("cc.n.", rs), lattice.part(ln, "|", 0))
-    f = gui.edit_set(f, str_concat("cc.d.", rs), lattice.part(ln, "|", 6))
-    f = gui.edit_set(f, str_concat("cc.f.", rs), lattice.part(ln, "|", 7))
+    ln = ide.nth(fc, i)
+    f = gui.edit_set(f, str_concat("cc.n.", rs), ide.part(ln, "|", 0))
+    f = gui.edit_set(f, str_concat("cc.d.", rs), ide.part(ln, "|", 6))
+    f = gui.edit_set(f, str_concat("cc.f.", rs), ide.part(ln, "|", 7))
     i = i + 1
   }
   ^gui.send(f)
@@ -1035,7 +1037,7 @@ i/createform
 
 /// the SQL (or `ERR:message`) the form currently describes
 .f/cf_emit(d: S, k: I, fl: S, p: I, fc: S) > S / io,fs {
-  ns := lattice.nlines(createform.slot_labels(d, k))
+  ns := ide.nlines(createform.slot_labels(d, k))
   v := cf_slots(ns)
   bd := ""
   ?str_len(createform.body_label(k))>0{ bd = cf_body() }
@@ -1046,20 +1048,20 @@ i/createform
 .f/pairs_for(thm: I, thn: S) > S / io {
   ?thm==0{ ^"" }
   ?thm==1{ ^zui.light_pairs() }
-  p := lattice.theme_pairs(thn)
+  p := ide.theme_pairs(thn)
   ?str_slice(p, 0, 7)=="no such"{ ^"" }
-  n := lattice.nlines(p)
+  n := ide.nlines(p)
   k := 0
   out := ""
   ln := ""
   base := 0
   @k<n{
-    ln = lattice.nth(p, k)
+    ln = ide.nth(p, k)
     ?ln=="#extends light"{ base = 1 }
-    ?ln!="#extends light"{ out = lattice.joinl(out, ln) }
+    ?ln!="#extends light"{ out = ide.joinl(out, ln) }
     k = k + 1
   }
-  ?base==1{ ^lattice.joinl(out, zui.light_pairs()) }
+  ?base==1{ ^ide.joinl(out, zui.light_pairs()) }
   ^out
 }
 
@@ -1085,7 +1087,7 @@ f/main()>U/io,fs{
   cw := gui.cell_i(0)
   ch := gui.cell_i(1)
 
-  ep := lattice.endpoint()
+  ep := ide.endpoint()
   on := 1
   conn := 0
   running := 0
@@ -1331,22 +1333,25 @@ f/main()>U/io,fs{
   cols := ""
   nm2 := ""
   ll := ""
-  thm = lattice.theme_get()
-  ?thm==2{ thn = lattice.theme_name() }
-  km = lattice.trim_nl(lattice.tool("keymap"))
-  kmall = lattice.joinl(km, lattice.keymap_defaults())
-  pers = lattice.persona()
-  pcd = lattice.kv(pers, "confirm_destructive_ddl")
-  ?lattice.kv(pers, "mask_pii")=="1"{ msk = 1 }
-  sdir = lattice.trim_nl(lattice.tool("session_dir"))
+  /// the connection that is active, before anybody asks for it
+  drvn = ide.drv()
+  ?drvn!="lattice"{ chip = str_concat("not connected  ", ide.conn_active()) }
+  thm = ide.theme_get()
+  ?thm==2{ thn = ide.theme_name() }
+  km = ide.trim_nl(ide.tool("keymap"))
+  kmall = ide.joinl(km, ide.keymap_defaults())
+  pers = ide.persona()
+  pcd = ide.kv(pers, "confirm_destructive_ddl")
+  ?ide.kv(pers, "mask_pii")=="1"{ msk = 1 }
+  sdir = ide.trim_nl(ide.tool("session_dir"))
   tmpv = read_file_soft(str_concat(sdir, "/meta"))
   ?str_len(tmpv)>0{
-    ntab = json_parse(lattice.nth(tmpv, 0))
-    tact = json_parse(lattice.nth(tmpv, 1))
+    ntab = json_parse(ide.nth(tmpv, 0))
+    tact = json_parse(ide.nth(tmpv, 1))
     ?ntab<1{ ntab = 1 }
     ?tact>(ntab - 1){ tact = 0 }
-    ?str_len(lattice.nth(tmpv, 2))>0{ tpn = lattice.nth(tmpv, 2) }
-    ?str_len(lattice.nth(tmpv, 3))>0{ tnm = lattice.nth(tmpv, 3) }
+    ?str_len(ide.nth(tmpv, 2))>0{ tpn = ide.nth(tmpv, 2) }
+    ?str_len(ide.nth(tmpv, 3))>0{ tnm = ide.nth(tmpv, 3) }
     e0 = read_file_soft(str_concat(sdir, "/tab0.sql"))
     e1 = read_file_soft(str_concat(sdir, "/tab1.sql"))
     e2 = read_file_soft(str_concat(sdir, "/tab2.sql"))
@@ -1388,13 +1393,13 @@ f/main()>U/io,fs{
       sps = ""
       ?nt>0{
         ?tsel<nt{
-          spl = lattice.nth(tree, tsel)
-          sps = zcore.sel_strip(drvn, lattice.part(spl, "|", 1), lattice.part(spl, "|", 2), lattice.part(spl, "|", 3))
+          spl = ide.nth(tree, tsel)
+          sps = zcore.sel_strip(drvn, ide.part(spl, "|", 1), ide.part(spl, "|", 2), ide.part(spl, "|", 3))
         }
       }
       cfo = ""
       ?str_slice(ov, 0, 1)=="f"{ cfo = cfjoin(cfk, cfp, cft, drvn, cfmsg) }
-      fr := frame(cv, cw, ch, on, conn, running, chip, tree, nt, tsel, toff, rtab, tsv, ncols, nrows, gw, goff, gsel, info, ltx, right, okk, edh, gx, ntab, tact, thm, sc, sd, flt, nres, ract, hist, ov, mi, acl, acsel, mo, ts, pgs, cl, dlg, erm, erl, tbs, tinf, sps, cfo, cfc, dset)
+      fr := frame(cv, cw, ch, on, conn, running, chip, tree, nt, tsel, toff, rtab, tsv, ncols, nrows, gw, goff, gsel, info, ltx, right, okk, edh, gx, ntab, tact, thm, sc, sd, flt, nres, ract, hist, ov, mi, acl, acsel, mo, ts, pgs, cl, dlg, erm, erl, tbs, tinf, sps, cfo, cfc, dset, ck)
       f = (fr)
       ?first==1{
         f = gui.focus(f, cv, "sql")
@@ -1447,9 +1452,9 @@ f/main()>U/io,fs{
       }
       ?n==72{ r = gui.send(gui.sim_resize(gui.begin(), 1280, 800)) }
       ?n==80{ r = gui.send(gui.sim_click(gui.begin(), 720, 285)) }
-      ?n==90{ wr = smk("sort_asc", lattice.nth(tsv, 2)) }
+      ?n==90{ wr = smk("sort_asc", ide.nth(tsv, 2)) }
       ?n==92{ r = gui.send(gui.sim_click(gui.begin(), 720, 285)) }
-      ?n==102{ wr = smk("sort_desc", lattice.nth(tsv, 2)) }
+      ?n==102{ wr = smk("sort_desc", ide.nth(tsv, 2)) }
       ?n==104{ r = gui.send(gui.sim_click(gui.begin(), 720, 285)) }
       ?n==112{ r = gui.send(gui.sim_click(gui.begin(), 1100, 256)) }
       ?n==114{ r = gui.send(gui.sim_text(gui.begin(), "bo")) }
@@ -1477,7 +1482,7 @@ f/main()>U/io,fs{
         r = gui.send(gui.edit_get(gui.begin(), "sql"))
         wr = smk("ac_text", str_slice(gui.cell(0), str_len(gui.cell(0)) - 5, str_len(gui.cell(0))))
       }
-      ?n==201{ wr = smk("names", lattice.suggest("na", lattice.joinl(tree_names(tree, nt), lattice.names("shop.public")))) }
+      ?n==201{ wr = smk("names", ide.suggest("na", ide.joinl(tree_names(tree, nt), ide.names("shop.public")))) }
       ?n==202{ r = gui.send(gui.edit_set(gui.begin(), "sql", "select id,name from shop.public.users where id>1;")) }
       ?n==204{ r = gui.send(gui.sim_click(gui.begin(), 1100, 54)) }
       ?n==212{
@@ -1491,12 +1496,12 @@ f/main()>U/io,fs{
       ?n==230{ wr = smk("nres", str_int(nres)) }
       ?n==220{ r = gui.send(gui.snapshot(gui.begin(), cv, str_concat(smoke, "_multi.png"))) }
       ?n==232{ r = gui.send(gui.sim_click(gui.begin(), 620, 256)) }
-      ?n==240{ wr = smk("hist", str_int(lattice.nlines(hist))) }
+      ?n==240{ wr = smk("hist", str_int(ide.nlines(hist))) }
       ?n==237{ r = gui.send(gui.snapshot(gui.begin(), cv, str_concat(smoke, "_hist.png"))) }
       ?n==243{ r = gui.send(gui.sim_key(gui.begin(), "k", 2)) }
       ?n==248{ r = gui.send(gui.sim_text(gui.begin(), "for")) }
       ?n==256{
-        wr = smk("pal", lattice.nth(acl, 0))
+        wr = smk("pal", ide.nth(acl, 0))
         r = gui.send(gui.snapshot(gui.begin(), cv, str_concat(smoke, "_pal.png")))
       }
       ?n==258{ r = gui.send(gui.sim_key(gui.begin(), "Return", 0)) }
@@ -1556,13 +1561,13 @@ f/main()>U/io,fs{
       }
       ?n==400{ inj = "click:mask" }
       ?n==410{
-        wr = smk("mask", lattice.part(lattice.nth(tsv, 2), "\t", 2))
+        wr = smk("mask", ide.part(ide.nth(tsv, 2), "\t", 2))
         r = gui.send(gui.snapshot(gui.begin(), cv, str_concat(smoke, "_mask.png")))
       }
       ?n==412{ r = gui.send(gui.sim_click(gui.begin(), 300, 19)) }
       ?n==418{
         wr = smk("dlg", str_slice(ov, 0, 1))
-        wr = smk("dlg_rows", str_int(lattice.nlines(cl)))
+        wr = smk("dlg_rows", str_int(ide.nlines(cl)))
         r = gui.send(gui.sim_click(gui.begin(), 400, 666))
       }
       ?n==424{ r = gui.send(gui.sim_click(gui.begin(), 630, 256)) }
@@ -1605,7 +1610,7 @@ f/main()>U/io,fs{
       ?n==500{ inj = "click:er" }
       ?n==510{
         wr = smk("er_tab", str_int(rtab))
-        wr = smk("er_lines", str_int(lattice.nlines(erm)))
+        wr = smk("er_lines", str_int(ide.nlines(erm)))
         r = gui.send(gui.snapshot(gui.begin(), cv, str_concat(smoke, "_er.png")))
         r = gui.send(gui.edit_set(gui.begin(), "sql", "select * from users;"))
         inj = "click:rtab.0"
@@ -1628,14 +1633,14 @@ f/main()>U/io,fs{
       }
       ?n==550{
         r = gui.send(gui.edit_get(gui.begin(), "out"))
-        wr = smk("git", lattice.nth(gui.cell(0), 0))
+        wr = smk("git", ide.nth(gui.cell(0), 0))
         wr = smk("out_tab", str_int(rtab))
         r = gui.send(gui.snapshot(gui.begin(), cv, str_concat(smoke, "_output.png")))
         inj = "click:file.a.sql"
       }
       ?n==558{
         r = gui.send(gui.edit_get(gui.begin(), "sql"))
-        wr = smk("file", lattice.nth(gui.cell(0), 0))
+        wr = smk("file", ide.nth(gui.cell(0), 0))
         wr = smk("curf", curf)
         r = gui.send(gui.edit_set(gui.begin(), "sql", "select 42;"))
         inj = "click:bmadd"
@@ -1646,7 +1651,7 @@ f/main()>U/io,fs{
       }
       ?n==570{
         r = gui.send(gui.edit_get(gui.begin(), "sql"))
-        wr = smk("bm", lattice.nth(gui.cell(0), 0))
+        wr = smk("bm", ide.nth(gui.cell(0), 0))
         inj = "click:gitadd"
       }
       ?n==576{ inj = "click:gitcommit" }
@@ -1691,7 +1696,7 @@ f/main()>U/io,fs{
       }
       ?n==648{
         r = gui.send(gui.edit_get(gui.begin(), "out"))
-        wr = smk("plugin", lattice.nth(gui.cell(0), 0))
+        wr = smk("plugin", ide.nth(gui.cell(0), 0))
         r = gui.send(gui.edit_set(gui.begin(), "sql", "insert into users values (10, 'T');\ninsert into nope values (1);"))
         inj = "click:txn"
       }
@@ -1703,7 +1708,7 @@ f/main()>U/io,fs{
         inj = "click:run"
       }
       ?n==672{
-        wr = smk("txn_rows", lattice.part(lattice.nth(tsv, 2), "\t", 0))
+        wr = smk("txn_rows", ide.part(ide.nth(tsv, 2), "\t", 0))
         inj = "rclick:n.5"
       }
       ?n==676{ inj = "click:cm.mark" }
@@ -1711,7 +1716,7 @@ f/main()>U/io,fs{
       ?n==684{ inj = "click:cm.cmp" }
       ?n==690{
         r = gui.send(gui.edit_get(gui.begin(), "sql"))
-        wr = smk("cmp", lattice.nth(gui.cell(0), 0))
+        wr = smk("cmp", ide.nth(gui.cell(0), 0))
         sv = "0"
         ?str_contains(gui.cell(0), "EXCEPT"){ sv = "1" }
         wr = smk("cmp_data", sv)
@@ -1732,7 +1737,7 @@ f/main()>U/io,fs{
       ?n==728{ inj = "click:cellok" }
       ?n==740{
         r = gui.send(gui.edit_get(gui.begin(), "out"))
-        wr = smk("lsp", lattice.nth(gui.cell(0), 0))
+        wr = smk("lsp", ide.nth(gui.cell(0), 0))
         inj = "click:b.lspdiag"
       }
       ?n==752{
@@ -1747,7 +1752,7 @@ f/main()>U/io,fs{
       ?n==766{ inj = "click:cellok" }
       ?n==774{
         r = gui.send(gui.edit_get(gui.begin(), "out"))
-        wr = smk("nvim", lattice.nth(gui.cell(0), 0))
+        wr = smk("nvim", ide.nth(gui.cell(0), 0))
         inj = "click:bp.dapstart"
       }
       ?n==780{ r = gui.send(gui.edit_set(gui.begin(), "cellv", "gdb -i dap")) }
@@ -1913,7 +1918,7 @@ f/main()>U/io,fs{
         inj = "click:run"
       }
       ?n==1040{
-        wr = smk("tx_rolled", lattice.part(lattice.nth(tsv, 2), "\t", 0))
+        wr = smk("tx_rolled", ide.part(ide.nth(tsv, 2), "\t", 0))
         r = gui.send(gui.edit_set(gui.begin(), "sql", "insert into users values (51, 'Tx2');"))
         inj = "click:tx.begin"
       }
@@ -1923,7 +1928,7 @@ f/main()>U/io,fs{
         r = gui.send(gui.edit_set(gui.begin(), "sql", "select count(*) as n from users where id = 51;"))
         inj = "click:run"
       }
-      ?n==1070{ wr = smk("tx_committed", lattice.part(lattice.nth(tsv, 2), "\t", 0)) }
+      ?n==1070{ wr = smk("tx_committed", ide.part(ide.nth(tsv, 2), "\t", 0)) }
       ?n==1074{ r = gui.send(gui.edit_set(gui.begin(), "sql", "select * from users;")) }
       ?n==1075{ inj = "click:run" }
       ?n==1086{ inj = "click:stg" }
@@ -1968,7 +1973,7 @@ f/main()>U/io,fs{
         wr = smk("pend3", str_int(npend))
         wr = smk("newrow_rows", str_int(nrows))
         wr = smk("newrow_marks", dset)
-        wr = smk("newrow_sql", lattice.nth(pend, npend - 1))
+        wr = smk("newrow_sql", ide.nth(pend, npend - 1))
       }
       ?n==1151{ inj = "click:rtab.0" }
       ?n==1152{ inj = "click:h.1" }
@@ -1977,7 +1982,7 @@ f/main()>U/io,fs{
         wr = smk("sort_rows", str_int(nrows))
         wr = smk("sort_marks", dset)
         wr = smk("sort_sc", sc)
-        wr = smk("sort_last", lattice.nth(tsv, nrows + 1))
+        wr = smk("sort_last", ide.nth(tsv, nrows + 1))
         inj = "click:pend.undo"
       }
       ?n==1157{
@@ -2173,27 +2178,27 @@ f/main()>U/io,fs{
         inj = "click:tabpin"
       }
       ?n==1430{
-        wr = smk("tabpin", lattice.part(tpn, ",", 0))
+        wr = smk("tabpin", ide.part(tpn, ",", 0))
         inj = "click:tabpin"
       }
       ?n==1434{
-        wr = smk("tabunpin", lattice.part(tpn, ",", 0))
+        wr = smk("tabunpin", ide.part(tpn, ",", 0))
         inj = "click:bp.tabname"
       }
       ?n==1438{ r = gui.send(gui.edit_set(gui.begin(), "cellv", "Orders")) }
       ?n==1440{ inj = "click:cellok" }
       ?n==1446{
-        wr = smk("tabname", lattice.part(tnm, ";", 0))
+        wr = smk("tabname", ide.part(tnm, ";", 0))
         r = gui.send(gui.snapshot(gui.begin(), cv, str_concat(smoke, "_tabs.png")))
         inj = "click:tfcycle"
       }
       ?n==1454{ inj = "click:tfcycle" }
       ?n==1462{
-        wr = smk("typef_views", lattice.trim_nl(read_file_soft(env_get("ZAP_STUDIO_TYPEF"))))
+        wr = smk("typef_views", ide.trim_nl(read_file_soft(env_get("ZAP_STUDIO_TYPEF"))))
         inj = "click:tfcycle"
       }
       ?n==1470{
-        wr = smk("typef_all", lattice.trim_nl(read_file_soft(env_get("ZAP_STUDIO_TYPEF"))))
+        wr = smk("typef_all", ide.trim_nl(read_file_soft(env_get("ZAP_STUDIO_TYPEF"))))
         r = gui.send(gui.edit_set(gui.begin(), "sql", "select id, total from orders;"))
         inj = "click:run"
       }
@@ -2241,11 +2246,11 @@ f/main()>U/io,fs{
       }
       /// ---- migrated DBA surface: structure / ALTER / DROP, create form, explorer, connections, bookmarks, cells, sync, persona ----
       ?n==1572{
-        smp = lattice.jump("users")
+        smp = ide.jump("users")
         wr = smk("jump_path", smp)
-        tree = lattice.reveal(tree, smp)
-        nt = lattice.nlines(tree)
-        tsel = lattice.row_of(tree, smp)
+        tree = ide.reveal(tree, smp)
+        nt = ide.nlines(tree)
+        tsel = ide.row_of(tree, smp)
         dirty = 1
       }
       ?n==1576{
@@ -2281,7 +2286,7 @@ f/main()>U/io,fs{
       ?n==1600{ inj = "click:cellok" }
       ?n==1614{
         sv = "0"
-        ?str_contains(lattice.columns(smp), "note"){ sv = "1" }
+        ?str_contains(ide.columns(smp), "note"){ sv = "1" }
         wr = smk("alter_add", sv)
         inj = "click:xs.rencol"
       }
@@ -2289,7 +2294,7 @@ f/main()>U/io,fs{
       ?n==1620{ inj = "click:cellok" }
       ?n==1634{
         sv = "0"
-        ?str_contains(lattice.columns(smp), "memo"){ sv = "1" }
+        ?str_contains(ide.columns(smp), "memo"){ sv = "1" }
         wr = smk("alter_rename", sv)
         inj = "click:xs.dropcol"
       }
@@ -2302,7 +2307,7 @@ f/main()>U/io,fs{
       }
       ?n==1660{
         sv = "0"
-        ?str_contains(lattice.columns(smp), "memo")==0{ sv = "1" }
+        ?str_contains(ide.columns(smp), "memo")==0{ sv = "1" }
         wr = smk("alter_drop", sv)
         inj = "click:xs.trunc"
       }
@@ -2324,20 +2329,20 @@ f/main()>U/io,fs{
         ?str_contains(tmpv, "REFERENCES public.users (id)"){ sv = "1" }
         wr = smk("cf_fk", sv)
         wr = smk("cf_sql", cfsql)
-        wr = smk("cf_cols", str_int(lattice.nlines(cfc)))
+        wr = smk("cf_cols", str_int(ide.nlines(cfc)))
         inj = "click:cfrun"
       }
       ?n==1704{
         sv = "0"
-        ?str_contains(lattice.columns("main.main.smoke_t"), "col3"){ sv = "1" }
+        ?str_contains(ide.columns("main.main.smoke_t"), "col3"){ sv = "1" }
         wr = smk("cf_created", sv)
         smp = "main.main.smoke_t"
         inj = "click:refresh"
       }
       ?n==1714{
-        tree = lattice.reveal(tree, smp)
-        nt = lattice.nlines(tree)
-        tsel = lattice.row_of(tree, smp)
+        tree = ide.reveal(tree, smp)
+        nt = ide.nlines(tree)
+        tsel = ide.row_of(tree, smp)
         dirty = 1
       }
       ?n==1718{ inj = "click:xs.droptbl" }
@@ -2347,12 +2352,12 @@ f/main()>U/io,fs{
       }
       ?n==1738{
         sv = "0"
-        ?str_len(lattice.columns(smp))==0{ sv = "1" }
+        ?str_len(ide.columns(smp))==0{ sv = "1" }
         wr = smk("droptbl", sv)
-        smp = lattice.jump("users")
-        tree = lattice.reveal(tree, smp)
-        nt = lattice.nlines(tree)
-        tsel = lattice.row_of(tree, smp)
+        smp = ide.jump("users")
+        tree = ide.reveal(tree, smp)
+        nt = ide.nlines(tree)
+        tsel = ide.row_of(tree, smp)
         dirty = 1
         inj = "click:bp.cmpdata"
       }
@@ -2361,13 +2366,13 @@ f/main()>U/io,fs{
       ?n==1762{
         sv = "0"
         ?nrows==1{
-          ?str_contains(lattice.nth(tsv, 2), "="){ sv = "1" }
+          ?str_contains(ide.nth(tsv, 2), "="){ sv = "1" }
         }
         wr = smk("data_compare", sv)
         inj = "click:sysobj"
       }
       ?n==1766{
-        wr = smk("sysobj", lattice.sysobj_get())
+        wr = smk("sysobj", ide.sysobj_get())
         inj = "click:sysobj"
       }
       ?n==1772{ inj = "click:collapseo" }
@@ -2382,7 +2387,7 @@ f/main()>U/io,fs{
       }
       ?n==1788{
         wr = smk("jump_left", left)
-        wr = smk("jump_sel", lattice.part(lattice.nth(tree, tsel), "|", 3))
+        wr = smk("jump_sel", ide.part(ide.nth(tree, tsel), "|", 3))
         inj = "click:cdup"
       }
       ?n==1794{
@@ -2405,12 +2410,12 @@ f/main()>U/io,fs{
       ?n==1828{ r = gui.send(gui.edit_set(gui.begin(), "cellv", "select 42 as answer")) }
       ?n==1830{ inj = "click:cellok" }
       ?n==1836{
-        wr = smk("bm_edit", lattice.trim_nl(lattice.tool("bm_get 0")))
-        wr = smk("bm_n", str_int(lattice.nlines(lattice.trim_nl(lattice.tool("bm_list")))))
+        wr = smk("bm_edit", ide.trim_nl(ide.tool("bm_get 0")))
+        wr = smk("bm_n", str_int(ide.nlines(ide.trim_nl(ide.tool("bm_list")))))
         inj = "click:bmdel.0"
       }
       ?n==1842{
-        wr = smk("bm_del", str_int(lattice.nlines(lattice.trim_nl(lattice.tool("bm_list")))))
+        wr = smk("bm_del", str_int(ide.nlines(ide.trim_nl(ide.tool("bm_list")))))
         r = gui.send(gui.edit_set(gui.begin(), "sql", "select 1 as a, '{\"k\":[1,2]}' as j;"))
         inj = "click:run"
       }
@@ -2438,7 +2443,7 @@ f/main()>U/io,fs{
         inj = "click:persona.reload"
       }
       ?n==1908{
-        wr = smk("persona", lattice.kv(pers, "confirm_destructive_ddl"))
+        wr = smk("persona", ide.kv(pers, "confirm_destructive_ddl"))
         inj = "click:tx.begin"
       }
       ?n==1914{
@@ -2451,7 +2456,7 @@ f/main()>U/io,fs{
       }
       ?n==1922{ inj = "click:tx.rollback" }
       ?n==1928{
-        wr = smk("theme_user", str_int(lattice.nlines(lattice.trim_nl(lattice.tool("theme_list")))))
+        wr = smk("theme_user", str_int(ide.nlines(ide.trim_nl(ide.tool("theme_list")))))
         inj = "click:theme.mine"
       }
       ?n==1934{
@@ -2510,7 +2515,7 @@ f/main()>U/io,fs{
       }
       ?n==2010{ wr = smk("chart_vcol", str_int((ck / 8) - ((ck / 8) / 32) * 32)) }
       ?n==2011{ wr = smk("frames", str_int(nfr)) }
-      ?n==2012{ wr = lattice.conn_save("bqx|bigquery|proj||||||") }
+      ?n==2012{ wr = ide.conn_save("bqx|bigquery|proj||||||") }
       ?n==2014{ inj = "click:cnuse.bqx" }
       ?n==2024{ inj = "click:oauth.open" }
       ?n==2030{
@@ -2594,7 +2599,7 @@ f/main()>U/io,fs{
         ?ev=="none"{
           ?jb==1{
             ?i==0{
-              ?lattice.job_poll()=="done"{ jdone = 1 }
+              ?ide.job_poll()=="done"{ jdone = 1 }
             }
           }
           ?har==1{
@@ -2620,7 +2625,7 @@ f/main()>U/io,fs{
         ?kl==1{
           chj = 0
           ?str_len(chd)>0{
-            tmpv = lattice.km_get(kmall, str_concat("key:", str_concat(chd, str_concat(" ", kyn))))
+            tmpv = ide.km_get(kmall, str_concat("key:", str_concat(chd, str_concat(" ", kyn))))
             chd = ""
             chj = 1
             left = "chord not bound"
@@ -2634,7 +2639,7 @@ f/main()>U/io,fs{
             dirty = 1
           }
           ?chj==0{
-            ?lattice.km_prefix(kmall, kyn)==1{
+            ?ide.km_prefix(kmall, kyn)==1{
               chd = (kyn)
               left = str_concat("chord ", str_concat(kyn, " ... (press the second key)"))
               okk = 1
@@ -2644,7 +2649,7 @@ f/main()>U/io,fs{
             }
           }
           ?chj==0{
-            tmpv = lattice.km_get(kmall, ev)
+            tmpv = ide.km_get(kmall, ev)
             ?str_len(tmpv)>0{ ev = (tmpv) }
           }
         }
@@ -2710,7 +2715,7 @@ f/main()>U/io,fs{
       ?str_slice(ev, 0, 10)=="click:tab."{ act = 11 }
       ?str_slice(ev, 0, 11)=="click:tabx."{
         act = 13
-        ?lattice.part(tpn, ",", json_parse(str_slice(ev, 11, str_len(ev))))=="1"{
+        ?ide.part(tpn, ",", json_parse(str_slice(ev, 11, str_len(ev))))=="1"{
           act = 0
           left = "pinned tab: unpin it first (palette: Tab: pin / unpin)"
           okk = 0
@@ -2844,7 +2849,7 @@ f/main()>U/io,fs{
         }
       }
       ?ev=="click:rtab.2"{
-        hist = lattice.hist_list()
+        hist = ide.hist_list()
         rtab = 2
         dirty = 1
       }
@@ -2859,7 +2864,7 @@ f/main()>U/io,fs{
       ?str_slice(ev, 0, 1)=="k"{
         ?str_slice(ov, 0, 1)=="p"{
           ?ev=="key:Down"{
-            ?acsel<(lattice.nlines(acl) - 1){ acsel = (acsel + 1) }
+            ?acsel<(ide.nlines(acl) - 1){ acsel = (acsel + 1) }
             dirty = 1
           }
           ?ev=="key:Up"{
@@ -2876,7 +2881,7 @@ f/main()>U/io,fs{
         }
         ?str_slice(ov, 0, 1)=="a"{
           ?ev=="key:Down"{
-            ?acsel<(lattice.nlines(acl) - 1){ acsel = (acsel + 1) }
+            ?acsel<(ide.nlines(acl) - 1){ acsel = (acsel + 1) }
             dirty = 1
           }
           ?ev=="key:Up"{
@@ -2917,22 +2922,22 @@ f/main()>U/io,fs{
 
       /// connect / refresh: ping, then the root node + databases
       ?act==1{
-        drvn = lattice.drv()
+        drvn = ide.drv()
         dn2 = (ep)
-        ?drvn!="lattice"{ dn2 = lattice.conn_active() }
-        crole = lattice.trim_nl(lattice.run("conn_role"))
+        ?drvn!="lattice"{ dn2 = ide.conn_active() }
+        crole = ide.trim_nl(ide.run("conn_role"))
         ?crole=="viewer"{ ro = 1 }
-        out = lattice.ping()
-        ok = lattice.is_ok(out)
+        out = ide.ping()
+        ok = ide.is_ok(out)
         tree = ""
         nt = 0
         tsel = 0 - 1
         ?ok==1{
           conn = 1
           chip = str_concat(drvn, str_concat("  ", dn2))
-          kids = lattice.children("c", "root", 1)
-          tree = lattice.joinl(str_concat("0|c|", str_concat(dn2, "|root|1|")), kids)
-          nt = lattice.nlines(tree)
+          kids = ide.children("c", "root", 1)
+          tree = ide.joinl(str_concat("0|c|", str_concat(dn2, "|root|1|")), kids)
+          nt = ide.nlines(tree)
           left = str_concat("connected  ", dn2)
           okk = 1
         }
@@ -2948,11 +2953,11 @@ f/main()>U/io,fs{
       ?act==50{
         act = 0
         cmsg = ""
-        cl = lattice.conn_rows()
+        cl = ide.conn_rows()
         csel = 0
         c2 = 0
-        @c2<lattice.nlines(cl){
-          ?lattice.part(lattice.nth(cl, c2), "|", 7)=="1"{ csel = (c2) }
+        @c2<ide.nlines(cl){
+          ?ide.part(ide.nth(cl, c2), "|", 7)=="1"{ csel = (c2) }
           c2 = c2 + 1
         }
         ev = str_concat("click:cn.", str_int(csel))
@@ -2962,16 +2967,16 @@ f/main()>U/io,fs{
       }
       ?act==51{
         csel = json_parse(str_slice(ev, 9, str_len(ev)))
-        ln = lattice.nth(cl, csel)
-        cdrv = lattice.drv_index(lattice.part(ln, "|", 1))
-        r = gui.send(gui.edit_set(gui.begin(), "cf_name", lattice.part(ln, "|", 0)))
-        r = gui.send(gui.edit_set(gui.begin(), "cf_host", lattice.part(ln, "|", 2)))
-        r = gui.send(gui.edit_set(gui.begin(), "cf_port", lattice.part(ln, "|", 3)))
-        r = gui.send(gui.edit_set(gui.begin(), "cf_db", lattice.part(ln, "|", 4)))
-        r = gui.send(gui.edit_set(gui.begin(), "cf_user", lattice.part(ln, "|", 5)))
+        ln = ide.nth(cl, csel)
+        cdrv = ide.drv_index(ide.part(ln, "|", 1))
+        r = gui.send(gui.edit_set(gui.begin(), "cf_name", ide.part(ln, "|", 0)))
+        r = gui.send(gui.edit_set(gui.begin(), "cf_host", ide.part(ln, "|", 2)))
+        r = gui.send(gui.edit_set(gui.begin(), "cf_port", ide.part(ln, "|", 3)))
+        r = gui.send(gui.edit_set(gui.begin(), "cf_db", ide.part(ln, "|", 4)))
+        r = gui.send(gui.edit_set(gui.begin(), "cf_user", ide.part(ln, "|", 5)))
         r = gui.send(gui.edit_set(gui.begin(), "cf_pass", ""))
-        r = gui.send(gui.edit_set(gui.begin(), "cf_file", lattice.part(ln, "|", 6)))
-        copts = lattice.part(ln, "|", 8)
+        r = gui.send(gui.edit_set(gui.begin(), "cf_file", ide.part(ln, "|", 6)))
+        copts = ide.part(ln, "|", 8)
         ctls = zcore.idx_of(zcore.tls_modes(), zcore.opt_get(copts, "tls"))
         crl = zcore.idx_of(zcore.roles(), zcore.opt_get(copts, "role"))
         r = gui.send(gui.edit_set(gui.begin(), "cf_ssh", zcore.opt_get(copts, "ssh")))
@@ -3004,7 +3009,7 @@ f/main()>U/io,fs{
       }
       ?act==54{
         cdrv = json_parse(str_slice(ev, 9, str_len(ev)))
-        r = gui.send(gui.edit_set(gui.begin(), "cf_port", lattice.default_port(lattice.nth(lattice.drivers(), cdrv))))
+        r = gui.send(gui.edit_set(gui.begin(), "cf_port", ide.default_port(ide.nth(ide.drivers(), cdrv))))
         dirty = 1
       }
       ?act==55{
@@ -3016,7 +3021,7 @@ f/main()>U/io,fs{
       ?act>55{
         ?act<61{
           /// form -> record (name|driver|host|port|db|user|password|file)
-          rec = lattice.nth(lattice.drivers(), cdrv)
+          rec = ide.nth(ide.drivers(), cdrv)
           r = gui.send(gui.edit_get(gui.begin(), "cf_name"))
           rec = str_concat(gui.cell(0), str_concat("|", rec))
           r = gui.send(gui.edit_get(gui.begin(), "cf_host"))
@@ -3050,21 +3055,21 @@ f/main()>U/io,fs{
         dirty = 1
       }
       ?act==56{
-        out = lattice.conn_test(rec)
-        ?lattice.is_ok(out)==1{ cmsg = "Connection OK" }
-        ?lattice.is_ok(out)==0{ cmsg = str_slice(out, 0, 160) }
+        out = ide.conn_test(rec)
+        ?ide.is_ok(out)==1{ cmsg = "Connection OK" }
+        ?ide.is_ok(out)==0{ cmsg = str_slice(out, 0, 160) }
       }
       ?act==57{
         ?csel==0{ cmsg = "The built-in entry cannot be edited." }
         ?csel!=0{
-          ?str_len(lattice.part(rec, "|", 0))==0{ cmsg = "Name is required." }
-          ?str_len(lattice.part(rec, "|", 0))>0{
-            wr = lattice.conn_save(rec)
+          ?str_len(ide.part(rec, "|", 0))==0{ cmsg = "Name is required." }
+          ?str_len(ide.part(rec, "|", 0))>0{
+            wr = ide.conn_save(rec)
             cmsg = "Saved."
-            cl = lattice.conn_rows()
+            cl = ide.conn_rows()
             c2 = 0
-            @c2<lattice.nlines(cl){
-              ?lattice.part(lattice.nth(cl, c2), "|", 0)==lattice.part(rec, "|", 0){ csel = (c2) }
+            @c2<ide.nlines(cl){
+              ?ide.part(ide.nth(cl, c2), "|", 0)==ide.part(rec, "|", 0){ csel = (c2) }
               c2 = c2 + 1
             }
           }
@@ -3072,8 +3077,8 @@ f/main()>U/io,fs{
       }
       ?act==58{
         ?csel>0{
-          wr = lattice.conn_del(lattice.part(lattice.nth(cl, csel), "|", 0))
-          cl = lattice.conn_rows()
+          wr = ide.conn_del(ide.part(ide.nth(cl, csel), "|", 0))
+          cl = ide.conn_rows()
           csel = 0
           cmsg = "Deleted."
         }
@@ -3085,16 +3090,16 @@ f/main()>U/io,fs{
       ?act==60{
         /// connect: save the form when it is a saved / new entry, make it active, close, then reconnect
         wr = ""
-        nm2 = lattice.part(rec, "|", 0)
+        nm2 = ide.part(rec, "|", 0)
         ?csel==0{
-          wr = lattice.conn_use("-")
+          wr = ide.conn_use("-")
           nm2 = "-"
         }
         ?csel!=0{
           ?str_len(nm2)==0{ cmsg = "Name is required." }
           ?str_len(nm2)>0{
-            wr = lattice.conn_save(rec)
-            wr = lattice.conn_use(nm2)
+            wr = ide.conn_save(rec)
+            wr = ide.conn_use(nm2)
           }
         }
         ?str_len(nm2)>0{
@@ -3104,7 +3109,7 @@ f/main()>U/io,fs{
         dirty = 1
       }
       ?act==70{
-        body = lattice.snip_get(str_slice(ev, 11, str_len(ev)))
+        body = ide.snip_get(str_slice(ev, 11, str_len(ev)))
         r = gui.send(gui.edit_insert(gui.begin(), "sql", str_concat("\n", body)))
         r = gui.send(gui.focus(gui.begin(), cv, "sql"))
         left = str_concat("snippet inserted: ", str_slice(ev, 11, str_len(ev)))
@@ -3122,9 +3127,9 @@ f/main()>U/io,fs{
         r = gui.send(gui.file_open(gui.begin(), "Import CSV"))
         path = gui.cell(0)
         ?str_len(path)>0{
-          nm2 = lattice.part(path, "/", lattice.nparts(path, "/") - 1)
-          ?lattice.index_of(nm2, ".")>0{ nm2 = str_slice(nm2, 0, lattice.index_of(nm2, ".")) }
-          body = lattice.import_csv(path, nm2)
+          nm2 = ide.part(path, "/", ide.nparts(path, "/") - 1)
+          ?ide.index_of(nm2, ".")>0{ nm2 = str_slice(nm2, 0, ide.index_of(nm2, ".")) }
+          body = ide.import_csv(path, nm2)
           r = gui.send(gui.edit_set(gui.begin(), "sql", body))
           left = str_concat("CSV converted to SQL for table ", nm2)
           okk = 1
@@ -3132,7 +3137,7 @@ f/main()>U/io,fs{
         dirty = 1
       }
       ?act==73{
-        nm2 = lattice.dg_import()
+        nm2 = ide.dg_import()
         left = str_concat("DataGrip connections imported: ", nm2)
         okk = 1
         dirty = 1
@@ -3141,7 +3146,7 @@ f/main()>U/io,fs{
         r = gui.send(gui.file_save(gui.begin(), "Export audit log as"))
         path = gui.cell(0)
         ?str_len(path)>0{
-          nm2 = lattice.audit_export(path)
+          nm2 = ide.audit_export(path)
           left = str_concat("audit log exported (", str_concat(nm2, " statements)"))
           okk = 1
         }
@@ -3151,10 +3156,10 @@ f/main()>U/io,fs{
         kd = ""
         path = ""
         ?idx>=0{
-          ln = lattice.nth(tree, idx)
-          kd = lattice.part(ln, "|", 1)
-          path = lattice.part(ln, "|", 3)
-          ?kd=="t"{ path = str_slice(path, 0, str_len(path) - str_len(lattice.part(path, ".", lattice.nparts(path, ".") - 1)) - 1) }
+          ln = ide.nth(tree, idx)
+          kd = ide.part(ln, "|", 1)
+          path = ide.part(ln, "|", 3)
+          ?kd=="t"{ path = str_slice(path, 0, str_len(path) - str_len(ide.part(path, ".", ide.nparts(path, ".") - 1)) - 1) }
         }
         ?kd!="s"{
           ?kd!="t"{
@@ -3164,7 +3169,7 @@ f/main()>U/io,fs{
           }
         }
         ?str_len(path)>0{
-          erm = lattice.er(path)
+          erm = ide.er(path)
           rtab = 4
           left = str_concat("ER diagram of ", path)
           okk = 1
@@ -3174,16 +3179,16 @@ f/main()>U/io,fs{
       ?act==80{
         tmpv = str_slice(ev, 6, str_len(ev))
         body = ""
-        ?tmpv=="gitst"{ body = lattice.tool("git_status") }
-        ?tmpv=="gitdiff"{ body = lattice.tool("git_diff") }
-        ?tmpv=="gitlog"{ body = lattice.tool("git_log") }
-        ?tmpv=="gitadd"{ body = lattice.tool("git_stage_all") }
-        ?tmpv=="gitreset"{ body = lattice.tool("git_unstage_all") }
-        ?tmpv=="gitpull"{ body = lattice.tool("git_pull") }
-        ?tmpv=="gitpush"{ body = lattice.tool("git_push") }
+        ?tmpv=="gitst"{ body = ide.tool("git_status") }
+        ?tmpv=="gitdiff"{ body = ide.tool("git_diff") }
+        ?tmpv=="gitlog"{ body = ide.tool("git_log") }
+        ?tmpv=="gitadd"{ body = ide.tool("git_stage_all") }
+        ?tmpv=="gitreset"{ body = ide.tool("git_unstage_all") }
+        ?tmpv=="gitpull"{ body = ide.tool("git_pull") }
+        ?tmpv=="gitpush"{ body = ide.tool("git_push") }
         ?tmpv=="gitblame"{
           ?str_len(curf)==0{ body = "Open or save a file first: blame works on the current file." }
-          ?str_len(curf)>0{ body = lattice.tools_text("git_blame", curf) }
+          ?str_len(curf)>0{ body = ide.tools_text("git_blame", curf) }
         }
         r = gui.send(gui.edit_set(gui.begin(), "out", body))
         left = str_concat("git: ", tmpv)
@@ -3199,7 +3204,7 @@ f/main()>U/io,fs{
         dirty = 1
       }
       ?act==82{
-        body = lattice.tool(str_concat("git_checkout ", str_slice(ev, 12, str_len(ev))))
+        body = ide.tool(str_concat("git_checkout ", str_slice(ev, 12, str_len(ev))))
         r = gui.send(gui.edit_set(gui.begin(), "out", body))
         left = str_concat("checkout ", str_slice(ev, 12, str_len(ev)))
         okk = 1
@@ -3221,16 +3226,16 @@ f/main()>U/io,fs{
         dirty = 1
       }
       ?act==85{
-        tmpv = lattice.tool("term_here")
-        ?str_slice(ev, 0, 12)=="click:agent."{ tmpv = lattice.tool(str_concat("agent_launch ", str_slice(ev, 12, str_len(ev)))) }
-        ?str_slice(ev, 0, 11)=="click:sess."{ tmpv = lattice.tool(str_concat("sess_launch ", str_slice(ev, 11, str_len(ev)))) }
+        tmpv = ide.tool("term_here")
+        ?str_slice(ev, 0, 12)=="click:agent."{ tmpv = ide.tool(str_concat("agent_launch ", str_slice(ev, 12, str_len(ev)))) }
+        ?str_slice(ev, 0, 11)=="click:sess."{ tmpv = ide.tool(str_concat("sess_launch ", str_slice(ev, 11, str_len(ev)))) }
         left = tmpv
         okk = 1
         dirty = 1
       }
       ?act==86{
-        body = lattice.tool(str_concat("plugin_run ", str_concat(str_slice(ev, 11, str_len(ev)), " none 1")))
-        ?str_len(curf)>0{ body = lattice.tool(str_concat("plugin_run ", str_concat(str_slice(ev, 11, str_len(ev)), str_concat(" ", str_concat(curf, " 1"))))) }
+        body = ide.tool(str_concat("plugin_run ", str_concat(str_slice(ev, 11, str_len(ev)), " none 1")))
+        ?str_len(curf)>0{ body = ide.tool(str_concat("plugin_run ", str_concat(str_slice(ev, 11, str_len(ev)), str_concat(" ", str_concat(curf, " 1"))))) }
         r = gui.send(gui.edit_set(gui.begin(), "out", body))
         left = str_concat("plugin ", str_slice(ev, 11, str_len(ev)))
         okk = 1
@@ -3240,13 +3245,13 @@ f/main()>U/io,fs{
       ?act==87{
         path = str_slice(ev, 11, str_len(ev))
         ?str_slice(path, 0, 1)!="/"{
-          ?str_len(proot)==0{ proot = lattice.trim_nl(lattice.tool("root")) }
+          ?str_len(proot)==0{ proot = ide.trim_nl(ide.tool("root")) }
           path = str_concat(proot, str_concat("/", path))
         }
         body = read_file_soft(path)
         r = gui.send(gui.edit_set(gui.begin(), "sql", body))
         curf = (path)
-        wr = lattice.tools_text("recent_add", path)
+        wr = ide.tools_text("recent_add", path)
         left = str_concat("opened ", path)
         okk = 1
         dirty = 1
@@ -3254,11 +3259,11 @@ f/main()>U/io,fs{
       ?act==88{
         ?ev=="click:bmadd"{
           r = gui.send(gui.edit_get(gui.begin(), "sql"))
-          wr = lattice.tools_text("bm_add", gui.cell(0))
+          wr = ide.tools_text("bm_add", gui.cell(0))
           left = "bookmarked the current query"
         }
         ?ev!="click:bmadd"{
-          body = lattice.tool(str_concat("bm_get ", str_slice(ev, 9, str_len(ev))))
+          body = ide.tool(str_concat("bm_get ", str_slice(ev, 9, str_len(ev))))
           r = gui.send(gui.edit_set(gui.begin(), "sql", body))
           left = "bookmark loaded"
         }
@@ -3275,7 +3280,7 @@ f/main()>U/io,fs{
       }
       ?act==90{
         tmpv = str_slice(ev, 8, str_len(ev))
-        body = lattice.bridge_do(tmpv, "", curf)
+        body = ide.bridge_do(tmpv, "", curf)
         ?tmpv=="nvbuf"{
           r = gui.send(gui.edit_set(gui.begin(), "sql", body))
           body = "Neovim buffer loaded into the editor"
@@ -3288,8 +3293,8 @@ f/main()>U/io,fs{
       }
       ?act==91{
         tmpv = str_slice(ev, 9, str_len(ev))
-        pm = lattice.pm_num(tmpv)
-        ov = str_concat("e|420|150|", lattice.pm_label(tmpv))
+        pm = ide.pm_num(tmpv)
+        ov = str_concat("e|420|150|", ide.pm_label(tmpv))
         r = gui.send(gui.edit_set(gui.begin(), "cellv", ""))
         r = gui.send(gui.focus(gui.begin(), cv, "cellv"))
         dirty = 1
@@ -3303,14 +3308,14 @@ f/main()>U/io,fs{
         dirty = 1
       }
       ?act==93{
-        r = gui.send(gui.edit_set(gui.begin(), "out", lattice.help_text()))
+        r = gui.send(gui.edit_set(gui.begin(), "out", ide.help_text()))
         left = "help"
         okk = 1
         rtab = 5
         dirty = 1
       }
       ?act==95{
-        body = lattice.tool(str_concat("query_get ", str_slice(ev, 8, str_len(ev))))
+        body = ide.tool(str_concat("query_get ", str_slice(ev, 8, str_len(ev))))
         r = gui.send(gui.edit_set(gui.begin(), "sql", str_concat(body, "\n")))
         left = str_concat("loaded query ", str_slice(ev, 8, str_len(ev)))
         okk = 1
@@ -3319,20 +3324,20 @@ f/main()>U/io,fs{
       ?act==96{
         tmpv = str_slice(ev, 10, str_len(ev))
         body = ""
-        ?tmpv=="status"{ body = lattice.tool("mig_status") }
+        ?tmpv=="status"{ body = ide.tool("mig_status") }
         ?tmpv!="status"{
-          mp = lattice.trim_nl(lattice.tool("mig_latest"))
+          mp = ide.trim_nl(ide.tool("mig_latest"))
           ?str_len(mp)==0{ body = "No migrations yet: save the current query with Migration: save." }
           ?str_len(mp)>0{
             mb = read_file_soft(mp)
             ?tmpv=="dry"{
-              out = lattice.exec_rb(mb)
-              body = str_concat("dry run (rolled back): ", str_concat(mp, str_concat("\n", lattice.pretty(out))))
+              out = ide.exec_rb(mb)
+              body = str_concat("dry run (rolled back): ", str_concat(mp, str_concat("\n", ide.pretty(out))))
             }
             ?tmpv=="apply"{
-              out = lattice.exec_txn(mb)
-              body = str_concat("apply (transaction): ", str_concat(mp, str_concat("\n", lattice.pretty(out))))
-              ?lattice.is_ok(out)==1{ body = lattice.joinl(body, lattice.tool(str_concat("mig_mark ", mp))) }
+              out = ide.exec_txn(mb)
+              body = str_concat("apply (transaction): ", str_concat(mp, str_concat("\n", ide.pretty(out))))
+              ?ide.is_ok(out)==1{ body = ide.joinl(body, ide.tool(str_concat("mig_mark ", mp))) }
             }
           }
         }
@@ -3350,11 +3355,11 @@ f/main()>U/io,fs{
       }
       ?act==102{
         tmpv = str_slice(ev, 9, str_len(ev))
-        body = lattice.run(str_concat("tx_", tmpv))
+        body = ide.run(str_concat("tx_", tmpv))
         txm = 0
-        ?lattice.trim_nl(lattice.run("tx_state"))=="manual"{ txm = 1 }
+        ?ide.trim_nl(ide.run("tx_state"))=="manual"{ txm = 1 }
         r = gui.send(gui.edit_set(gui.begin(), "out", body))
-        left = lattice.nth(body, 0)
+        left = ide.nth(body, 0)
         okk = 1
         rtab = 5
         dirty = 1
@@ -3377,14 +3382,14 @@ f/main()>U/io,fs{
           ?tmpv=="undo"{
             ?npend>0{
               tsv = zcore.pg_undo_last(tsv, pgrid)
-              ?lattice.part(lattice.nth(pgrid, lattice.nlines(pgrid) - 1), "\t", 0)=="i"{ pnew = zcore.drop_last(pnew) }
+              ?ide.part(ide.nth(pgrid, ide.nlines(pgrid) - 1), "\t", 0)=="i"{ pnew = zcore.drop_last(pnew) }
               pgrid = zcore.drop_last(pgrid)
               dset = zcore.pg_marks(tsv, pgrid)
-              nrows = (lattice.nlines(lattice.trim_nl(tsv)) - 2)
+              nrows = (ide.nlines(ide.trim_nl(tsv)) - 2)
               ?nrows<0{ nrows = 0 }
               ?gsel>=nrows{ gsel = nrows - 1 }
               pend = zcore.drop_last(pend)
-              npend = lattice.nlines(pend)
+              npend = ide.nlines(pend)
               ?str_len(pend)==0{ npend = 0 }
               body = "Last pending change removed; the grid shows the previous value again."
             }
@@ -3392,17 +3397,17 @@ f/main()>U/io,fs{
             left = str_concat(str_int(npend), " pending")
           }
           ?tmpv=="paste"{
-            tbl = lattice.table_of(sqlq)
+            tbl = ide.table_of(sqlq)
             r = gui.send(gui.clipboard_get(gui.begin()))
-            body = zcore.paste_inserts(tbl, lattice.nth(tsv, 0), gui.cell(0))
+            body = zcore.paste_inserts(tbl, ide.nth(tsv, 0), gui.cell(0))
             ?str_len(tbl)==0{ body = "Run a SELECT on a table first: the clipboard rows are inserted into that table." }
             ?str_len(tbl)>0{
               ?str_len(body)>0{
-                pend = lattice.joinl(pend, body)
-                pgrid = lattice.joinl(pgrid, zcore.pg_dashes(lattice.nlines(body)))
-                npend = lattice.nlines(pend)
+                pend = ide.joinl(pend, body)
+                pgrid = ide.joinl(pgrid, zcore.pg_dashes(ide.nlines(body)))
+                npend = ide.nlines(pend)
               }
-              body = lattice.joinl(str_concat("staged from clipboard: ", str_int(lattice.nlines(body))), body)
+              body = ide.joinl(str_concat("staged from clipboard: ", str_int(ide.nlines(body))), body)
             }
             left = str_concat(str_int(npend), " pending")
           }
@@ -3411,7 +3416,7 @@ f/main()>U/io,fs{
             pgrid = ""
             pnew = ""
             dset = "|"
-            nrows = (lattice.nlines(lattice.trim_nl(tsv)) - 2)
+            nrows = (ide.nlines(ide.trim_nl(tsv)) - 2)
             ?nrows<0{ nrows = 0 }
             ?gsel>=nrows{ gsel = nrows - 1 }
             pend = ""
@@ -3422,9 +3427,9 @@ f/main()>U/io,fs{
           ?tmpv=="apply"{
             ?npend==0{ body = "No pending changes." }
             ?npend>0{
-              out = lattice.exec_txn(pend)
-              body = lattice.pretty(out)
-              ?lattice.is_ok(out)==1{
+              out = ide.exec_txn(pend)
+              body = ide.pretty(out)
+              ?ide.is_ok(out)==1{
                 left = str_concat("applied ", str_concat(str_int(npend), " changes in one transaction"))
                 pend = ""
                 pgrid = ""
@@ -3433,7 +3438,7 @@ f/main()>U/io,fs{
                 npend = 0
                 okk = 1
               }
-              ?lattice.is_ok(out)==0{
+              ?ide.is_ok(out)==0{
                 left = "apply failed: nothing was written, changes stay pending"
                 okk = 0
               }
@@ -3449,10 +3454,10 @@ f/main()>U/io,fs{
         body = ""
         tbp = ""
         ?tsel>=0{
-          ln = lattice.nth(tree, tsel)
-          ?lattice.part(ln, "|", 1)=="t"{ tbp = lattice.part(ln, "|", 3) }
+          ln = ide.nth(tree, tsel)
+          ?ide.part(ln, "|", 1)=="t"{ tbp = ide.part(ln, "|", 3) }
         }
-        ?str_len(tbp)==0{ tbp = lattice.table_of(sqlq) }
+        ?str_len(tbp)==0{ tbp = ide.table_of(sqlq) }
         tgt = "out"
         ?tmpv=="quality"{ body = zcore.quality_strip(tsv) }
         ?tmpv=="cost"{
@@ -3484,21 +3489,21 @@ f/main()>U/io,fs{
           ?str_len(tbp)>0{
             pth = zcore.parent_of(tbp)
             ?str_len(pth)==0{ pth = zcore.default_schema(drvn) }
-            body = zcore.lineage(lattice.er(pth), zcore.last_of(tbp))
+            body = zcore.lineage(ide.er(pth), zcore.last_of(tbp))
           }
         }
         ?tmpv=="rust"{
           body = "select a table in the explorer (or run a SELECT on it) first"
-          ?str_len(tbp)>0{ body = zcore.codegen_struct("rust", zcore.last_of(tbp), lattice.trim_nl(lattice.run(str_concat("columns ", tbp)))) }
+          ?str_len(tbp)>0{ body = zcore.codegen_struct("rust", zcore.last_of(tbp), ide.trim_nl(ide.run(str_concat("columns ", tbp)))) }
         }
         ?tmpv=="ts"{
           body = "select a table in the explorer (or run a SELECT on it) first"
-          ?str_len(tbp)>0{ body = zcore.codegen_struct("ts", zcore.last_of(tbp), lattice.trim_nl(lattice.run(str_concat("columns ", tbp)))) }
+          ?str_len(tbp)>0{ body = zcore.codegen_struct("ts", zcore.last_of(tbp), ide.trim_nl(ide.run(str_concat("columns ", tbp)))) }
         }
         ?tmpv=="pin"{
           npins = npins + 1
-          pins = lattice.joinl(pins, str_concat("result ", str_concat(str_int(npins), str_concat("|", str_int(nrows)))))
-          body = lattice.joinl(str_concat("pinned result ", str_int(npins)), pins)
+          pins = ide.joinl(pins, str_concat("result ", str_concat(str_int(npins), str_concat("|", str_int(nrows)))))
+          body = ide.joinl(str_concat("pinned result ", str_int(npins)), pins)
         }
         ?tmpv=="fan"{ body = zcore.fanout_assert(pins) }
         ?tmpv=="tree"{ body = zcore.explain_tree(drvn, tsv) }
@@ -3511,14 +3516,14 @@ f/main()>U/io,fs{
         }
         ?tmpv=="diag"{
           r = gui.send(gui.edit_get(gui.begin(), "out"))
-          body = zcore.diagnose_pack(tbp, gui.cell(0), lattice.trim_nl(lattice.run(str_concat("columns ", tbp))), lattice.trim_nl(sh_eval("date -u")))
+          body = zcore.diagnose_pack(tbp, gui.cell(0), ide.trim_nl(ide.run(str_concat("columns ", tbp))), ide.utc())
         }
-        ?tmpv=="tlist"{ body = lattice.bridge("list") }
-        ?tmpv=="tclose"{ body = lattice.bridge("stop tun") }
+        ?tmpv=="tlist"{ body = ide.bridge("list") }
+        ?tmpv=="tclose"{ body = ide.bridge("stop tun") }
         ?str_len(body)==0{
           ?drvn=="lattice"{ body = "DBA views are not available for the lattice driver" }
           ?drvn!="lattice"{
-            body = lattice.run(str_concat("dba_sql ", tmpv))
+            body = ide.run(str_concat("dba_sql ", tmpv))
             hview = (tmpv)
             tgt = "sql"
             inj = "click:run"
@@ -3538,7 +3543,7 @@ f/main()>U/io,fs{
       }
       ?act==106{
         tmpv = "1"
-        ?lattice.part(tpn, ",", tact)=="1"{ tmpv = "0" }
+        ?ide.part(tpn, ",", tact)=="1"{ tmpv = "0" }
         tpn = zcore.slot_set(tpn, ",", tact, tmpv)
         left = "tab pinned"
         ?tmpv=="0"{ left = "tab unpinned" }
@@ -3551,7 +3556,7 @@ f/main()>U/io,fs{
         tmpv = "all"
         ?tview==1{ tmpv = "tables" }
         ?tview==2{ tmpv = "views" }
-        wr = lattice.tools_text("typef_set", tmpv)
+        wr = ide.tools_text("typef_set", tmpv)
         left = str_concat("explorer shows ", tmpv)
         okk = 1
         inj = "click:refresh"
@@ -3569,7 +3574,7 @@ f/main()>U/io,fs{
         dirty = 1
       }
       ?act==109{
-        wr = lattice.run("cache_clear")
+        wr = ide.run("cache_clear")
         left = "schema cache cleared"
         okk = 1
         dirty = 1
@@ -3600,7 +3605,7 @@ f/main()>U/io,fs{
         dirty = 1
       }
       ?act==99{
-        tbl = lattice.table_of(sqlq)
+        tbl = ide.table_of(sqlq)
         ?str_len(tbl)==0{ tbl = "table_name" }
         body = zcore.dump(tsv, tbl)
         r = gui.send(gui.clipboard_set(gui.begin(), body))
@@ -3610,7 +3615,7 @@ f/main()>U/io,fs{
       }
       ?act==100{
         tree = zcore.collapse_all(tree)
-        nt = lattice.nlines(tree)
+        nt = ide.nlines(tree)
         tsel = 0 - 1
         toff = 0
         left = "navigator collapsed"
@@ -3618,7 +3623,7 @@ f/main()>U/io,fs{
         dirty = 1
       }
       ?act==101{
-        tbl = lattice.table_of(sqlq)
+        tbl = ide.table_of(sqlq)
         ?str_len(tbl)==0{
           left = "run a SELECT on a table first (the filter applies to that table)"
           okk = 0
@@ -3637,14 +3642,14 @@ f/main()>U/io,fs{
         pairs = ""
         ?thm==1{ pairs = zui.light_pairs() }
         r = gui.send(gui.palette(gui.begin(), pairs))
-        wr = lattice.theme_set(thm)
+        wr = ide.theme_set(thm)
         left = "light theme"
         ?thm==0{ left = "dark theme" }
         okk = 1
         dirty = 1
       }
       ?act==29{
-        pall = lattice.cmd_list()
+        pall = ide.cmd_list()
         acl = pall
         acsel = 0
         ov = "p"
@@ -3654,13 +3659,13 @@ f/main()>U/io,fs{
       }
       ?act==30{
         r = gui.send(gui.edit_get(gui.begin(), "pal"))
-        acl = lattice.cmd_filter2(gui.cell(0), pall)
+        acl = ide.cmd_filter2(gui.cell(0), pall)
         acsel = 0
         dirty = 1
       }
       ?act==31{
-        ln = lattice.nth(acl, acsel)
-        inj = lattice.part(ln, "|", 1)
+        ln = ide.nth(acl, acsel)
+        inj = ide.part(ln, "|", 1)
         ov = ""
         r = gui.send(gui.edit_grab(gui.begin(), "pal", 0))
         r = gui.send(gui.focus(gui.begin(), cv, "sql"))
@@ -3668,7 +3673,7 @@ f/main()>U/io,fs{
       }
       ?act==20{
         r = gui.send(gui.edit_get(gui.begin(), "sql"))
-        body = lattice.fmt(gui.cell(0))
+        body = ide.fmt(gui.cell(0))
         r = gui.send(gui.edit_set(gui.begin(), "sql", body))
         left = "formatted"
         okk = 1
@@ -3676,14 +3681,14 @@ f/main()>U/io,fs{
       }
       ?act==15{
         idx = json_parse(str_slice(ev, 8, str_len(ev)))
-        cname = lattice.part(lattice.nth(tsv, 0), "\t", idx)
+        cname = ide.part(ide.nth(tsv, 0), "\t", idx)
         nsd = 1
         ?sc==cname{ nsd = (sd + 1) }
         ?nsd>2{
           nsd = 0
           cname = ""
         }
-        right = str_concat(lattice.part(lattice.nth(tsv, 0), "\t", idx), str_concat(":  ", zcore.col_stats(tsv, idx)))
+        right = str_concat(ide.part(ide.nth(tsv, 0), "\t", idx), str_concat(":  ", zcore.col_stats(tsv, idx)))
         sc = (cname)
         sd = (nsd)
         rg = 1
@@ -3700,7 +3705,7 @@ f/main()>U/io,fs{
       }
       ?act==18{
         idx = json_parse(str_slice(ev, 9, str_len(ev)))
-        body = lattice.nth(hist, idx)
+        body = ide.nth(hist, idx)
         r = gui.send(gui.edit_set(gui.begin(), "sql", body))
         left = "loaded from history"
         okk = 1
@@ -3708,7 +3713,7 @@ f/main()>U/io,fs{
       }
       ?act==28{
         idx = json_parse(str_slice(ev, 10, str_len(ev)))
-        body = lattice.nth(hist, idx)
+        body = ide.nth(hist, idx)
         r = gui.send(gui.edit_set(gui.begin(), "sql", body))
         qs = (body)
         mode = 0
@@ -3737,7 +3742,7 @@ f/main()>U/io,fs{
         ?mk=="n"{
           mr = (idx)
           tsel = (idx)
-          kd = lattice.part(lattice.nth(tree, idx), "|", 1)
+          kd = ide.part(ide.nth(tree, idx), "|", 1)
           mi = "Expand / collapse|cm.toggle|\n-||\nCopy name|cm.cpath|"
           ?kd=="t"{ mi = "Select top 200|cm.top|\nCount rows|cm.count|\nDescribe|cm.desc|\nGenerate CREATE TABLE|cm.ddl|\n-||\nStructure|cm.xs.struct|\nProperties|cm.xs.props|\nShow DDL|cm.xs.ddl|\n-||\nAdd column...|cm.xs.addcol|\nDrop column...|cm.xs.dropcol|\nRename column...|cm.xs.rencol|\nTruncate table...|cm.xs.trunc|\nDrop table...|cm.xs.droptbl|\n-||\nMark for compare|cm.mark|\nCompare with marked table|cm.cmp|\nCompare rows with marked table|cm.xs.cmpdata|\nOpen in BI tool|cm.xs.bi|\n-||\nCopy path|cm.cpath|" }
           ?kd=="k"{ mi = "Drop this column...|cm.xs.dropcol|\nRename this column...|cm.xs.rencol|\nAdd column...|cm.xs.addcol|\nStructure of the table|cm.xs.struct|\n-||\nCopy name|cm.cpath|" }
@@ -3751,9 +3756,9 @@ f/main()>U/io,fs{
         ov = ""
         dirty = 1
         ?mk=="g"{
-          ln = lattice.nth(tsv, mr + 2)
-          cval = lattice.part(ln, "\t", mc)
-          cname = lattice.part(lattice.nth(tsv, 0), "\t", mc)
+          ln = ide.nth(tsv, mr + 2)
+          cval = ide.part(ln, "\t", mc)
+          cname = ide.part(ide.nth(tsv, 0), "\t", mc)
           ?mn=="copycell"{
             r = gui.send(gui.clipboard_set(gui.begin(), cval))
             left = "copied cell"
@@ -3766,7 +3771,7 @@ f/main()>U/io,fs{
             out = ""
             c2 = 0
             @c2<nrows{
-              out = lattice.joinl(out, lattice.part(lattice.nth(tsv, c2 + 2), "\t", mc))
+              out = ide.joinl(out, ide.part(ide.nth(tsv, c2 + 2), "\t", mc))
               c2 = c2 + 1
             }
             r = gui.send(gui.clipboard_set(gui.begin(), out))
@@ -3805,16 +3810,16 @@ f/main()>U/io,fs{
             act = 26
           }
           ?mn=="stgdel"{
-            tbl = lattice.table_of(sqlq)
-            lit = lattice.part(ln, "\t", 0)
-            ?lattice.part(lattice.nth(tsv, 1), "\t", 0)=="s"{ lit = str_concat("'", str_concat(lit, "'")) }
-            pend = lattice.joinl(pend, str_concat("DELETE FROM ", str_concat(tbl, str_concat(" WHERE ", str_concat(lattice.part(lattice.nth(tsv, 0), "\t", 0), str_concat(" = ", str_concat(lit, ";")))))))
-            pgrid = lattice.joinl(pgrid, "-")
-            npend = lattice.nlines(pend)
+            tbl = ide.table_of(sqlq)
+            lit = ide.part(ln, "\t", 0)
+            ?ide.part(ide.nth(tsv, 1), "\t", 0)=="s"{ lit = str_concat("'", str_concat(lit, "'")) }
+            pend = ide.joinl(pend, str_concat("DELETE FROM ", str_concat(tbl, str_concat(" WHERE ", str_concat(ide.part(ide.nth(tsv, 0), "\t", 0), str_concat(" = ", str_concat(lit, ";")))))))
+            pgrid = ide.joinl(pgrid, "-")
+            npend = ide.nlines(pend)
             left = str_concat("staged DELETE: ", str_concat(str_int(npend), " pending changes"))
           }
           ?mn=="stgins"{
-            tbl = lattice.table_of(sqlq)
+            tbl = ide.table_of(sqlq)
             ?str_len(tbl)==0{
               left = "cannot stage an INSERT: the result is not a single-table SELECT"
               okk = 0
@@ -3827,35 +3832,35 @@ f/main()>U/io,fs{
                 }
               }
               ptbl = (tbl)
-              tsv = lattice.joinl(lattice.trim_nl(tsv), zcore.null_row(ncols))
-              nrows = (lattice.nlines(tsv) - 2)
-              pend = lattice.joinl(pend, zcore.row_insert(tbl, tsv, nrows - 1))
-              pnew = lattice.joinl(pnew, zcore.null_row(ncols))
-              pgrid = lattice.joinl(pgrid, str_concat("i\t", str_int(lattice.nlines(pnew) - 1)))
+              tsv = ide.joinl(ide.trim_nl(tsv), zcore.null_row(ncols))
+              nrows = (ide.nlines(tsv) - 2)
+              pend = ide.joinl(pend, zcore.row_insert(tbl, tsv, nrows - 1))
+              pnew = ide.joinl(pnew, zcore.null_row(ncols))
+              pgrid = ide.joinl(pgrid, str_concat("i\t", str_int(ide.nlines(pnew) - 1)))
               dset = zcore.pg_marks(tsv, pgrid)
-              npend = lattice.nlines(pend)
+              npend = ide.nlines(pend)
               left = str_concat("staged new row: ", str_concat(str_int(npend), " pending changes (edit its cells in the grid, then Edits: apply pending)"))
             }
           }
           ?mn=="gendel"{
-            tbl = lattice.table_of(sqlq)
-            lit = lattice.part(ln, "\t", 0)
-            ?lattice.part(lattice.nth(tsv, 1), "\t", 0)=="s"{ lit = str_concat("'", str_concat(lit, "'")) }
-            sq = str_concat("DELETE FROM ", str_concat(tbl, str_concat(" WHERE ", str_concat(lattice.part(lattice.nth(tsv, 0), "\t", 0), str_concat(" = ", str_concat(lit, ";\n")))))) 
+            tbl = ide.table_of(sqlq)
+            lit = ide.part(ln, "\t", 0)
+            ?ide.part(ide.nth(tsv, 1), "\t", 0)=="s"{ lit = str_concat("'", str_concat(lit, "'")) }
+            sq = str_concat("DELETE FROM ", str_concat(tbl, str_concat(" WHERE ", str_concat(ide.part(ide.nth(tsv, 0), "\t", 0), str_concat(" = ", str_concat(lit, ";\n")))))) 
             r = gui.send(gui.edit_insert(gui.begin(), "sql", str_concat("\n", sq)))
             left = "DELETE added to the editor (run it with Run all in a transaction)"
           }
           ?mn=="genins"{
-            tbl = lattice.table_of(sqlq)
+            tbl = ide.table_of(sqlq)
             sq = zcore.blank_insert(tbl, tsv)
             r = gui.send(gui.edit_insert(gui.begin(), "sql", str_concat("\n", sq)))
             left = "INSERT template added to the editor"
           }
           ?mn=="genupd"{
-            tbl = lattice.table_of(sqlq)
+            tbl = ide.table_of(sqlq)
             lit = (cval)
-            ?lattice.part(lattice.nth(tsv, 1), "\t", mc)=="s"{ lit = str_concat("'", str_concat(cval, "'")) }
-            sq = str_concat("UPDATE ", str_concat(tbl, str_concat(" SET ", str_concat(cname, str_concat(" = ", str_concat(lit, str_concat(" WHERE ", str_concat(lattice.part(lattice.nth(tsv, 0), "\t", 0), str_concat(" = ", str_concat(lattice.part(ln, "\t", 0), ";\n"))))))))))
+            ?ide.part(ide.nth(tsv, 1), "\t", mc)=="s"{ lit = str_concat("'", str_concat(cval, "'")) }
+            sq = str_concat("UPDATE ", str_concat(tbl, str_concat(" SET ", str_concat(cname, str_concat(" = ", str_concat(lit, str_concat(" WHERE ", str_concat(ide.part(ide.nth(tsv, 0), "\t", 0), str_concat(" = ", str_concat(ide.part(ln, "\t", 0), ";\n"))))))))))
             r = gui.send(gui.edit_insert(gui.begin(), "sql", str_concat("\n", sq)))
             left = "UPDATE added to the editor"
           }
@@ -3870,8 +3875,8 @@ f/main()>U/io,fs{
           ?mn=="quitok"{ go = 0 }
         }
         ?mk=="n"{
-          ln = lattice.nth(tree, mr)
-          path = lattice.part(ln, "|", 3)
+          ln = ide.nth(tree, mr)
+          path = ide.part(ln, "|", 3)
           ?str_slice(mn, 0, 3)=="xs."{
             ev = str_concat("click:", mn)
             act = 145
@@ -3888,8 +3893,8 @@ f/main()>U/io,fs{
               okk = 0
             }
             ?str_len(cmpa)>0{
-              body = zcore.schema_diff(lattice.qname(drvn, cmpa), lattice.columns(cmpa), lattice.qname(drvn, path), lattice.columns(path))
-              body = lattice.joinl(body, zcore.data_diff(lattice.qname(drvn, cmpa), lattice.qname(drvn, path)))
+              body = zcore.schema_diff(ide.qname(drvn, cmpa), ide.columns(cmpa), ide.qname(drvn, path), ide.columns(path))
+              body = ide.joinl(body, zcore.data_diff(ide.qname(drvn, cmpa), ide.qname(drvn, path)))
               r = gui.send(gui.edit_set(gui.begin(), "sql", str_concat(body, "\n")))
               left = "comparison written to the editor"
               okk = 1
@@ -3900,15 +3905,15 @@ f/main()>U/io,fs{
             act = 76
           }
           ?mn=="ddl"{
-            kids = lattice.children("t", path, 1)
+            kids = ide.children("t", path, 1)
             cols = ""
             c2 = 0
-            @c2<lattice.nlines(kids){
-              nm2 = lattice.nth(kids, c2)
-              cols = lattice.joinl(cols, str_concat(lattice.part(nm2, "|", 2), str_concat(" ", lattice.part(nm2, "|", 5))))
+            @c2<ide.nlines(kids){
+              nm2 = ide.nth(kids, c2)
+              cols = ide.joinl(cols, str_concat(ide.part(nm2, "|", 2), str_concat(" ", ide.part(nm2, "|", 5))))
               c2 = c2 + 1
             }
-            r = gui.send(gui.edit_insert(gui.begin(), "sql", str_concat("\n", zcore.create_table(lattice.qname(drvn, path), cols))))
+            r = gui.send(gui.edit_insert(gui.begin(), "sql", str_concat("\n", zcore.create_table(ide.qname(drvn, path), cols))))
             left = "CREATE TABLE added to the editor"
             okk = 1
           }
@@ -3925,13 +3930,13 @@ f/main()>U/io,fs{
             act = 10
           }
           ?mn=="count"{
-            r = gui.send(gui.edit_set(gui.begin(), "sql", str_concat("SELECT COUNT(*) FROM ", str_concat(lattice.qname(drvn, path), ";\n"))))
-            qs = str_concat("SELECT COUNT(*) FROM ", str_concat(lattice.qname(drvn, path), ";"))
+            r = gui.send(gui.edit_set(gui.begin(), "sql", str_concat("SELECT COUNT(*) FROM ", str_concat(ide.qname(drvn, path), ";\n"))))
+            qs = str_concat("SELECT COUNT(*) FROM ", str_concat(ide.qname(drvn, path), ";"))
             mode = 0
             rn = 1
           }
           ?mn=="desc"{
-            qs = lattice.describe_sql(drvn, path)
+            qs = ide.describe_sql(drvn, path)
             r = gui.send(gui.edit_set(gui.begin(), "sql", str_concat(qs, "\n")))
             mode = 0
             rn = 1
@@ -3945,16 +3950,16 @@ f/main()>U/io,fs{
         cr = gui.cell_i(0)
         ex = gui.cell_i(1)
         ey = gui.cell_i(2)
-        acs = lattice.word_start(body, cr)
+        acs = ide.word_start(body, cr)
         pref = str_slice(body, acs, cr)
         cpth = comp_path(tree, nt)
         ?str_len(cpth)>0{
           ?str_concat(chip, str_concat("|", cpth))!=ckey{
             ckey = str_concat(chip, str_concat("|", cpth))
-            cnames = lattice.names(cpth)
+            cnames = ide.names(cpth)
           }
         }
-        cand = lattice.suggest(pref, lattice.joinl(tree_names(tree, nt), cnames))
+        cand = ide.suggest(pref, ide.joinl(tree_names(tree, nt), cnames))
         ?str_len(cand)>0{
           acl = (cand)
           acsel = 0
@@ -3968,7 +3973,7 @@ f/main()>U/io,fs{
         body = gui.cell(0)
         r = gui.send(gui.get(gui.begin(), cv, "caret.sql"))
         cr = gui.cell_i(0)
-        acs = lattice.word_start(body, cr)
+        acs = ide.word_start(body, cr)
         pref = str_slice(body, acs, cr)
         cand = ""
         ?str_len(pref)>0{
@@ -3976,10 +3981,10 @@ f/main()>U/io,fs{
           ?str_len(cpth)>0{
             ?str_concat(chip, str_concat("|", cpth))!=ckey{
               ckey = str_concat(chip, str_concat("|", cpth))
-              cnames = lattice.names(cpth)
+              cnames = ide.names(cpth)
             }
           }
-          cand = lattice.suggest(pref, lattice.joinl(tree_names(tree, nt), cnames))
+          cand = ide.suggest(pref, ide.joinl(tree_names(tree, nt), cnames))
         }
         ?str_len(cand)==0{
           ov = ""
@@ -3993,7 +3998,7 @@ f/main()>U/io,fs{
       }
       ?act==24{
         ?str_slice(ev, 0, 9)=="click:ac."{ acsel = json_parse(str_slice(ev, 9, str_len(ev))) }
-        cand = lattice.nth(acl, acsel)
+        cand = ide.nth(acl, acsel)
         r = gui.send(gui.get(gui.begin(), cv, "caret.sql"))
         cr = gui.cell_i(0)
         r = gui.send(gui.edit_select(gui.begin(), "sql", acs, cr))
@@ -4012,7 +4017,7 @@ f/main()>U/io,fs{
           dirty = 1
           r = gui.send(gui.edit_get(gui.begin(), "sql"))
           body = gui.cell(0)
-          snm = lattice.snip_save(nv, body)
+          snm = ide.snip_save(nv, body)
           ?str_len(snm)>0{
             left = str_concat("snippet saved: ", snm)
             okk = 1
@@ -4029,25 +4034,25 @@ f/main()>U/io,fs{
           ov = ""
           dirty = 1
           ?pm==3{
-            body = lattice.tools_text("git_commit", nv)
+            body = ide.tools_text("git_commit", nv)
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             left = "git commit"
           }
           ?pm==4{
-            body = lattice.tools_text("search", nv)
+            body = ide.tools_text("search", nv)
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             left = str_concat("search: ", nv)
           }
           ?pm==5{
-            body = lattice.tools_text("cmd_run", nv)
+            body = ide.tools_text("cmd_run", nv)
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             left = str_concat("$ ", nv)
           }
           ?pm>5{
             ?pm<14{
-              body = lattice.bridge_do(lattice.pm_kind(pm), nv, curf)
+              body = ide.bridge_do(ide.pm_kind(pm), nv, curf)
               r = gui.send(gui.edit_set(gui.begin(), "out", body))
-              left = lattice.pm_kind(pm)
+              left = ide.pm_kind(pm)
             }
           }
           ?pm==19{
@@ -4081,7 +4086,7 @@ f/main()>U/io,fs{
             }
           }
           ?pm==33{
-            body = lattice.oauth_set(nv)
+            body = ide.oauth_set(nv)
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             left = "OAuth token"
           }
@@ -4099,7 +4104,7 @@ f/main()>U/io,fs{
             cfx = 2
           }
           ?pm==37{
-            idx = lattice.index_of(nv, "..")
+            idx = ide.index_of(nv, "..")
             ?idx<0{ left = "write both tables as left..right" }
             ?idx>=0{
               qs = str_concat("@data_compare ", str_concat(str_slice(nv, 0, idx), str_concat(" ", str_slice(nv, idx + 2, str_len(nv)))))
@@ -4109,12 +4114,12 @@ f/main()>U/io,fs{
             }
           }
           ?pm==38{
-            tmpv = lattice.jump(nv)
+            tmpv = ide.jump(nv)
             ?str_len(tmpv)==0{ left = str_concat("no table matches ", nv) }
             ?str_len(tmpv)>0{
-              tree = lattice.reveal(tree, tmpv)
-              nt = lattice.nlines(tree)
-              idx = lattice.row_of(tree, tmpv)
+              tree = ide.reveal(tree, tmpv)
+              nt = ide.nlines(tree)
+              idx = ide.row_of(tree, tmpv)
               ?idx>=0{
                 tsel = (idx)
                 toff = 0
@@ -4125,34 +4130,34 @@ f/main()>U/io,fs{
             }
           }
           ?pm==39{
-            body = lattice.bm_set(bmi, nv)
+            body = ide.bm_set(bmi, nv)
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             left = (body)
           }
           ?pm==40{
-            body = lattice.brain_ask(nv)
+            body = ide.brain_ask(nv)
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             left = "brain"
           }
           ?pm==29{
-            body = lattice.dba_tool("dump_db", nv, "")
+            body = ide.dba_tool("dump_db", nv, "")
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             left = "dump"
           }
           ?pm==30{
-            body = lattice.dba_tool("dump_db", nv, "schema")
+            body = ide.dba_tool("dump_db", nv, "schema")
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             left = "dump (schema)"
           }
           ?pm==31{
             body = "read-only mode is on: restore refused"
-            ?ro==0{ body = lattice.dba_tool("restore_db", nv, "") }
+            ?ro==0{ body = ide.dba_tool("restore_db", nv, "") }
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             left = "restore"
             inj = "click:refresh"
           }
           ?pm==21{
-            body = lattice.bridge_text("tunnel_open tun", nv)
+            body = ide.bridge_text("tunnel_open tun", nv)
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             left = "SSH tunnel"
           }
@@ -4180,10 +4185,10 @@ f/main()>U/io,fs{
             tmpv = read_file_soft(nv)
             ?str_len(tmpv)>0{ body = zcore.golden_diff(tsv, tmpv) }
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
-            left = lattice.nth(body, 0)
+            left = ide.nth(body, 0)
           }
           ?pm==27{
-            body = lattice.pack_dir(nv, zcore.to_csv(tsv), zcore.to_json(tsv), zcore.dump(tsv, "result"), sqlq)
+            body = ide.pack_dir(nv, zcore.to_csv(tsv), zcore.to_json(tsv), zcore.dump(tsv, "result"), sqlq)
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             left = "result pack"
           }
@@ -4195,23 +4200,23 @@ f/main()>U/io,fs{
           }
           ?pm==15{
             r = gui.send(gui.edit_get(gui.begin(), "sql"))
-            body = lattice.tools_text2("query_save", nv, gui.cell(0))
+            body = ide.tools_text2("query_save", nv, gui.cell(0))
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             left = "query saved"
           }
           ?pm==16{
             r = gui.send(gui.edit_get(gui.begin(), "sql"))
-            body = lattice.tools_text2("mig_save", nv, gui.cell(0))
+            body = ide.tools_text2("mig_save", nv, gui.cell(0))
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             left = "migration saved"
           }
           ?pm==17{
-            body = lattice.tools_text("pack_export", nv)
+            body = ide.tools_text("pack_export", nv)
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             left = "connection pack"
           }
           ?pm==18{
-            body = lattice.tools_text("pack_import", nv)
+            body = ide.tools_text("pack_import", nv)
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             left = "connection pack"
             inj = "click:refresh"
@@ -4254,11 +4259,11 @@ f/main()>U/io,fs{
         nv = gui.cell(0)
         ov = ""
         dirty = 1
-        tbl = lattice.table_of(sqlq)
-        ln = lattice.nth(tsv, mr + 2)
-        cname = lattice.part(lattice.nth(tsv, 0), "\t", mc)
+        tbl = ide.table_of(sqlq)
+        ln = ide.nth(tsv, mr + 2)
+        cname = ide.part(ide.nth(tsv, 0), "\t", mc)
         lit = (nv)
-        ?lattice.part(lattice.nth(tsv, 1), "\t", mc)=="s"{ lit = str_concat("'", str_concat(nv, "'")) }
+        ?ide.part(ide.nth(tsv, 1), "\t", mc)=="s"{ lit = str_concat("'", str_concat(nv, "'")) }
         ?nul==1{
           lit = "NULL"
           nul = 0
@@ -4268,12 +4273,12 @@ f/main()>U/io,fs{
           okk = 0
         }
         ?str_len(tbl)>0{
-          sq = str_concat("UPDATE ", str_concat(tbl, str_concat(" SET ", str_concat(cname, str_concat(" = ", str_concat(lit, str_concat(" WHERE ", str_concat(lattice.part(lattice.nth(tsv, 0), "\t", 0), str_concat(" = ", str_concat(lattice.part(ln, "\t", 0), ";"))))))))))
+          sq = str_concat("UPDATE ", str_concat(tbl, str_concat(" SET ", str_concat(cname, str_concat(" = ", str_concat(lit, str_concat(" WHERE ", str_concat(ide.part(ide.nth(tsv, 0), "\t", 0), str_concat(" = ", str_concat(ide.part(ln, "\t", 0), ";"))))))))))
           pgk = zcore.pg_find_ins(tsv, pgrid, mr)
           ?pgk>=0{
             tsv = zcore.set_cell(tsv, mr, mc, nv)
-            pend = lattice.splice(pend, pgk, 1, zcore.row_insert(tbl, tsv, mr))
-            pnew = lattice.splice(pnew, mr - zcore.pg_base(tsv, pgrid), 1, lattice.nth(tsv, mr + 2))
+            pend = ide.splice(pend, pgk, 1, zcore.row_insert(tbl, tsv, mr))
+            pnew = ide.splice(pnew, mr - zcore.pg_base(tsv, pgrid), 1, ide.nth(tsv, mr + 2))
             left = "staged: the new row's INSERT now carries the edited value"
             okk = 1
           }
@@ -4286,30 +4291,30 @@ f/main()>U/io,fs{
                 }
               }
               ptbl = (tbl)
-              pgo2 = lattice.part(ln, "\t", mc)
-              pend = lattice.joinl(pend, sq)
-              pgrid = lattice.joinl(pgrid, str_concat("u\t", str_concat(lattice.part(ln, "\t", 0), str_concat("\t", str_concat(str_int(mc), str_concat("\t", str_concat(pgo2, str_concat("\t", nv))))))))
-              npend = lattice.nlines(pend)
+              pgo2 = ide.part(ln, "\t", mc)
+              pend = ide.joinl(pend, sq)
+              pgrid = ide.joinl(pgrid, str_concat("u\t", str_concat(ide.part(ln, "\t", 0), str_concat("\t", str_concat(str_int(mc), str_concat("\t", str_concat(pgo2, str_concat("\t", nv))))))))
+              npend = ide.nlines(pend)
               tsv = zcore.set_cell(tsv, mr, mc, nv)
               left = str_concat("staged: ", str_concat(str_int(npend), " pending changes (palette: Edits: apply pending)"))
               okk = 1
             }
           }
           dset = zcore.pg_marks(tsv, pgrid)
-          ?stg==0{ ?pgk<0{ out = lattice.exec(sq) } }
+          ?stg==0{ ?pgk<0{ out = ide.exec(sq) } }
           ?stg==1{ out = "{\"ok\":true}" }
           ?pgk>=0{ out = "{\"ok\":true}" }
-          raw2 = lattice.raw_of(out)
+          raw2 = ide.raw_of(out)
           ?stg==0{
             ?pgk<0{
-              ?lattice.is_ok(raw2)==1{
+              ?ide.is_ok(raw2)==1{
                 left = str_concat("updated  ", sq)
                 okk = 1
                 act = 27
               }
             }
           }
-          ?lattice.is_ok(raw2)==0{
+          ?ide.is_ok(raw2)==0{
             left = str_concat("update failed  ", raw2)
             okk = 0
           }
@@ -4328,10 +4333,10 @@ f/main()>U/io,fs{
           cfsch = zcore.default_schema(drvn)
           ?nt>0{
             ?tsel<nt{
-              ln = lattice.nth(tree, tsel)
-              kd = lattice.part(ln, "|", 1)
-              path = lattice.part(ln, "|", 3)
-              ?kd=="s"{ cfsch = lattice.part(path, ".", 1) }
+              ln = ide.nth(tree, tsel)
+              kd = ide.part(ln, "|", 1)
+              path = ide.part(ln, "|", 3)
+              ?kd=="s"{ cfsch = ide.part(path, ".", 1) }
               ?kd=="t"{ cfsch = zcore.path_schema(path) }
             }
           }
@@ -4367,22 +4372,22 @@ f/main()>U/io,fs{
       }
       ?act==124{
         cfc = cf_getcols(cfc)
-        nm2 = lattice.part(ev, ".", 1)
+        nm2 = ide.part(ev, ".", 1)
         ?ev=="click:ccadd"{
-          ?lattice.nlines(cfc)<8{
-            cols = str_concat("col", str_concat(str_int(lattice.nlines(cfc) + 1), str_concat("|", str_concat(lattice.part(lattice.nth(createform.seed_cols(drvn), 1), "|", 1), "|0|0|0|0||"))))
-            cfc = lattice.joinl(cfc, cols)
+          ?ide.nlines(cfc)<8{
+            cols = str_concat("col", str_concat(str_int(ide.nlines(cfc) + 1), str_concat("|", str_concat(ide.part(ide.nth(createform.seed_cols(drvn), 1), "|", 1), "|0|0|0|0||"))))
+            cfc = ide.joinl(cfc, cols)
           }
         }
         ?ev!="click:ccadd"{
-          idx = json_parse(lattice.part(ev, ".", 2))
-          ln = lattice.nth(cfc, idx)
-          ?nm2=="t"{ cfc = lattice.splice(cfc, idx, 1, createform.set_field(ln, 1, createform.cycle_type(drvn, lattice.part(ln, "|", 1), 1))) }
-          ?nm2=="nn"{ cfc = lattice.splice(cfc, idx, 1, createform.set_field(ln, 2, createform.flip(lattice.part(ln, "|", 2)))) }
-          ?nm2=="pk"{ cfc = lattice.splice(cfc, idx, 1, createform.set_field(ln, 3, createform.flip(lattice.part(ln, "|", 3)))) }
-          ?nm2=="id"{ cfc = lattice.splice(cfc, idx, 1, createform.set_field(ln, 4, createform.flip(lattice.part(ln, "|", 4)))) }
-          ?nm2=="uq"{ cfc = lattice.splice(cfc, idx, 1, createform.set_field(ln, 5, createform.flip(lattice.part(ln, "|", 5)))) }
-          ?nm2=="x"{ cfc = lattice.splice(cfc, idx, 1, "") }
+          idx = json_parse(ide.part(ev, ".", 2))
+          ln = ide.nth(cfc, idx)
+          ?nm2=="t"{ cfc = ide.splice(cfc, idx, 1, createform.set_field(ln, 1, createform.cycle_type(drvn, ide.part(ln, "|", 1), 1))) }
+          ?nm2=="nn"{ cfc = ide.splice(cfc, idx, 1, createform.set_field(ln, 2, createform.flip(ide.part(ln, "|", 2)))) }
+          ?nm2=="pk"{ cfc = ide.splice(cfc, idx, 1, createform.set_field(ln, 3, createform.flip(ide.part(ln, "|", 3)))) }
+          ?nm2=="id"{ cfc = ide.splice(cfc, idx, 1, createform.set_field(ln, 4, createform.flip(ide.part(ln, "|", 4)))) }
+          ?nm2=="uq"{ cfc = ide.splice(cfc, idx, 1, createform.set_field(ln, 5, createform.flip(ide.part(ln, "|", 5)))) }
+          ?nm2=="x"{ cfc = ide.splice(cfc, idx, 1, "") }
         }
         r = cf_setcols(cfc)
         act = 125
@@ -4461,7 +4466,7 @@ f/main()>U/io,fs{
         }
       }
       ?act==131{
-        wr = lattice.sysobj_toggle()
+        wr = ide.sysobj_toggle()
         left = str_concat("system objects: ", wr)
         okk = 1
         inj = "click:refresh"
@@ -4470,9 +4475,9 @@ f/main()>U/io,fs{
       ?act==132{
         ?nt>0{
           ?tsel<nt{
-            idx = lattice.collapse_sel(tree, tsel)
-            tree = lattice.collapse_others(tree, tsel)
-            nt = lattice.nlines(tree)
+            idx = ide.collapse_sel(tree, tsel)
+            tree = ide.collapse_others(tree, tsel)
+            nt = ide.nlines(tree)
             tsel = (idx)
             toff = 0
             r = gui.send(gui.scroll_set(gui.begin(), "tree", 0))
@@ -4484,9 +4489,9 @@ f/main()>U/io,fs{
       }
       ?act==134{
         tmpv = str_slice(ev, 9, str_len(ev))
-        tree = lattice.reveal(tree, tmpv)
-        nt = lattice.nlines(tree)
-        idx = lattice.row_of(tree, tmpv)
+        tree = ide.reveal(tree, tmpv)
+        nt = ide.nlines(tree)
+        idx = ide.row_of(tree, tmpv)
         ?idx<0{
           left = str_concat("not in the explorer (refresh or switch connection): ", tmpv)
           okk = 0
@@ -4507,9 +4512,9 @@ f/main()>U/io,fs{
         path = ""
         ?nt>0{
           ?tsel<nt{
-            ln = lattice.nth(tree, tsel)
-            kd = lattice.part(ln, "|", 1)
-            path = lattice.part(ln, "|", 3)
+            ln = ide.nth(tree, tsel)
+            kd = ide.part(ln, "|", 1)
+            path = ide.part(ln, "|", 3)
             ?kd=="t"{ tpa = (path) }
             ?kd=="k"{ tpa = zcore.table_of_row(kd, path) }
           }
@@ -4520,21 +4525,21 @@ f/main()>U/io,fs{
         }
         ?str_len(tpa)>0{
           ?tmpv=="struct"{
-            body = lattice.structure(tpa)
+            body = ide.structure(tpa)
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             rtab = 5
             left = str_concat("structure of ", tpa)
             okk = 1
           }
           ?tmpv=="props"{
-            body = lattice.props(tpa)
+            body = ide.props(tpa)
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             rtab = 5
             left = str_concat("properties of ", tpa)
             okk = 1
           }
           ?tmpv=="ddl"{
-            body = lattice.ddl_text(tpa)
+            body = ide.ddl_text(tpa)
             r = gui.send(gui.edit_set(gui.begin(), "out", body))
             rtab = 5
             left = str_concat("DDL of ", tpa)
@@ -4543,7 +4548,7 @@ f/main()>U/io,fs{
           ?tmpv=="addcol"{
             pth2 = (tpa)
             pm = 34
-            ov = str_concat("e|420|150|", lattice.pm_label("altadd"))
+            ov = str_concat("e|420|150|", ide.pm_label("altadd"))
             r = gui.send(gui.edit_set(gui.begin(), "cellv", ""))
             r = gui.send(gui.focus(gui.begin(), cv, "cellv"))
           }
@@ -4556,7 +4561,7 @@ f/main()>U/io,fs{
             }
             ?kd!="k"{
               pm = 35
-              ov = str_concat("e|420|150|", lattice.pm_label("altdrop"))
+              ov = str_concat("e|420|150|", ide.pm_label("altdrop"))
               r = gui.send(gui.edit_set(gui.begin(), "cellv", ""))
               r = gui.send(gui.focus(gui.begin(), cv, "cellv"))
             }
@@ -4564,7 +4569,7 @@ f/main()>U/io,fs{
           ?tmpv=="rencol"{
             pth2 = (tpa)
             pm = 36
-            ov = str_concat("e|420|150|", lattice.pm_label("altren"))
+            ov = str_concat("e|420|150|", ide.pm_label("altren"))
             tmpv = ""
             ?kd=="k"{ tmpv = str_concat(zcore.last_of(path), "=") }
             r = gui.send(gui.edit_set(gui.begin(), "cellv", tmpv))
@@ -4593,13 +4598,13 @@ f/main()>U/io,fs{
             }
           }
           ?tmpv=="bi"{
-            body = lattice.trim_nl(lattice.tool(str_concat("persona_url bi ", str_concat(zcore.path_schema(tpa), str_concat(" ", zcore.last_of(tpa))))))
+            body = ide.trim_nl(ide.tool(str_concat("persona_url bi ", str_concat(zcore.path_schema(tpa), str_concat(" ", zcore.last_of(tpa))))))
             ?str_slice(body, 0, 4)=="ERR:"{
               left = str_slice(body, 4, str_len(body))
               okk = 0
             }
             ?str_slice(body, 0, 4)!="ERR:"{
-              left = lattice.trim_nl(lattice.tools_text("open_url", body))
+              left = ide.trim_nl(ide.tools_text("open_url", body))
               okk = 1
             }
           }
@@ -4608,13 +4613,13 @@ f/main()>U/io,fs{
       }
       ?act==148{
         nm2 = ""
-        ?ev=="click:cdup"{ nm2 = lattice.conn_active() }
-        ?ev=="click:cpin"{ nm2 = lattice.conn_active() }
+        ?ev=="click:cdup"{ nm2 = ide.conn_active() }
+        ?ev=="click:cpin"{ nm2 = ide.conn_active() }
         ?ev=="click:cfdup"{
-          ?csel>0{ nm2 = lattice.part(lattice.nth(cl, csel), "|", 0) }
+          ?csel>0{ nm2 = ide.part(ide.nth(cl, csel), "|", 0) }
         }
         ?ev=="click:cfpin"{
-          ?csel>0{ nm2 = lattice.part(lattice.nth(cl, csel), "|", 0) }
+          ?csel>0{ nm2 = ide.part(ide.nth(cl, csel), "|", 0) }
         }
         ?str_len(nm2)==0{
           cmsg = "select a saved connection first"
@@ -4623,20 +4628,20 @@ f/main()>U/io,fs{
         }
         ?str_len(nm2)>0{
           wr = ""
-          ?ev=="click:cdup"{ wr = lattice.conn_dup(nm2) }
-          ?ev=="click:cfdup"{ wr = lattice.conn_dup(nm2) }
-          ?ev=="click:cpin"{ wr = lattice.conn_pin(nm2) }
-          ?ev=="click:cfpin"{ wr = lattice.conn_pin(nm2) }
+          ?ev=="click:cdup"{ wr = ide.conn_dup(nm2) }
+          ?ev=="click:cfdup"{ wr = ide.conn_dup(nm2) }
+          ?ev=="click:cpin"{ wr = ide.conn_pin(nm2) }
+          ?ev=="click:cfpin"{ wr = ide.conn_pin(nm2) }
           cmsg = (wr)
           left = (wr)
           okk = 1
-          cl = lattice.conn_rows()
+          cl = ide.conn_rows()
         }
         dirty = 1
       }
       ?act==149{
         nm2 = str_slice(ev, 12, str_len(ev))
-        wr = lattice.conn_use(nm2)
+        wr = ide.conn_use(nm2)
         left = str_concat("connecting to ", nm2)
         okk = 1
         inj = "click:refresh"
@@ -4644,7 +4649,7 @@ f/main()>U/io,fs{
       }
       ?act==150{
         r = gui.send(gui.edit_get(gui.begin(), "sql"))
-        body = lattice.trim_nl(gui.cell(0))
+        body = ide.trim_nl(gui.cell(0))
         ?str_len(body)==0{
           left = "write the SQL to run on the pinned connections in the editor"
           okk = 0
@@ -4669,15 +4674,15 @@ f/main()>U/io,fs{
       ?act==151{
         tmpv = str_slice(ev, 12, str_len(ev))
         ?str_slice(ev, 0, 12)=="click:bmdel."{
-          wr = lattice.tool(str_concat("bm_del ", tmpv))
+          wr = ide.tool(str_concat("bm_del ", tmpv))
           left = "bookmark deleted"
           okk = 1
         }
         ?str_slice(ev, 0, 12)=="click:bmren."{
           bmi = (tmpv)
           pm = 39
-          ov = str_concat("e|420|150|", lattice.pm_label("bmren"))
-          r = gui.send(gui.edit_set(gui.begin(), "cellv", lattice.trim_nl(lattice.tool(str_concat("bm_get ", tmpv)))))
+          ov = str_concat("e|420|150|", ide.pm_label("bmren"))
+          r = gui.send(gui.edit_set(gui.begin(), "cellv", ide.trim_nl(ide.tool(str_concat("bm_get ", tmpv)))))
           r = gui.send(gui.focus(gui.begin(), cv, "cellv"))
         }
         dirty = 1
@@ -4693,11 +4698,11 @@ f/main()>U/io,fs{
         ?ev=="click:viewcell"{
           ?nrows>0{
             ?gsel<nrows{
-              ln = lattice.nth(tsv, gsel + 2)
-              cval = lattice.part(ln, "\t", mc)
-              cname = lattice.part(lattice.nth(tsv, 0), "\t", mc)
-              ?str_slice(cval, 0, 1)=="{"{ cval = lattice.pretty(cval) }
-              ?str_slice(cval, 0, 1)=="["{ cval = lattice.pretty(cval) }
+              ln = ide.nth(tsv, gsel + 2)
+              cval = ide.part(ln, "\t", mc)
+              cname = ide.part(ide.nth(tsv, 0), "\t", mc)
+              ?str_slice(cval, 0, 1)=="{"{ cval = ide.pretty(cval) }
+              ?str_slice(cval, 0, 1)=="["{ cval = ide.pretty(cval) }
               ov = str_concat("w|", cname)
               r = gui.send(gui.edit_set(gui.begin(), "cellw", cval))
             }
@@ -4711,18 +4716,18 @@ f/main()>U/io,fs{
       }
       ?act==153{
         body = ""
-        ?str_slice(ev, 6, str_len(ev))=="sync.push"{ body = lattice.sync("sync_push") }
-        ?str_slice(ev, 6, str_len(ev))=="sync.pull"{ body = lattice.sync("sync_pull") }
+        ?str_slice(ev, 6, str_len(ev))=="sync.push"{ body = ide.sync("sync_push") }
+        ?str_slice(ev, 6, str_len(ev))=="sync.pull"{ body = ide.sync("sync_pull") }
         r = gui.send(gui.edit_set(gui.begin(), "out", body))
         rtab = 5
-        left = lattice.nth(body, 0)
+        left = ide.nth(body, 0)
         okk = 1
         dirty = 1
       }
       ?act==154{
-        tmpv = lattice.kv(pers, "bi_export_dir")
-        ?str_len(tmpv)==0{ tmpv = str_concat(lattice.trim_nl(lattice.tool("root")), "/bi_export") }
-        body = lattice.pack_dir(tmpv, zcore.to_csv(tsv), zcore.to_json(tsv), zcore.dump(tsv, "result"), sqlq)
+        tmpv = ide.kv(pers, "bi_export_dir")
+        ?str_len(tmpv)==0{ tmpv = str_concat(ide.trim_nl(ide.tool("root")), "/bi_export") }
+        body = ide.pack_dir(tmpv, zcore.to_csv(tsv), zcore.to_json(tsv), zcore.dump(tsv, "result"), sqlq)
         r = gui.send(gui.edit_set(gui.begin(), "out", body))
         rtab = 5
         left = "explore pack exported"
@@ -4733,38 +4738,38 @@ f/main()>U/io,fs{
         tmpv = str_slice(ev, 14, str_len(ev))
         body = ""
         ?tmpv=="reload"{
-          pers = lattice.persona()
-          pcd = lattice.kv(pers, "confirm_destructive_ddl")
+          pers = ide.persona()
+          pcd = ide.kv(pers, "confirm_destructive_ddl")
           msk = 0
-          ?lattice.kv(pers, "mask_pii")=="1"{ msk = 1 }
-          body = lattice.joinl("persona reloaded", pers)
+          ?ide.kv(pers, "mask_pii")=="1"{ msk = 1 }
+          body = ide.joinl("persona reloaded", pers)
           rg = 1
         }
-        ?tmpv=="airflow"{ body = lattice.trim_nl(lattice.tool("persona_url airflow")) }
-        ?tmpv=="registry"{ body = lattice.trim_nl(lattice.tool("persona_url registry")) }
-        ?tmpv=="webhook"{ body = lattice.trim_nl(lattice.tool("webhook_post")) }
+        ?tmpv=="airflow"{ body = ide.trim_nl(ide.tool("persona_url airflow")) }
+        ?tmpv=="registry"{ body = ide.trim_nl(ide.tool("persona_url registry")) }
+        ?tmpv=="webhook"{ body = ide.trim_nl(ide.tool("webhook_post")) }
         ?tmpv=="airflow"{
-          ?str_slice(body, 0, 4)!="ERR:"{ body = lattice.trim_nl(lattice.tools_text("open_url", body)) }
+          ?str_slice(body, 0, 4)!="ERR:"{ body = ide.trim_nl(ide.tools_text("open_url", body)) }
         }
         ?tmpv=="registry"{
-          ?str_slice(body, 0, 4)!="ERR:"{ body = lattice.trim_nl(lattice.tools_text("open_url", body)) }
+          ?str_slice(body, 0, 4)!="ERR:"{ body = ide.trim_nl(ide.tools_text("open_url", body)) }
         }
         ?str_slice(body, 0, 4)=="ERR:"{ body = str_slice(body, 4, str_len(body)) }
         ?tmpv=="tips"{
-          body = lattice.help_text()
-          ?lattice.kv(pers, "onboarding_tips")=="0"{ body = lattice.joinl("onboarding_tips = false in persona.toml (tips stay available here)", body) }
+          body = ide.help_text()
+          ?ide.kv(pers, "onboarding_tips")=="0"{ body = ide.joinl("onboarding_tips = false in persona.toml (tips stay available here)", body) }
         }
         r = gui.send(gui.edit_set(gui.begin(), "out", body))
         rtab = 5
-        left = lattice.nth(body, 0)
+        left = ide.nth(body, 0)
         okk = 1
         dirty = 1
       }
       ?act==156{
-        body = lattice.oauth("oauth_open")
+        body = ide.oauth("oauth_open")
         r = gui.send(gui.edit_set(gui.begin(), "out", body))
         rtab = 5
-        left = lattice.nth(body, 0)
+        left = ide.nth(body, 0)
         okk = 1
         dirty = 1
       }
@@ -4779,14 +4784,14 @@ f/main()>U/io,fs{
         ?str_len(tmpv)>0{
           thm = 2
           r = gui.send(gui.palette(gui.begin(), tmpv))
-          wr = lattice.theme_set_name(thn)
+          wr = ide.theme_set_name(thn)
           left = str_concat("theme ", thn)
           okk = 1
         }
         dirty = 1
       }
       ?act==158{
-        body = lattice.keymap_help(kmall)
+        body = ide.keymap_help(kmall)
         r = gui.send(gui.edit_set(gui.begin(), "out", body))
         rtab = 5
         left = "keymap"
@@ -4842,36 +4847,36 @@ f/main()>U/io,fs{
       ?act==7{
         idx = json_parse(str_slice(ev, 9, str_len(ev)))
         tsel = (idx)
-        kd = lattice.part(lattice.nth(tree, idx), "|", 1)
+        kd = ide.part(ide.nth(tree, idx), "|", 1)
         act = 8
         ?kd=="t"{ act = 10 }
       }
       ?act==8{
-        ln = lattice.nth(tree, idx)
-        kd = lattice.part(ln, "|", 1)
-        d = json_parse(lattice.part(ln, "|", 0))
-        op = lattice.part(ln, "|", 4)
+        ln = ide.nth(tree, idx)
+        kd = ide.part(ln, "|", 1)
+        d = json_parse(ide.part(ln, "|", 0))
+        op = ide.part(ln, "|", 4)
         ?kd!="k"{
           ?op=="1"{
-            nsub = lattice.subtree(tree, idx, d)
-            nl = str_concat(str_int(d), str_concat("|", str_concat(kd, str_concat("|", str_concat(lattice.part(ln, "|", 2), str_concat("|", str_concat(lattice.part(ln, "|", 3), "|0|")))))))
-            tree = lattice.splice(tree, idx, nsub + 1, nl)
+            nsub = ide.subtree(tree, idx, d)
+            nl = str_concat(str_int(d), str_concat("|", str_concat(kd, str_concat("|", str_concat(ide.part(ln, "|", 2), str_concat("|", str_concat(ide.part(ln, "|", 3), "|0|")))))))
+            tree = ide.splice(tree, idx, nsub + 1, nl)
           }
           ?op!="1"{
-            kids = lattice.children(kd, lattice.part(ln, "|", 3), d + 1)
-            nl = str_concat(str_int(d), str_concat("|", str_concat(kd, str_concat("|", str_concat(lattice.part(ln, "|", 2), str_concat("|", str_concat(lattice.part(ln, "|", 3), "|1|")))))))
-            tree = lattice.splice(tree, idx, 1, lattice.joinl(nl, kids))
+            kids = ide.children(kd, ide.part(ln, "|", 3), d + 1)
+            nl = str_concat(str_int(d), str_concat("|", str_concat(kd, str_concat("|", str_concat(ide.part(ln, "|", 2), str_concat("|", str_concat(ide.part(ln, "|", 3), "|1|")))))))
+            tree = ide.splice(tree, idx, 1, ide.joinl(nl, kids))
           }
-          nt = lattice.nlines(tree)
+          nt = ide.nlines(tree)
         }
         dirty = 1
       }
 
       /// open table data in the editor and run it
       ?act==10{
-        path = lattice.part(lattice.nth(tree, idx), "|", 3)
-        wr = lattice.rt_add(path)
-        r = gui.send(gui.edit_set(gui.begin(), "sql", lattice.browse_sql(drvn, path)))
+        path = ide.part(ide.nth(tree, idx), "|", 3)
+        wr = ide.rt_add(path)
+        r = gui.send(gui.edit_set(gui.begin(), "sql", ide.browse_sql(drvn, path)))
         act = 4
       }
 
@@ -4885,12 +4890,12 @@ f/main()>U/io,fs{
         ss = gui.cell_i(2)
         ?sl>0{ q = str_slice(q, ss, ss + sl) }
         ?sl==0{
-          body = lattice.stmt_at(q, cr)
+          body = ide.stmt_at(q, cr)
           ?str_len(body)>0{ q = (body) }
         }
         dd = zcore.is_destructive_d(drvn, q)
         ?xp==1{
-          q = lattice.explain_sql(drvn, q)
+          q = ide.explain_sql(drvn, q)
           left = "explain plan"
           dd = 0
         }
@@ -4965,7 +4970,7 @@ f/main()>U/io,fs{
           left = "copied results as JSON"
         }
         ?ev=="click:cins"{
-          tbl = lattice.table_of(sqlq)
+          tbl = ide.table_of(sqlq)
           ?str_len(tbl)==0{ tbl = "table_name" }
           body = zcore.to_inserts(tsv, tbl)
           left = "copied results as INSERT statements"
@@ -5071,7 +5076,7 @@ f/main()>U/io,fs{
           body = read_file_soft(path)
           r = gui.send(gui.edit_set(gui.begin(), "sql", body))
           curf = (path)
-          wr = lattice.tools_text("recent_add", path)
+          wr = ide.tools_text("recent_add", path)
           left = str_concat("opened ", path)
         }
         dirty = 1
@@ -5084,7 +5089,7 @@ f/main()>U/io,fs{
           body = gui.cell(0)
           wr = write_file(path, body)
           curf = (path)
-          wr = lattice.tools_text("recent_add", path)
+          wr = ide.tools_text("recent_add", path)
           left = str_concat("saved ", path)
         }
         dirty = 1
@@ -5097,14 +5102,14 @@ f/main()>U/io,fs{
         running = 1
         qn = 1
         ?mode==1{
-          qn = lattice.stmt_count(qs)
+          qn = ide.stmt_count(qs)
           ?qn>4{ qn = 4 }
           ?qn<1{ qn = 1 }
         }
         qk = 0
         qq = (qs)
-        ?mode==1{ qq = lattice.stmt_nth(qs, 0) }
-        jst = lattice.job_start(qq, txf)
+        ?mode==1{ qq = ide.stmt_nth(qs, 0) }
+        jst = ide.job_start(qq, txf)
         jb = 1
         jdone = 0
         ?jst=="done"{ jdone = 1 }
@@ -5112,7 +5117,7 @@ f/main()>U/io,fs{
       }
       ?act==111{
         ?jb==1{
-          left = lattice.job_cancel()
+          left = ide.job_cancel()
           qn = (qk + 1)
           okk = 0
           dirty = 1
@@ -5120,13 +5125,13 @@ f/main()>U/io,fs{
         }
       }
       @jdone==1{
-        out = lattice.job_out()
-        ms = lattice.ms_of(out)
-        tmv = lattice.joinl(ms, tmv)
-        raw = lattice.raw_of(out)
-        ?mode==1{ qq = lattice.stmt_nth(qs, qk) }
+        out = ide.job_out()
+        ms = ide.ms_of(out)
+        tmv = ide.joinl(ms, tmv)
+        raw = ide.raw_of(out)
+        ?mode==1{ qq = ide.stmt_nth(qs, qk) }
         ?mode==0{ qq = (qs) }
-        wr = lattice.hist_add(qq)
+        wr = ide.hist_add(qq)
         si = (ract)
         ?mode==1{ si = (qk) }
         ?si==0{
@@ -5153,8 +5158,8 @@ f/main()>U/io,fs{
         jdone = 0
         jb = 0
         ?qk<qn{
-          qq = lattice.stmt_nth(qs, qk)
-          jst = lattice.job_start(qq, txf)
+          qq = ide.stmt_nth(qs, qk)
+          jst = ide.job_start(qq, txf)
           jb = 1
           ?jst=="done"{ jdone = 1 }
         }
@@ -5177,41 +5182,41 @@ f/main()>U/io,fs{
           raw = slot_get(ract, rw0, rw1, rw2, rw3, "", "")
           sqlq = slot_get(ract, rq0, rq1, rq2, rq3, "", "")
           ms = slot_get(ract, rm0, rm1, rm2, rm3, "", "")
-          wr = lattice.order(sqlq)
+          wr = ide.order(sqlq)
           sc = ""
           sd = 0
           flt = ""
           r = gui.send(gui.edit_set(gui.begin(), "flt", ""))
-          pretty = lattice.pretty(raw)
+          pretty = ide.pretty(raw)
           r = gui.send(gui.edit_set(gui.begin(), "res", pretty))
           r = gui.send(gui.scroll_reset(gui.begin(), "grid"))
           gx = 0
-          hist = lattice.hist_list()
+          hist = ide.hist_list()
         }
-        ok = lattice.is_ok(raw)
-        tsv = lattice.grid(raw, sc, sd, flt)
+        ok = ide.is_ok(raw)
+        tsv = ide.grid(raw, sc, sd, flt)
         ?pgo>0{ tsv = zcore.drop_rows(tsv, pgo) }
         dset = "|"
         ?npend>0{
-          ?lattice.table_of(sqlq)==ptbl{
+          ?ide.table_of(sqlq)==ptbl{
             tsv = zcore.pg_show(tsv, pgrid, pnew)
             dset = zcore.pg_marks(tsv, pgrid)
           }
-          ?lattice.table_of(sqlq)!=ptbl{
+          ?ide.table_of(sqlq)!=ptbl{
             pgrid = zcore.pg_dashes(npend)
             pnew = ""
           }
         }
         ?msk==1{ tsv = zcore.mask_grid(tsv) }
         pgs = ""
-        nm2 = lattice.lower(sqlq)
-        ?lattice.index_of(nm2, "select")>=0{
-          ?lattice.index_of(nm2, "select")<4{
+        nm2 = ide.lower(sqlq)
+        ?ide.index_of(nm2, "select")>=0{
+          ?ide.index_of(nm2, "select")<4{
             ?ok==1{ pgs = str_concat(str_int(pg + 1), str_concat("|", str_int(psz))) }
           }
         }
-        ncols = lattice.nparts(lattice.nth(tsv, 0), "\t")
-        nrows = (lattice.nlines(tsv) - 2)
+        ncols = ide.nparts(ide.nth(tsv, 0), "\t")
+        nrows = (ide.nlines(tsv) - 2)
         ?nrows<0{ nrows = 0 }
         gw = col_widths(tsv, ncols, nrows)
         gsel = 0 - 1
@@ -5245,9 +5250,18 @@ f/main()>U/io,fs{
       }
     }
     n = (n + 1)
-    sleep_ms(30)
+    /// something counts turns, or there is something to paint: every 30 ms. If not, until the window has news
+    ?str_len(smoke) + str_len(ts) + str_len(inj) + dirty + jb + jdone + har>0{ sleep_ms(30) }:{
+      r = gui.send(gui.wait(gui.begin(), 1000))
+      /// the program of the window ended by itself: nobody can see us, and asking again would take a whole processor
+      ?r=="no host"{
+        ?txm==1{ wr = ide.run("tx_rollback") }
+        print("zap: the window ended by itself. Your tabs are as they were the last time that you closed it")
+        exit(1)
+      }
+    }
   }
-  ?txm==1{ wr = lattice.run("tx_rollback") }
+  ?txm==1{ wr = ide.run("tx_rollback") }
   r = gui.send(gui.edit_get(gui.begin(), "sql"))
   body = gui.cell(0)
   ?tact==0{ e0 = (body) }

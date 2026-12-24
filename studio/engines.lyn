@@ -1,0 +1,1619 @@
+m/engines
+i/net
+i/http
+i/hash
+i/tls
+i/scram
+i/proc
+i/sys
+i/jobs
+i/mssql
+
+/// Databases asked in their own protocol: ClickHouse over HTTP, Elasticsearch, Trino, BigQuery,
+/// Snowflake, Redis and MongoDB. SQL Server is in mssql.lyn.
+///
+/// Every answer is [ended, text]: "0" and JSON rows or lines, or "1" and the reason.
+/// `c` is a connection of drive.lyn. Points in names (logs-2026.12.20) are shown as U+2024, so that
+/// database.schema.table can be split.
+
+/// rows of an answer without a limit of its own: far more than anybody reads, and it still fits in memory
+f/most()>I{^100000}
+f/good(s:S)>L[S]{^["0",s]}
+f/bad(s:S)>L[S]{^["1",s]}
+f/failed(a:L[S])>B{^get(a,0)!="0"}
+.f/shown(s:S)>S{^str_replace(s,".","․")}
+.f/real(s:S)>S{^str_replace(s,"․",".")}
+f/opt(c:L[S],name:S)>S{
+  xs:=str_split(get(c,8),";")
+  i:=0
+  k:=str_concat(name,"=")
+  @i<len(xs){
+    ?str_find(get(xs,i),k)==0{^str_slice(get(xs,i),str_len(k),str_len(get(xs,i)))}
+    i=i+1
+  }
+  ^""
+}
+f/or(a:S,b:S)>S{
+  ?a==""{^b}
+  ^a
+}
+f/port(c:L[S],usual:S)>S{
+  p:=get(c,3)
+  ?p==""{^usual}
+  i:=0
+  @i<str_len(p){
+    ?str_contains("0123456789",str_slice(p,i,i+1))==false{^usual}
+    i=i+1
+  }
+  ?p=="0"{^usual}
+  ^p
+}
+f/one_of(s:S,xs:S)>B{^str_contains(str_join([" ",xs," "],""),str_join([" ",s," "],""))}
+f/last(p:S)>S{
+  xs:=str_split(p,".")
+  ^get(xs,len(xs)-1)
+}
+f/before_last(p:S)>S{
+  xs:=str_split(p,".")
+  ?len(xs)<2{^""}
+  ^get(xs,len(xs)-2)
+}
+f/quote1(s:S)>S{^str_replace(s,"'","''")}
+f/is_text(t:S)>B{^str_slice(t,0,1)=="\""}
+/// a value for a cell: lists and objects become text
+f/cell(t:S)>S{
+  k:=str_slice(t,0,1)
+  ?k=="{"{^jobs.raw([t])}
+  ?k=="["{^jobs.raw([t])}
+  ^t
+}
+f/value(m:Json,k:S)>S{^jobs.raw([map_or(m,k,json_parse("null"))])}
+f/object(t:S)>Json{
+  ?str_slice(t,0,1)=="{"{?json_ok(t)==true{^json_parse(t)}}
+  ^json_parse("{}")
+}
+f/list(t:S)>L{
+  ?str_slice(t,0,1)=="["{?json_ok(t)==true{^json_parse(t)}}
+  ^[]
+}
+f/under(m:Json,k:S)>Json{^object(value(m,k))}
+f/pairs(xs:L[S])>S{^str_join(["{",str_join(xs,","),"}"],"")}
+f/pair(k:S,json:S)>S{^str_join([jobs.raw([k]),json],":")}
+f/rows(xs:L[S])>L[S]{^good(str_join(["[",str_join(xs,","),"]"],""))}
+f/first_of(rs:S)>L[S]{
+  /// first value of every row
+  xs:=list(rs)
+  out:=[]
+  i:=0
+  @i<len(xs){
+    out=push(out,jobs.field(get(xs,i),jobs.arg(keys(get(xs,i)),0),""))
+    i=i+1
+  }
+  ^out
+}
+f/lines(xs:L[S])>L[S]{^good(str_join(xs,"\n"))}
+f/firsts(a:L[S])>L[S]{
+  ?failed(a)==true{^a}
+  ^lines(first_of(get(a,1)))
+}
+
+/// ---- connections ----------------------------------------------------------------------------
+
+/// [fd, fd, process]. With TLS a process of ours sits between: std/tls.lyn
+f/open(c:L[S],host:S,at:S,secure:B)>L[I]/io,fs{
+  fd:=net.dial(host,json_parse(at),20000)
+  ?fd<0{^[fd,fd,0]}
+  ?secure==false{^[fd,fd,0]}
+  o:=tls.open(fd,host,checks(c,host),opt(c,"ca"),opt(c,"cert"),opt(c,"key"))
+  ^[get(o,0),get(o,0),get(o,1)]
+}
+/// how much to ask of a certificate. A token for the real services only goes to them, said or not
+f/checks(c:L[S],host:S)>S{
+  t:=opt(c,"tls")
+  ?str_find(t,"verify-")==0{^"verify"}
+  h:=str_concat(".",str_lower(host))
+  xs:=[".googleapis.com",".snowflakecomputing.com"]
+  i:=0
+  @i<len(xs){
+    k:=str_len(h)-str_len(get(xs,i))
+    ?k>=0{?str_slice(h,k,str_len(h))==get(xs,i){^"verify"}}
+    i=i+1
+  }
+  ^"require"
+}
+/// "" when the line is up, else why not
+f/up(o:L[I])>S/io{
+  ?get(o,0)<0{^str_concat("connection failed: ",net.why())}
+  ?get(o,2)==0{^""}
+  s:=tls.greeting(get(o,0))
+  ?s=="ok"{^""}
+  ^str_concat("connection failed: ",or(s,"no TLS"))
+}
+f/shut(o:L[I])>I/io{
+  r:=0
+  ?get(o,0)>=0{r=net.close(get(o,0))}
+  ?get(o,2)>0{r=proc.stop(get(o,2))}
+  ^r
+}
+f/strict(c:L[S])>B{^one_of(opt(c,"tls"),"require verify-ca verify-full")}
+/// scheme://host:port of a connection
+f/base(c:L[S],usual:S,safe:S)>S{
+  h:=or(str_trim(get(c,2)),"127.0.0.1")
+  ?str_slice(h,str_len(h)-1,str_len(h))=="/"{h=str_slice(h,0,str_len(h)-1)}
+  ?str_find(h,"http://")==0{^h}
+  ?str_find(h,"https://")==0{^h}
+  p:=port(c,usual)
+  how:="http"
+  ?one_of(p,safe)==true{how="https"}
+  ?strict(c)==true{how="https"}
+  ?opt(c,"tls")=="disable"{how="http"}
+  ^str_join([how,"://",h,":",p],"")
+}
+f/web(c:L[S],method:S,url:S,heads:L[S],body:S)>L[S]/io,fs{
+  a:=http.address(url)
+  o:=open(c,get(a,1),get(a,2),get(a,0)=="https")
+  s:=up(o)
+  ?s!=""{
+    r:=shut(o)
+    ^["0",s]
+  }
+  host:=get(a,1)
+  ?one_of(get(a,2),"80 443")==false{host=str_join([host,get(a,2)],":")}
+  out:=http.ask(get(o,0),get(o,1),method,host,or(get(a,3),"/"),heads,body,120000)
+  r:=shut(o)
+  ^out
+}
+f/basic(user:S,pass:S)>S/io{^str_concat("Authorization: Basic ",hash.text64(str_join([user,pass],":")))}
+/// no status: the reason. Else "NAME HTTP 500: body"
+f/refused(name:S,a:L[S],n:I)>L[S]{
+  ?get(a,0)=="0"{^bad(get(a,1))}
+  ^bad(str_join([name," HTTP ",get(a,0),": ",str_slice(str_trim(get(a,1)),0,n)],""))
+}
+f/ok2(a:L[S])>B{^str_slice(get(a,0),0,1)=="2"}
+
+/// ---- ClickHouse over HTTP ---------------------------------------------------------------------
+
+f/ch_sql(c:L[S],q:S)>L[S]/io,fs{
+  u:=str_concat(base(c,"8123","443 8443"),"/?default_format=JSONEachRow&output_format_json_quote_64bit_integers=0")
+  ?get(c,4)!=""{u=str_join([u,"&database=",jobs.percent(get(c,4))],"")}
+  tag:=env_get("ZAP_JOB_TAG")
+  ?tag!=""{u=str_join([u,"&query_id=zapjob-",jobs.percent(tag)],"")}
+  a:=web(c,"POST",u,[str_concat("X-ClickHouse-User: ",or(get(c,5),"default")),str_concat("X-ClickHouse-Key: ",get(c,6))],q)
+  ?get(a,0)!="200"{^refused("ClickHouse",a,400)}
+  /// one row in each line; a line end inside a value is written \n
+  t:=str_trim(get(a,1))
+  ?t==""{^good("[]")}
+  xs:=str_split(t,"\n")
+  s:=get(xs,len(xs)-1)
+  /// an error can come after the first rows, with status 200
+  ?json_ok(s)==false{^bad(str_concat("ClickHouse: ",str_slice(s,0,400)))}
+  ^good(str_join(["[",str_replace(t,"\n",","),"]"],""))
+}
+/// a connection to the native port, as one to the port of HTTP: asked in HTTP, the server says which one it is.
+/// With tls= it is never the open one: the usual distance between 9440 and 8443
+f/in_http(c:L[S])>L[S]/io,fs{
+  p:=port(c,"9000")
+  d:=list_set(c,3,p)
+  a:=web(d,"GET",base(d,"9000","9440 8443"),[],"")
+  s:=get(a,1)
+  ?str_contains(s,"clickhouse-client program")==false{^d}
+  ?strict(c)==true{^list_set(d,3,str_int(json_parse(p)-997))}
+  k:=str_find(s,"use port ")
+  ?k<0{^d}
+  ^list_set(d,3,get(str_split(str_slice(s,k+9,str_len(s))," "),0))
+}
+f/ch(c:L[S],w:S,x:S)>L[S]/io,fs{
+  ?w=="dbs"{^firsts(ch_sql(c,"SHOW DATABASES"))}
+  ?w=="schemas"{^good(x)}
+  ?w=="tables"{^firsts(ch_sql(c,str_join(["SELECT name FROM system.tables WHERE database='",quote1(last(x)),"' ORDER BY 1"],"")))}
+  ?w=="columns"{^typed(ch_sql(c,str_join(["SELECT name, type FROM system.columns WHERE database='",quote1(before_last(x)),"' AND table='",quote1(last(x)),"'"],"")),"name","type")}
+  ?w=="browse"{^good(str_join(["SELECT * FROM ",str_join([before_last(x),last(x)],".")," LIMIT 200;"],""))}
+  ^ch_sql(c,x)
+}
+/// name|type of each row
+f/typed(a:L[S],n:S,t:S)>L[S]{
+  ?failed(a)==true{^a}
+  xs:=list(get(a,1))
+  out:=[]
+  i:=0
+  @i<len(xs){
+    out=push(out,str_join([jobs.field(get(xs,i),n,""),jobs.field(get(xs,i),t,"")],"|"))
+    i=i+1
+  }
+  ^lines(out)
+}
+
+/// ---- Elasticsearch --------------------------------------------------------------------------------
+
+f/es_ask(c:L[S],method:S,path:S,body:S)>L[S]/io,fs{
+  p:=path
+  ?str_slice(p,0,1)!="/"{p=str_concat("/",p)}
+  h:=[]
+  ?body!=""{h=push(h,"Content-Type: application/json")}
+  ?get(c,5)!=""{h=push(h,basic(get(c,5),get(c,6)))}:{
+    ?get(c,6)!=""{h=push(h,str_concat("Authorization: ApiKey ",get(c,6)))}
+  }
+  a:=web(c,method,str_concat(base(c,"9200","443 9243"),p),h,body)
+  ?ok2(a)==false{^refused("Elasticsearch",a,240)}
+  ^good(get(a,1))
+}
+f/es_rows(t:S)>L[S]{
+  s:=str_trim(t)
+  ?s==""{^good("[]")}
+  ?json_ok(s)==false{^rows([pairs([pair("text",jobs.raw([s]))])])}
+  out:=[]
+  i:=0
+  d:=object(s)
+  hs:=value(under(d,"hits"),"hits")
+  ?str_slice(hs,0,1)=="["{
+    xs:=list(hs)
+    @i<len(xs){
+      ?i<most(){out=push(out,pairs([pair("_id",value(get(xs,i),"_id")),pair("_source",jobs.raw([value(get(xs,i),"_source")]))]))}
+      i=i+1
+    }
+    ^rows(out)
+  }
+  ?str_slice(s,0,2)=="[{"{
+    xs:=list(s)
+    ks:=keys(get(xs,0))
+    @i<len(xs){
+      one:=[]
+      j:=0
+      @j<len(ks){
+        one=push(one,pair(get(ks,j),cell(value(get(xs,i),get(ks,j)))))
+        j=j+1
+      }
+      ?i<most(){out=push(out,pairs(one))}
+      i=i+1
+    }
+    ^rows(out)
+  }
+  ^rows([pairs([pair("json",jobs.raw([s]))])])
+}
+/// METHOD path and body, a body alone, or the name of an index
+f/es_sql(c:L[S],q:S)>L[S]/io,fs{
+  s:=real(str_trim(q))
+  k:=str_find(str_replace(s,"\n"," ")," ")
+  verb:=""
+  ?k>0{verb=str_upper(str_slice(s,0,k))}
+  a:=["",""]
+  ?one_of(verb,"GET POST PUT DELETE HEAD")==true{
+    rest:=str_trim(str_slice(s,k+1,str_len(s)))
+    cut:=str_find(rest,"\n")
+    ?cut<0{cut=str_find(rest,"{")}
+    path:=rest
+    body:=""
+    ?cut>=0{
+      path=str_trim(str_slice(rest,0,cut))
+      body=str_trim(str_slice(rest,cut,str_len(rest)))
+    }
+    a=es_ask(c,verb,or(path,"/"),body)
+  }:{
+    where:=or(get(c,4),"_all")
+    body:=s
+    ?str_slice(s,0,1)!="{"{
+      ?s!=""{where=s}
+      body="{\"size\":100,\"query\":{\"match_all\":{}}}"
+    }
+    a=es_ask(c,"POST",str_join(["/",real(where),"/_search"],""),body)
+  }
+  ?failed(a)==true{^a}
+  ^es_rows(get(a,1))
+}
+f/es_fields(m:Json,pre:S)>L[S]{
+  ks:=keys(m)
+  out:=[]
+  i:=0
+  @i<len(ks){
+    d:=under(m,get(ks,i))
+    n:=str_concat(pre,get(ks,i))
+    inside:=under(d,"properties")
+    ?len(keys(inside))>0{
+      more:=es_fields(inside,str_concat(n,"."))
+      j:=0
+      @j<len(more){
+        out=push(out,get(more,j))
+        j=j+1
+      }
+    }:{out=push(out,str_join([n,jobs.field(d,"type","object")],"|"))}
+    i=i+1
+  }
+  ^out
+}
+f/es(c:L[S],w:S,x:S)>L[S]/io,fs{
+  ?w=="dbs"{^good(or(real(get(c,4)),"elasticsearch"))}
+  ?w=="schemas"{^good("indices")}
+  ?w=="tables"{
+    a:=es_ask(c,"GET","/_cat/indices?format=json&h=index","")
+    ?failed(a)==true{^a}
+    xs:=list(get(a,1))
+    out:=[]
+    i:=0
+    @i<len(xs){
+      out=push(out,shown(jobs.field(get(xs,i),"index","")))
+      i=i+1
+    }
+    ^lines(sys.sort(out,false))
+  }
+  ?w=="columns"{
+    a:=es_ask(c,"GET",str_join(["/",real(last(x)),"/_mapping"],""),"")
+    ?failed(a)==true{^a}
+    d:=object(str_trim(get(a,1)))
+    ks:=keys(d)
+    out:=[]
+    i:=0
+    @i<len(ks){
+      more:=es_fields(under(under(under(d,get(ks,i)),"mappings"),"properties"),"")
+      j:=0
+      @j<len(more){
+        out=push(out,get(more,j))
+        j=j+1
+      }
+      i=i+1
+    }
+    ^lines(out)
+  }
+  ?w=="browse"{^good(str_join(["GET ",real(last(x)),"/_search\n{\"size\":100,\"query\":{\"match_all\":{}}}"],""))}
+  ^es_sql(c,x)
+}
+
+/// ---- lists of columns and rows of values --------------------------------------------------------------
+
+/// `types` may be empty; what it says decides how a text becomes a number
+f/zip(cols:L[S],types:L[S],data:L)>L[S]{
+  out:=[]
+  i:=0
+  @i<len(data){
+    r:=get(data,i)
+    one:=[]
+    j:=0
+    @j<len(cols){
+      t:="null"
+      ?j<len(r){t=cell(jobs.raw([get(r,j)]))}
+      ?j<len(types){t=as_type(t,get(types,j))}
+      one=push(one,pair(get(cols,j),t))
+      j=j+1
+    }
+    out=push(out,pairs(one))
+    i=i+1
+  }
+  ^rows(out)
+}
+f/as_type(t:S,ty:S)>S{
+  ?is_text(t)==false{^t}
+  s:=json_parse(t)
+  k:=str_upper(ty)
+  ?one_of(k,"INTEGER INT64 FLOAT FLOAT64 FIXED REAL")==true{
+    /// 1E400 or NaN stay as text, and what a number would round
+    ^jobs.exact(s)
+  }
+  ?one_of(k,"BOOLEAN BOOL")==true{
+    ?str_lower(s)=="true"{^"true"}
+    ^"false"
+  }
+  ?k=="TIMESTAMP"{?json_ok(s)==true{^jobs.raw([str_concat(moment(seconds(s)," "),"UTC")])}}
+  ^t
+}
+/// whole seconds of a number of seconds written with decimals or an exponent
+f/seconds(s:S)>I{
+  ?str_contains(s,".")==true{^to_int(json_parse(s))}
+  ?str_contains(str_upper(s),"E")==true{^to_int(json_parse(s))}
+  ^json_parse(s)
+}
+f/two(n:I)>S{
+  s:=str_int(n)
+  ?n<10{^str_concat("0",s)}
+  ^s
+}
+/// a count of seconds since 1970 as 2026-12-21 18:03:09 (universal time), and `end` after it
+.f/moment(t:I,end:S)>S{
+  day:=t/86400
+  s:=t-day*86400
+  ?s<0{
+    s=s+86400
+    day=day-1
+  }
+  /// years that start in March: February ends them
+  z:=day+719468
+  era:=z/146097
+  ?z<0{era=(z-146096)/146097}
+  doe:=z-era*146097
+  yoe:=(doe-doe/1460+doe/36524-doe/146096)/365
+  doy:=doe-(365*yoe+yoe/4-yoe/100)
+  mp:=(5*doy+2)/153
+  d:=doy-(153*mp+2)/5+1
+  m:=mp+3
+  y:=yoe+era*400
+  ?m>12{
+    m=m-12
+    y=y+1
+  }
+  ^str_join([str_int(y),"-",two(m),"-",two(d)," ",two(s/3600),":",two(s/60-s/3600*60),":",two(s-s/60*60),end],"")
+}
+
+/// ---- Trino --------------------------------------------------------------------------------------------------
+
+f/closed_off(q:S)>S{
+  s:=str_trim(q)
+  @str_slice(s,str_len(s)-1,str_len(s))==";"{s=str_trim(str_slice(s,0,str_len(s)-1))}
+  ^s
+}
+f/trino_sql(c:L[S],q:S)>L[S]/io,fs{
+  h:=[str_concat("X-Trino-User: ",or(get(c,5),"zap")),"X-Trino-Source: zap-studio"]
+  at:=str_split(get(c,4),".")
+  ?get(at,0)!=""{h=push(h,str_concat("X-Trino-Catalog: ",get(at,0)))}
+  ?len(at)>1{h=push(h,str_concat("X-Trino-Schema: ",str_join(list_slice(at,1,len(at)),".")))}
+  ?get(c,6)!=""{h=push(h,basic(get(c,5),get(c,6)))}
+  a:=web(c,"POST",str_concat(base(c,"8080","443 8443"),"/v1/statement"),h,closed_off(q))
+  cols:=[]
+  data:=[]
+  t0:=now_ms()
+  next:="x"
+  @next!=""{
+    ?get(a,0)!="200"{^refused("Trino",a,300)}
+    d:=object(str_trim(get(a,1)))
+    e:=under(d,"error")
+    ?len(keys(e))>0{^bad(str_concat("Trino: ",jobs.field(e,"message","failed")))}
+    cs:=jobs.items(d,"columns")
+    ?len(cs)>0{
+      cols=[]
+      i:=0
+      @i<len(cs){
+        cols=push(cols,jobs.field(get(cs,i),"name",""))
+        i=i+1
+      }
+    }
+    more:=jobs.items(d,"data")
+    i:=0
+    @i<len(more){
+      data=push(data,get(more,i))
+      i=i+1
+    }
+    next=jobs.field(d,"nextUri","")
+    ?next=="null"{next=""}
+    ?next!=""{
+      /// only its path: another server must not get the password
+      next=str_concat(base(c,"8080","443 8443"),get(http.address(next),3))
+      ?now_ms()-t0>120000{
+        a=web(c,"DELETE",next,h,"")
+        ^bad("Trino query did not finish within 120 s")
+      }
+      r:=sys.sleep_ms(5)
+      a=web(c,"GET",next,h,"")
+    }
+  }
+  ?len(cols)==0{^good("[{\"status\":\"OK\"}]")}
+  ^zip(cols,[],data)
+}
+f/trino(c:L[S],w:S,x:S)>L[S]/io,fs{
+  ?w=="dbs"{^firsts(trino_sql(c,"SHOW CATALOGS"))}
+  ?w=="schemas"{^firsts(trino_sql(c,str_concat("SHOW SCHEMAS FROM ",x)))}
+  ?w=="tables"{^firsts(trino_sql(c,str_concat("SHOW TABLES FROM ",x)))}
+  ?w=="columns"{^typed(trino_sql(c,str_concat("SHOW COLUMNS FROM ",x)),"Column","Type")}
+  ?w=="browse"{^good(str_join(["SELECT * FROM ",x," LIMIT 200"],""))}
+  ^trino_sql(c,x)
+}
+
+/// ---- tokens of the browser sign-in ----------------------------------------------------------------------------
+
+f/token(names:L[S])>S/io,fs{
+  i:=0
+  @i<len(names){
+    ?env_get(get(names,i))!=""{^env_get(get(names,i))}
+    i=i+1
+  }
+  p:=or(env_get("ZAP_STUDIO_OAUTH"),sys.join(or(env_get("XDG_CONFIG_HOME"),sys.join(env_get("HOME"),".config")),"zap-studio/oauth"))
+  ?file_exists(p)==false{^""}
+  xs:=str_split(read_file(p),"\n")
+  i=0
+  @i<len(xs){
+    j:=0
+    @j<len(names){
+      k:=str_concat(get(names,j),"=")
+      ?str_find(get(xs,i),k)==0{?str_len(get(xs,i))>str_len(k){^str_slice(get(xs,i),str_len(k),str_len(get(xs,i)))}}
+      j=j+1
+    }
+    i=i+1
+  }
+  ^""
+}
+
+/// ---- BigQuery ---------------------------------------------------------------------------------------------------
+
+f/bq_token(c:L[S])>L[S]/io,fs{
+  t:=token(["BIGQUERY_ACCESS_TOKEN","GOOGLE_OAUTH_ACCESS_TOKEN"])
+  ?t==""{t=get(c,6)}
+  ?t!=""{^good(t)}
+  ?jobs.on_path("gcloud")==true{
+    r:=proc.run(["gcloud","auth","print-access-token"],[],"",30000)
+    ?get(r,0)=="0"{?str_trim(get(r,1))!=""{^good(str_trim(get(r,1)))}}
+    ^bad(str_concat("no BIGQUERY_ACCESS_TOKEN and gcloud failed: ",str_slice(str_trim(get(r,1)),0,200)))
+  }
+  ?get(c,2)!=""{?str_contains(get(c,2),"googleapis.com")==false{^good("emulator")}}
+  ^bad("BigQuery needs an access token: palette -> OAuth, or BIGQUERY_ACCESS_TOKEN, or gcloud auth login")
+}
+f/bq_ask(c:L[S],method:S,path:S,body:S)>L[S]/io,fs{
+  t:=bq_token(c)
+  ?failed(t)==true{^t}
+  h:=str_trim(get(c,2))
+  b:=h
+  ?h==""{b="https://bigquery.googleapis.com"}:{?str_find(h,"http")!=0{b=str_join(["http://",h,":",or(get(c,3),"9050")],"")}}
+  /// a token does not travel in the open to a real server
+  ?str_find(b,"http://")==0{?str_contains(b,"googleapis.com")==true{b=str_concat("https://",str_slice(b,7,str_len(b)))}}
+  a:=web(c,method,str_join([b,"/bigquery/v2/projects/",path],""),[str_concat("Authorization: Bearer ",get(t,1)),"Content-Type: application/json"],body)
+  ?ok2(a)==false{^refused("BigQuery",a,400)}
+  d:=object(str_trim(get(a,1)))
+  es0:=jobs.items(d,"errors")
+  ?len(es0)>0{
+    out:=[]
+    i:=0
+    @i<len(es0){
+      out=push(out,jobs.field(get(es0,i),"message",""))
+      i=i+1
+    }
+    ^bad(str_concat("BigQuery errors: ",str_join(out,"; ")))
+  }
+  ^good(str_trim(get(a,1)))
+}
+f/bq_project(c:L[S])>S/io{^get(str_split(or(get(c,4),env_get("BIGQUERY_PROJECT")),"."),0)}
+f/bq_sql(c:L[S],q:S)>L[S]/io,fs{
+  p:=jobs.percent(bq_project(c))
+  a:=bq_ask(c,"POST",str_concat(p,"/queries"),pairs([pair("query",jobs.raw([closed_off(q)])),pair("useLegacySql","false"),pair("maxResults","500")]))
+  t0:=now_ms()
+  done:=false
+  d:=json_parse("{}")
+  @done==false{
+    ?failed(a)==true{^a}
+    d=object(get(a,1))
+    done=jobs.field(d,"jobComplete","true")!="false"
+    ?done==false{
+      ?now_ms()-t0>60000{^bad("BigQuery job did not complete within 60 s")}
+      r:=sys.sleep_ms(500)
+      a=bq_ask(c,"GET",str_join([p,"/queries/",jobs.percent(jobs.field(under(d,"jobReference"),"jobId","")),"?maxResults=500"],""),"")
+    }
+  }
+  fs0:=jobs.items(under(d,"schema"),"fields")
+  ?len(fs0)==0{^good("[{\"status\":\"OK\"}]")}
+  cols:=[]
+  types:=[]
+  i:=0
+  @i<len(fs0){
+    cols=push(cols,jobs.field(get(fs0,i),"name",""))
+    types=push(types,jobs.field(get(fs0,i),"type",""))
+    i=i+1
+  }
+  rs:=jobs.items(d,"rows")
+  data:=[]
+  i=0
+  @i<len(rs){
+    cs:=jobs.items(get(rs,i),"f")
+    one:=[]
+    j:=0
+    @j<len(cs){
+      one=push(one,value(get(cs,j),"v"))
+      j=j+1
+    }
+    data=push(data,json_parse(str_join(["[",str_join(one,","),"]"],"")))
+    i=i+1
+  }
+  ^zip(cols,types,data)
+}
+f/names_in(a:L[S],k:S,ref:S,id:S)>L[S]{
+  ?failed(a)==true{^a}
+  xs:=jobs.items(object(get(a,1)),k)
+  out:=[]
+  i:=0
+  @i<len(xs){
+    out=push(out,jobs.field(under(get(xs,i),ref),id,""))
+    i=i+1
+  }
+  ^lines(sys.sort(out,false))
+}
+f/bq(c:L[S],w:S,x:S)>L[S]/io,fs{
+  p:=bq_project(c)
+  ?p==""{^bad("BigQuery needs database=project id (or BIGQUERY_PROJECT)")}
+  e:=jobs.percent(p)
+  ?w=="dbs"{^good(p)}
+  ?w=="schemas"{^names_in(bq_ask(c,"GET",str_concat(e,"/datasets?maxResults=200"),""),"datasets","datasetReference","datasetId")}
+  ?w=="tables"{^names_in(bq_ask(c,"GET",str_join([e,"/datasets/",jobs.percent(last(x)),"/tables?maxResults=500"],""),""),"tables","tableReference","tableId")}
+  ?w=="columns"{
+    a:=bq_ask(c,"GET",str_join([e,"/datasets/",jobs.percent(before_last(x)),"/tables/",jobs.percent(last(x))],""),"")
+    ?failed(a)==true{^a}
+    ^typed(good(value(under(object(get(a,1)),"schema"),"fields")),"name","type")
+  }
+  ?w=="browse"{^good(str_join(["SELECT * FROM `",p,".",before_last(x),".",last(x),"` LIMIT 200"],""))}
+  ^bq_sql(c,x)
+}
+
+/// ---- Snowflake -------------------------------------------------------------------------------------------------------
+
+f/snow_base(c:L[S])>S{
+  h:=str_trim(get(c,2))
+  ?str_find(h,"http")==0{^h}
+  ?str_contains(h,"snowflakecomputing.com")==false{
+    ?str_contains(h,".")==false{h=str_concat(h,".snowflakecomputing.com")}:{?get(c,3)==""{h=str_concat(h,".snowflakecomputing.com")}}
+  }
+  p:=port(c,"443")
+  how:="http"
+  ?p=="443"{how="https"}
+  /// the token never travels in the open to the real service
+  ?str_contains(h,"snowflakecomputing.com")==true{how="https"}
+  ^str_join([how,"://",h,":",p],"")
+}
+f/snow_sql(c:L[S],q:S)>L[S]/io,fs{
+  ?get(c,2)==""{^bad("Snowflake needs host = account (xy12345.eu-west-1 or xy12345.snowflakecomputing.com)")}
+  t:=or(token(["SNOWFLAKE_TOKEN","SNOWFLAKE_PASSWORD"]),get(c,6))
+  h:=["Content-Type: application/json","Accept: application/json","User-Agent: zap-studio"]
+  ?t!=""{
+    h=push(h,str_concat("Authorization: Bearer ",t))
+    h=push(h,"X-Snowflake-Authorization-Token-Type: OAUTH")
+  }
+  body:=[pair("statement",jobs.raw([closed_off(q)])),pair("timeout","60")]
+  at:=str_split(get(c,4),".")
+  ?get(at,0)!=""{body=push(body,pair("database",jobs.raw([get(at,0)])))}
+  ?len(at)>1{body=push(body,pair("schema",jobs.raw([str_join(list_slice(at,1,len(at)),".")])))}
+  ?env_get("SNOWFLAKE_WAREHOUSE")!=""{body=push(body,pair("warehouse",jobs.raw([env_get("SNOWFLAKE_WAREHOUSE")])))}
+  ?env_get("SNOWFLAKE_ROLE")!=""{body=push(body,pair("role",jobs.raw([env_get("SNOWFLAKE_ROLE")])))}
+  b:=snow_base(c)
+  a:=web(c,"POST",str_concat(b,"/api/v2/statements"),h,pairs(body))
+  t0:=now_ms()
+  @get(a,0)=="202"{
+    ?now_ms()-t0>120000{^bad("Snowflake statement did not finish within 120 s")}
+    d:=object(str_trim(get(a,1)))
+    r:=sys.sleep_ms(500)
+    u:=jobs.field(d,"statementStatusUrl","")
+    ?u==""{u=str_concat("/api/v2/statements/",jobs.field(d,"statementHandle",""))}
+    a=web(c,"GET",str_concat(b,u),h,"")
+  }
+  s:=str_trim(get(a,1))
+  ?get(a,0)=="0"{^bad(s)}
+  ?json_ok(s)==false{^refused("Snowflake",a,300)}
+  d:=object(s)
+  meta:=under(d,"resultSetMetaData")
+  fine:=jobs.field(d,"sqlState","")=="00000"
+  ?jobs.field(d,"code","")=="090001"{fine=true}
+  ?get(a,0)=="200"{?len(keys(meta))>0{fine=true}}
+  ?fine==false{^bad(str_concat("Snowflake: ",or(jobs.field(d,"message",""),str_slice(s,0,300))))}
+  cs:=jobs.items(meta,"rowType")
+  ?len(cs)==0{^good("[{\"status\":\"OK\"}]")}
+  cols:=[]
+  types:=[]
+  i:=0
+  @i<len(cs){
+    cols=push(cols,jobs.field(get(cs,i),"name",""))
+    types=push(types,jobs.field(get(cs,i),"type",""))
+    i=i+1
+  }
+  data:=jobs.items(d,"data")
+  n:=len(jobs.items(meta,"partitionInfo"))
+  k:=1
+  @k<n{
+    ?len(data)>=most(){k=n}:{
+      a=web(c,"GET",str_join([b,"/api/v2/statements/",jobs.field(d,"statementHandle",""),"?partition=",str_int(k)],""),h,"")
+      ?get(a,0)!="200"{^refused("Snowflake",a,300)}
+      more:=jobs.items(object(str_trim(get(a,1))),"data")
+      i=0
+      @i<len(more){
+        data=push(data,get(more,i))
+        i=i+1
+      }
+      k=k+1
+    }
+  }
+  ^zip(cols,types,data)
+}
+f/snow_names(a:L[S])>L[S]{
+  ?failed(a)==true{^a}
+  xs:=list(get(a,1))
+  out:=[]
+  i:=0
+  @i<len(xs){
+    n:=jobs.field(get(xs,i),"name","")
+    ?n==""{n=jobs.field(get(xs,i),"NAME","")}
+    ?n==""{n=jobs.field(get(xs,i),jobs.arg(keys(get(xs,i)),1),"")}
+    out=push(out,n)
+    i=i+1
+  }
+  ^lines(out)
+}
+f/snow(c:L[S],w:S,x:S)>L[S]/io,fs{
+  ?w=="dbs"{^snow_names(snow_sql(c,"SHOW DATABASES"))}
+  ?w=="schemas"{^snow_names(snow_sql(c,str_concat("SHOW SCHEMAS IN DATABASE ",x)))}
+  ?w=="tables"{
+    at:=str_join([before_last(x),last(x)],".")
+    ?str_contains(x,".")==false{at=str_concat(x,".PUBLIC")}
+    ^snow_names(snow_sql(c,str_concat("SHOW TABLES IN SCHEMA ",at)))
+  }
+  ?w=="columns"{^typed(snow_sql(c,str_concat("DESCRIBE TABLE ",x)),"name","type")}
+  ?w=="browse"{^good(str_join(["SELECT * FROM ",x," LIMIT 200"],""))}
+  ^snow_sql(c,x)
+}
+
+/// ---- Redis -------------------------------------------------------------------------------------------------------------
+
+/// one answer as JSON; "!reason" when the server refused, or the line is gone
+f/resp(h:I)>S/io{
+  s:=net.line(h)
+  ?net.lost(h)==true{^"!redis closed the connection"}
+  k:=str_slice(s,0,1)
+  v:=str_slice(s,1,str_len(s))
+  ?k=="+"{^jobs.raw([v])}
+  ?k=="-"{^str_concat("!redis: ",v)}
+  ?k=="_"{^"null"}
+  ?k=="#"{
+    ?v=="t"{^"true"}
+    ^"false"
+  }
+  ?k==","{
+    ?json_ok(v)==true{^jobs.raw([json_parse(v)])}
+    ^jobs.raw([v])
+  }
+  ?json_ok(v)==false{^str_concat("!unexpected redis reply ",str_slice(s,0,60))}
+  ?k==":"{^v}
+  n:=json_parse(v)
+  ?n<0{^"null"}
+  ?k=="$"{
+    ?net.need(h,n+2)==false{^"!redis closed the connection"}
+    t:=net.text(h,n)
+    r:=net.skip(h,2)
+    ^jobs.raw([t])
+  }
+  ?k=="="{
+    ?net.need(h,n+2)==false{^"!redis closed the connection"}
+    t:=net.text(h,n)
+    r:=net.skip(h,2)
+    ^jobs.raw([str_slice(t,4,str_len(t))])
+  }
+  out:=[]
+  i:=0
+  wrong:=""
+  ?str_contains("*~>",k)==true{
+    @i<n{
+      /// read them all: the next answer comes after the last one
+      t:=resp(h)
+      ?str_slice(t,0,1)=="!"{
+        wrong=t
+        t="null"
+        ?net.lost(h)==true{^wrong}
+      }
+      out=push(out,t)
+      i=i+1
+    }
+    ?wrong!=""{^wrong}
+    ^str_join(["[",str_join(out,","),"]"],"")
+  }
+  ?k=="%"{
+    @i<n{
+      a:=resp(h)
+      b:=resp(h)
+      ?net.lost(h)==true{^"!redis closed the connection"}
+      ?is_text(a)==false{a=jobs.raw([a])}
+      out=push(out,str_join([a,b],":"))
+      i=i+1
+    }
+    ^pairs(out)
+  }
+  ^str_concat("!unexpected redis reply ",str_slice(s,0,60))
+}
+/// lengths are in bytes, as RESP wants them
+f/tell(o:L[I],h:I,a:L[S])>S/io{
+  out:=[str_join(["*",str_int(len(a)),"\r\n"],"")]
+  i:=0
+  @i<len(a){
+    out=push(out,str_join(["$",str_int(str_len(get(a,i))),"\r\n",get(a,i),"\r\n"],""))
+    i=i+1
+  }
+  ?net.say(get(o,1),str_join(out,""))==false{^"!redis closed the connection"}
+  ^resp(h)
+}
+f/redis_start(c:L[S],o:L[I],h:I,db:S)>S/io{
+  s:=up(o)
+  ?s!=""{^str_concat("!",s)}
+  ?get(c,6)!=""{
+    a:=["AUTH"]
+    ?get(c,5)!=""{a=push(a,get(c,5))}
+    s=tell(o,h,push(a,get(c,6)))
+    ?str_slice(s,0,1)=="!"{^s}
+  }
+  n:=db
+  ?n==""{n=get(c,4)}
+  ?str_find(n,"db")==0{n=str_slice(n,2,str_len(n))}
+  ?n!=""{?json_ok(n)==true{?n!="0"{
+    s=tell(o,h,["SELECT",n])
+    ?str_slice(s,0,1)=="!"{^s}
+  }}}
+  ^""
+}
+f/couples(t:S,a:S,b:S)>L[S]{
+  /// field and value, from an object or a list where they alternate
+  out:=[]
+  i:=0
+  ?str_slice(t,0,1)=="{"{
+    d:=object(t)
+    ks:=keys(d)
+    @i<len(ks){
+      out=push(out,pairs([pair(a,jobs.raw([get(ks,i)])),pair(b,cell(value(d,get(ks,i))))]))
+      i=i+1
+    }
+    ^rows(out)
+  }
+  xs:=list(t)
+  @i+1<len(xs){
+    out=push(out,pairs([pair(a,cell(jobs.raw([get(xs,i)]))),pair(b,cell(jobs.raw([get(xs,i+1)])))]))
+    i=i+2
+  }
+  ^rows(out)
+}
+f/numbered(t:S)>L[S]{
+  xs:=list(t)
+  out:=[]
+  i:=0
+  @i<len(xs){
+    ?i<most(){out=push(out,pairs([pair("idx",str_int(i)),pair("value",cell(jobs.raw([get(xs,i)])))]))}
+    i=i+1
+  }
+  ^rows(out)
+}
+f/singles(t:S,name:S)>L[S]{
+  xs:=list(t)
+  out:=[]
+  i:=0
+  @i<len(xs){
+    ?i<most(){out=push(out,pairs([pair(name,cell(jobs.raw([get(xs,i)])))]))}
+    i=i+1
+  }
+  ^rows(out)
+}
+f/redis_rows(verb:S,t:S)>L[S]{
+  k:=str_slice(t,0,1)
+  ?k=="{"{^couples(t,"field","value")}
+  ?k=="["{
+    xs:=list(t)
+    ?verb=="SCAN"{?len(xs)==2{^singles(jobs.raw([get(xs,1)]),"key")}}
+    ?one_of(verb,"HGETALL CONFIG")==true{^couples(t,"field","value")}
+    ^numbered(t)
+  }
+  ?verb=="INFO"{?is_text(t)==true{
+    ls:=str_split(str_replace(json_parse(t),"\r",""),"\n")
+    out:=[]
+    i:=0
+    @i<len(ls){
+      s:=get(ls,i)
+      p:=str_find(s,":")
+      ?p>0{?str_slice(s,0,1)!="#"{out=push(out,pairs([pair("key",jobs.raw([str_slice(s,0,p)])),pair("value",jobs.raw([str_slice(s,p+1,str_len(s))]))]))}}
+      i=i+1
+    }
+    ^rows(out)
+  }}
+  ^rows([pairs([pair("result",t)])])
+}
+f/said(t:S)>S{
+  ?is_text(t)==true{^json_parse(t)}
+  ^t
+}
+f/redis_browse(o:L[I],h:I,key:S)>L[S]/io{
+  ty:=said(tell(o,h,["TYPE",key]))
+  ttl:=tell(o,h,["TTL",key])
+  t:=""
+  ?ty=="string"{
+    t=tell(o,h,["GET",key])
+    ?str_slice(t,0,1)=="!"{^bad(str_slice(t,1,str_len(t)))}
+    ^rows([pairs([pair("key",jobs.raw([key])),pair("type",jobs.raw([ty])),pair("ttl",ttl),pair("value",t)])])
+  }
+  ?ty=="hash"{t=tell(o,h,["HGETALL",key])}
+  ?ty=="list"{t=tell(o,h,["LRANGE",key,"0","499"])}
+  ?ty=="set"{t=tell(o,h,["SSCAN",key,"0","COUNT","500"])}
+  ?ty=="zset"{t=tell(o,h,["ZRANGE",key,"0","499","WITHSCORES"])}
+  ?ty=="stream"{t=tell(o,h,["XRANGE",key,"-","+","COUNT","500"])}
+  ?str_slice(t,0,1)=="!"{^bad(str_slice(t,1,str_len(t)))}
+  ?ty=="hash"{^couples(t,"field","value")}
+  ?ty=="list"{^numbered(t)}
+  ?ty=="set"{^singles(jobs.raw([get(list(t),1)]),"member")}
+  ?ty=="zset"{
+    xs:=list(t)
+    out:=[]
+    i:=0
+    @i+1<len(xs){
+      s:=said(jobs.raw([get(xs,i+1)]))
+      ?json_ok(s)==false{s=jobs.raw([s])}
+      out=push(out,pairs([pair("member",cell(jobs.raw([get(xs,i)]))),pair("score",s)]))
+      i=i+2
+    }
+    ^rows(out)
+  }
+  ?ty=="stream"{
+    xs:=list(t)
+    out:=[]
+    i:=0
+    @i<len(xs){
+      e:=list(jobs.raw([get(xs,i)]))
+      out=push(out,pairs([pair("id",jobs.raw([get(e,0)])),pair("fields",jobs.raw([jobs.raw([get(e,1)])]))]))
+      i=i+1
+    }
+    ^rows(out)
+  }
+  ^rows([pairs([pair("key",jobs.raw([key])),pair("type",jobs.raw([ty])),pair("ttl",ttl)])])
+}
+f/redis_keys(o:L[I],h:I)>L[S]/io{
+  out:=[]
+  at:="0"
+  go:=true
+  @go==true{
+    t:=tell(o,h,["SCAN",at,"COUNT","500"])
+    ?str_slice(t,0,1)=="!"{^bad(str_slice(t,1,str_len(t)))}
+    xs:=list(t)
+    at=said(jobs.raw([get(xs,0)]))
+    more:=list(jobs.raw([get(xs,1)]))
+    i:=0
+    @i<len(more){
+      out=push(out,shown(get(more,i)))
+      i=i+1
+    }
+    ?at=="0"{go=false}
+    ?len(out)>=1000{go=false}
+  }
+  /// SCAN may say a key twice
+  s:=sys.sort(out,false)
+  once:=[]
+  i:=0
+  @i<len(s){
+    same:=false
+    ?i>0{same=get(s,i)==get(s,i-1)}
+    ?same==false{?len(once)<1000{once=push(once,get(s,i))}}
+    i=i+1
+  }
+  ^lines(once)
+}
+f/redis_do(c:L[S],o:L[I],h:I,w:S,x:S)>L[S]/io{
+  db:=""
+  ?w=="tables"{db=get(str_split(x,"."),0)}
+  ?w=="columns"{db=get(str_split(x,"."),0)}
+  ?str_find(db,"db")!=0{db=""}
+  t:=redis_start(c,o,h,db)
+  ?t!=""{^bad(str_slice(t,1,str_len(t)))}
+  ?w=="tables"{^redis_keys(o,h)}
+  ?w=="columns"{
+    ty:=said(tell(o,h,["TYPE",real(last(x))]))
+    ?ty=="hash"{^good("field|string\nvalue|string")}
+    ?ty=="list"{^good("idx|int\nvalue|string")}
+    ?ty=="set"{^good("member|string")}
+    ?ty=="zset"{^good("member|string\nscore|float")}
+    ?ty=="stream"{^good("id|string\nfields|json")}
+    ^good(str_concat("value|",ty))
+  }
+  ?w=="dbs"{
+    ls:=str_split(str_replace(said(tell(o,h,["INFO","keyspace"])),"\r",""),"\n")
+    out:=[]
+    i:=0
+    @i<len(ls){
+      ?str_find(get(ls,i),"db")==0{out=push(out,get(str_split(get(ls,i),":"),0))}
+      i=i+1
+    }
+    ?len(out)==0{out=[str_concat("db",or(get(c,4),"0"))]}
+    ^lines(out)
+  }
+  s:=real(str_trim(x))
+  ?s==""{^bad("empty command")}
+  ?str_find(str_upper(s),"BROWSE ")==0{^redis_browse(o,h,str_trim(str_slice(s,7,str_len(s))))}
+  a:=proc.words(s)
+  t=tell(o,h,a)
+  ?str_slice(t,0,1)=="!"{^bad(str_slice(t,1,str_len(t)))}
+  ^redis_rows(str_upper(get(a,0)),t)
+}
+f/redis(c:L[S],w:S,x:S)>L[S]/io,fs{
+  ?w=="schemas"{^good("keys")}
+  ?w=="browse"{^good(str_concat("BROWSE ",real(last(x))))}
+  o:=open(c,or(get(c,2),"127.0.0.1"),port(c,"6379"),strict(c))
+  ?get(o,0)<0{^bad(str_concat("connection failed: ",net.why()))}
+  h:=net.reader(get(o,0),60000)
+  a:=redis_do(c,o,h,w,x)
+  r:=net.free(h)
+  r=shut(o)
+  ^a
+}
+
+/// ---- MongoDB: BSON --------------------------------------------------------------------------------------------------------
+
+f/c0(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/name_at(b:I,at:I,s:S)>I/io{
+  r:=c0("memcpy",[b+at,s,str_len(s)])
+  r=ffi_put(b,at+str_len(s),1,0)
+  ^at+str_len(s)+1
+}
+/// writes the JSON object or list t at `at`; gives where it ends. "$bin":"base64" is bytes
+f/pack(b:I,at0:I,t:S)>I/io{
+  at:=at0+4
+  r:=0
+  i:=0
+  ?str_slice(t,0,1)=="["{
+    xs:=json_parse(t)
+    @i<len(xs){
+      at=element(b,at,str_int(i),jobs.raw([get(xs,i)]))
+      i=i+1
+    }
+  }:{
+    d:=object(t)
+    ks:=keys(d)
+    @i<len(ks){
+      at=element(b,at,get(ks,i),value(d,get(ks,i)))
+      i=i+1
+    }
+  }
+  r=ffi_put(b,at,1,0)
+  r=ffi_put(b,at0,4,at+1-at0)
+  ^at+1
+}
+f/element(b:I,at0:I,name:S,t:S)>I/io{
+  at:=name_at(b,at0+1,name)
+  k:=str_slice(t,0,1)
+  kind:=0
+  end:=at
+  r:=0
+  ?k=="\""{
+    s:=json_parse(t)
+    kind=2
+    r=ffi_put(b,at,4,str_len(s)+1)
+    end=name_at(b,at+4,s)
+  }
+  ?k=="t"{
+    kind=8
+    r=ffi_put(b,at,1,1)
+    end=at+1
+  }
+  ?k=="f"{
+    kind=8
+    r=ffi_put(b,at,1,0)
+    end=at+1
+  }
+  ?k=="n"{kind=10}
+  ?k=="["{
+    kind=4
+    end=pack(b,at,t)
+  }
+  ?k=="{"{
+    d:=object(t)
+    ks:=keys(d)
+    one:=jobs.arg(ks,0)
+    ?len(ks)!=1{one=""}
+    v:=jobs.field(d,one,"")
+    ?one=="$bin"{
+      m:=hash.from64(v)
+      kind=5
+      r=ffi_put(b,at,4,get(m,1))
+      r=ffi_put(b,at+4,1,0)
+      r=c0("memcpy",[b+at+5,get(m,0),get(m,1)])
+      end=at+5+get(m,1)
+      r=ffi_free(get(m,0))
+    }
+    /// {"$oid":"24 digits"}: how a filter names an _id
+    ?one=="$oid"{?str_len(v)==24{
+      kind=7
+      i:=0
+      @i<12{
+        r=ffi_put(b,at+i,1,str_hex(v,i*2,2))
+        i=i+1
+      }
+      end=at+12
+    }}
+    ?kind==0{
+      kind=3
+      end=pack(b,at,t)
+    }
+  }
+  ?kind==0{
+    whole:=str_contains(t,".")==false
+    ?str_contains(t,"e")==true{whole=false}
+    ?whole==true{
+      n:=json_parse(t)
+      kind=18
+      ?n<2147483648{?n>0-2147483649{kind=16}}
+      ?kind==16{
+        r=ffi_put(b,at,4,n)
+        end=at+4
+      }:{
+        r=ffi_put(b,at,8,n)
+        end=at+8
+      }
+    }:{
+      kind=1
+      r=ffi_putf(b,at,json_parse(t))
+      end=at+8
+    }
+  }
+  r=ffi_put(b,at0,1,kind)
+  ^end
+}
+/// [JSON, where it ends]; the text is "!" when a type is unknown or a length does not fit
+f/unpack(b:I,at:I,top:I,many:B)>L[S]/io{
+  n:=ffi_get(b,at,4)
+  end:=at+n
+  ?n<5{^["!",""]}
+  ?end>top{^["!",""]}
+  i:=at+4
+  out:=[]
+  @i<end-1{
+    k:=mem_be(b,i,1)
+    z:=c0("memchr",[b+i+1,0,end-i-1])
+    ?z==0{^["!",""]}
+    name:=ffi_str(b+i+1)
+    a:=bson_value(k,b,z-b+1,end-1)
+    ?str_slice(get(a,0),0,1)=="!"{^a}
+    ?many==true{out=push(out,get(a,0))}:{out=push(out,pair(name,get(a,0)))}
+    i=json_parse(get(a,1))
+  }
+  ?many==true{^[str_join(["[",str_join(out,","),"]"],""),str_int(end)]}
+  ^[pairs(out),str_int(end)]
+}
+f/bson_text(b:I,at:I,n:I)>S/io{
+  t:=ffi_mem(n+1)
+  r:=c0("memcpy",[t,b+at,n])
+  r=ffi_put(t,n,1,0)
+  s:=ffi_str(t)
+  r=ffi_free(t)
+  ^s
+}
+/// how long a value is; -1 when it is unknown
+f/bson_size(k:I,b:I,at:I,top:I)>I/io{
+  ?k==1{^8}
+  ?k==7{^12}
+  ?k==8{^1}
+  ?k==9{^8}
+  ?k==10{^0}
+  ?k==6{^0}
+  ?k==255{^0}
+  ?k==127{^0}
+  ?k==16{^4}
+  ?k==17{^8}
+  ?k==18{^8}
+  ?k==19{^16}
+  ?at+4>top{^0-1}
+  n:=ffi_get(b,at,4)
+  ?n<0{^0-1}
+  ?k==2{^n+4}
+  ?k==13{^n+4}
+  ?k==14{^n+4}
+  ?k==5{^n+5}
+  ?k==3{^n}
+  ?k==4{^n}
+  ?k==11{
+    a:=c0("memchr",[b+at,0,top-at])
+    ?a==0{^0-1}
+    z:=c0("memchr",[a+1,0,top-(a+1-b)])
+    ?z==0{^0-1}
+    ^z+1-(b+at)
+  }
+  ^0-1
+}
+f/bson_value(k:I,b:I,at:I,top:I)>L[S]/io{
+  n:=bson_size(k,b,at,top)
+  ?n<0{^[str_join(["!unsupported BSON type ",str_int(k)],""),""]}
+  ?at+n>top{^["!a value is longer than its document",""]}
+  end:=str_int(at+n)
+  ?k==1{^[jobs.raw([ffi_getf(b,at)]),end]}
+  ?str_contains(" 2 13 14 ",str_join([" ",str_int(k)," "],""))==true{
+    ?n<5{^["\"\"",end]}
+    ^[jobs.raw([bson_text(b,at+4,n-5)]),end]
+  }
+  ?k==3{^unpack(b,at,top,false)}
+  ?k==4{^unpack(b,at,top,true)}
+  ?k==5{^[pairs([pair("$bin",jobs.raw([hash.base64(b+at+5,n-5)]))]),end]}
+  ?k==7{^[jobs.raw([hash.hex(b+at,12)]),end]}
+  ?k==8{
+    ?mem_be(b,at,1)==1{^["true",end]}
+    ^["false",end]
+  }
+  ?k==9{
+    ms:=ffi_get(b,at,8)
+    s:=ms/1000
+    ?s*1000>ms{s=s-1}
+    m:=str_int(1000+ms-s*1000)
+    ^[jobs.raw([str_replace(moment(s,str_join([".",str_slice(m,1,4),"Z"],""))," ","T")]),end]
+  }
+  ?k==11{^[jobs.raw([str_join(["/",ffi_str(b+at),"/"],"")]),end]}
+  ?k==16{^[str_int(ffi_get(b,at,4)),end]}
+  ?k==17{^[str_int(ffi_get(b,at,8)),end]}
+  ?k==18{^[str_int(ffi_get(b,at,8)),end]}
+  ?k==19{^["\"<decimal128>\"",end]}
+  ^["null",end]
+}
+
+/// ---- MongoDB: questions ----------------------------------------------------------------------------------------------------------
+
+/// the answer as [ended, JSON]
+f/ask(o:L[I],h:I,db:S,fields:L[S])>L[S]/io{
+  t:=pairs(push(fields,pair("$db",jobs.raw([db]))))
+  /// a value takes at most 13 bytes more than its text for each character
+  b:=ffi_mem(str_len(t)*14+64)
+  end:=pack(b,21,t)
+  r:=ffi_put(b,0,4,end)
+  r=ffi_put(b,4,4,1)
+  r=ffi_put(b,8,4,0)
+  r=ffi_put(b,12,4,2013)
+  r=ffi_put(b,16,4,0)
+  r=ffi_put(b,20,1,0)
+  ok:=net.send(get(o,1),b,end)
+  r=ffi_free(b)
+  ?ok==false{^bad("mongo closed the connection")}
+  ?net.need(h,16)==false{^bad("mongo closed the connection")}
+  n:=ffi_get(net.at(h),0,4)
+  /// the most a server sends is 48 MB
+  ?n<26{^bad("mongo: an answer with a wrong length")}
+  ?n>50000000{^bad("mongo: an answer with a wrong length")}
+  ?net.need(h,n)==false{^bad("mongo closed the connection")}
+  a:=unpack(net.at(h),21,n,false)
+  r=net.skip(h,n)
+  s:=get(a,0)
+  ?str_slice(s,0,1)=="!"{^bad(str_concat("mongo: ",or(str_slice(s,1,str_len(s)),"an answer that does not fit")))}
+  d:=object(s)
+  ?jobs.field(d,"ok","0")!="1"{^bad(str_concat("mongo: ",jobs.field(d,"errmsg",str_slice(s,0,300))))}
+  ^good(s)
+}
+f/bin(s:S)>S/io{^pairs([pair("$bin",jobs.raw([hash.text64(s)]))])}
+f/bin_text(t:S)>S/io{
+  m:=hash.from64(jobs.field(object(t),"$bin",""))
+  s:=ffi_str(get(m,0))
+  r:=ffi_free(get(m,0))
+  ^s
+}
+f/scram_in(c:L[S],o:L[I],h:I,kind:I)>L[S]/io{
+  db:=or(env_get("ZE_AUTHDB"),"admin")
+  mech:="SCRAM-SHA-256"
+  pw:=get(c,6)
+  ?kind==1{
+    mech="SCRAM-SHA-1"
+    pw=hash.text(5,str_join([get(c,5),":mongo:",pw],""))
+  }
+  m:=scram.start(get(c,5))
+  a:=ask(o,h,db,[pair("saslStart","1"),pair("mechanism",jobs.raw([mech])),pair("payload",bin(str_concat("n,,",get(m,0)))),pair("autoAuthorize","1")])
+  ?failed(a)==true{^a}
+  d:=object(get(a,1))
+  q:=scram.answer(kind,pw,get(m,0),get(m,1),bin_text(value(d,"payload")))
+  ?get(q,0)!=""{^bad(str_concat("mongo: ",get(q,0)))}
+  id:=value(d,"conversationId")
+  a=ask(o,h,db,[pair("saslContinue","1"),pair("conversationId",id),pair("payload",bin(get(q,1)))])
+  ?failed(a)==true{^a}
+  d=object(get(a,1))
+  ?scram.part(bin_text(value(d,"payload")),"v")!=get(q,2){^bad("mongo: the server does not know the password")}
+  turn:=0
+  @jobs.field(d,"done","false")!="true"{
+    turn=turn+1
+    ?turn>5{^bad("mongo: the sign-in does not end")}
+    a=ask(o,h,db,[pair("saslContinue","1"),pair("conversationId",id),pair("payload",bin(""))])
+    ?failed(a)==true{^a}
+    d=object(get(a,1))
+  }
+  ^good("")
+}
+f/sign_in(c:L[S],o:L[I],h:I)>L[S]/io{
+  s:=up(o)
+  ?s!=""{^bad(s)}
+  ?get(c,5)==""{^good("")}
+  ?get(c,6)==""{^good("")}
+  a:=scram_in(c,o,h,256)
+  ?failed(a)==false{^a}
+  /// only when the server has no SHA-256 for this user
+  low:=str_lower(get(a,1))
+  old:=str_contains(low,"mechanism")
+  ?old==true{^scram_in(c,o,h,1)}
+  ^a
+}
+/// every document of a cursor, 500 at most
+f/cursor(o:L[I],h:I,db:S,a0:L[S])>L[S]/io{
+  a:=a0
+  out:=[]
+  which:="firstBatch"
+  go:=true
+  @go==true{
+    ?failed(a)==true{^a}
+    cur:=under(object(get(a,1)),"cursor")
+    xs:=jobs.items(cur,which)
+    i:=0
+    @i<len(xs){
+      ?len(out)<most(){out=push(out,jobs.raw([get(xs,i)]))}
+      i=i+1
+    }
+    id:=value(cur,"id")
+    go=false
+    ns:=jobs.field(cur,"ns","")
+    coll:=str_slice(ns,str_find(ns,".")+1,str_len(ns))
+    ?one_of(id,"0 null")==false{
+      ?len(out)<most(){
+        go=true
+        which="nextBatch"
+        a=ask(o,h,db,[pair("getMore",id),pair("collection",jobs.raw([coll])),pair("batchSize","500")])
+      }:{a=ask(o,h,db,[pair("killCursors",jobs.raw([coll])),pair("cursors",str_join(["[",id,"]"],""))])}
+    }
+  }
+  ^good(str_join(["[",str_join(out,","),"]"],""))
+}
+/// the same columns in every row, in the order they first appear
+f/flat(t:S)>L[S]{
+  xs:=list(t)
+  cols:=[]
+  seen:="\n"
+  i:=0
+  @i<len(xs){
+    ks:=keys(get(xs,i))
+    j:=0
+    @j<len(ks){
+      ?str_contains(seen,str_join(["\n",get(ks,j),"\n"],""))==false{
+        cols=push(cols,get(ks,j))
+        seen=str_join([seen,get(ks,j),"\n"],"")
+      }
+      j=j+1
+    }
+    i=i+1
+  }
+  out:=[]
+  i=0
+  @i<len(xs){
+    one:=[]
+    j:=0
+    @j<len(cols){
+      v:=value(get(xs,i),get(cols,j))
+      ?str_find(v,"{\"$bin\":")==0{v=jobs.raw([str_join(["<binary ",str_int(bin_size(v))," bytes>"],"")])}
+      one=push(one,pair(get(cols,j),cell(v)))
+      j=j+1
+    }
+    out=push(out,pairs(one))
+    i=i+1
+  }
+  ^rows(out)
+}
+f/bin_size(t:S)>I{
+  s:=jobs.field(object(t),"$bin","")
+  n:=str_len(s)/4*3
+  ^n-str_count(s,"=")
+}
+/// where the { } that starts t ends; -1 when it does not
+f/brace_end(t:S)>I{
+  deep:=0
+  in:=false
+  i:=0
+  k:=""
+  @i<str_len(t){
+    k=str_slice(t,i,i+1)
+    ?in==true{
+      ?k=="\\"{i=i+1}
+      ?k=="\""{in=false}
+    }:{
+      ?k=="\""{in=true}
+      ?k=="{"{deep=deep+1}
+      ?k=="}"{
+        deep=deep-1
+        ?deep==0{^i+1}
+      }
+    }
+    i=i+1
+  }
+  ^0-1
+}
+f/digits(s:S)>B{
+  ?s==""{^false}
+  i:=0
+  @i<str_len(s){
+    ?str_contains("0123456789",str_slice(s,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+/// db.NAME.find({..}).limit(9) -> find NAME {..} limit 9
+f/shell_form(s0:S)>S{
+  s:=s0
+  ?str_find(s,"db.")!=0{^s}
+  k:=str_find(s,".find(")
+  ?k<0{^s}
+  coll:=str_slice(s,3,k)
+  rest:=str_trim(str_slice(s,k+6,str_len(s)))
+  filt:="{}"
+  ?str_slice(rest,0,1)=="{"{
+    e:=brace_end(rest)
+    ?e<0{^s}
+    filt=str_slice(rest,0,e)
+    rest=str_slice(rest,e,str_len(rest))
+  }
+  out:=str_join(["find",coll,filt]," ")
+  k=str_find(rest,".limit(")
+  ?k>=0{
+    n:=str_slice(rest,k+7,str_len(rest))
+    ^str_join([out,"limit",str_slice(n,0,str_find(n,")"))]," ")
+  }
+  ^out
+}
+f/usage()>S{^"MongoDB: find|count|indexes <collection> [{filter}] [limit N] · show dbs · show collections · ping"}
+f/mongo_sql(c:L[S],o:L[I],h:I,q:S)>L[S]/io{
+  db:=or(get(c,4),"test")
+  s:=shell_form(closed_off(q))
+  low:=str_lower(s)
+  ?s==""{^bad("empty command")}
+  ?low=="ping"{
+    a:=ask(o,h,db,[pair("ping","1")])
+    ?failed(a)==true{^a}
+    ^good("[{\"pong\":\"PONG\"}]")
+  }
+  out:=[]
+  i:=0
+  ?one_of(str_replace(low," ","_"),"show_dbs show_databases")==true{
+    a:=ask(o,h,"admin",[pair("listDatabases","1")])
+    ?failed(a)==true{^a}
+    xs:=jobs.items(object(get(a,1)),"databases")
+    @i<len(xs){
+      out=push(out,pairs([pair("database",value(get(xs,i),"name")),pair("sizeOnDisk",value(get(xs,i),"sizeOnDisk"))]))
+      i=i+1
+    }
+    ^rows(out)
+  }
+  ?one_of(str_replace(low," ","_"),"show_collections show_tables")==true{
+    a:=collections(o,h,db)
+    ?failed(a)==true{^a}
+    xs:=str_split(get(a,1),"\n")
+    @i<len(xs){
+      ?get(xs,i)!=""{out=push(out,pairs([pair("collection",jobs.raw([get(xs,i)]))]))}
+      i=i+1
+    }
+    ^rows(out)
+  }
+  one:=str_replace(s,"\n"," ")
+  k:=str_find(one," ")
+  verb:=low
+  rest:=""
+  ?k>0{
+    verb=str_slice(low,0,k)
+    rest=str_trim(str_slice(s,k+1,str_len(s)))
+  }
+  ?verb=="select"{^bad("MongoDB: use `find collection` (not SQL SELECT)")}
+  ?one_of(verb,"find count indexes")==false{^bad(usage())}
+  k=str_find(str_replace(str_replace(rest,"\n"," "),"{"," ")," ")
+  coll:=rest
+  ?k>=0{
+    coll=str_slice(rest,0,k)
+    rest=str_trim(str_slice(rest,k,str_len(rest)))
+  }:{rest=""}
+  coll=real(coll)
+  ?coll==""{^bad(str_concat(verb," <collection>"))}
+  ?verb=="indexes"{
+    a:=cursor(o,h,db,ask(o,h,db,[pair("listIndexes",jobs.raw([coll]))]))
+    ?failed(a)==true{^a}
+    xs:=list(get(a,1))
+    @i<len(xs){
+      out=push(out,pairs([pair("index",jobs.raw([jobs.raw([get(xs,i)])]))]))
+      i=i+1
+    }
+    ^rows(out)
+  }
+  filt:="{}"
+  ?str_slice(rest,0,1)=="{"{
+    e:=brace_end(rest)
+    ?e<0{^bad("unclosed JSON filter")}
+    filt=str_slice(rest,0,e)
+    ?json_ok(filt)==false{^bad(str_concat("mongo filter is not JSON: ",str_slice(filt,0,120)))}
+    rest=str_trim(str_slice(rest,e,str_len(rest)))
+  }
+  lim:="100"
+  w:=proc.words(rest)
+  ?len(w)>0{?digits(get(w,len(w)-1))==true{lim=get(w,len(w)-1)}}
+  ?verb=="count"{
+    a:=ask(o,h,db,[pair("count",jobs.raw([coll])),pair("query",filt)])
+    ?failed(a)==true{^a}
+    ^rows([pairs([pair("count",value(object(get(a,1)),"n"))])])
+  }
+  size:=lim
+  ?str_len(lim)>3{size="500"}:{?json_parse(lim)>500{size="500"}}
+  a:=cursor(o,h,db,ask(o,h,db,[pair("find",jobs.raw([coll])),pair("filter",filt),pair("limit",lim),pair("batchSize",size)]))
+  ?failed(a)==true{^a}
+  ^flat(get(a,1))
+}
+f/collections(o:L[I],h:I,db:S)>L[S]/io{
+  a:=cursor(o,h,db,ask(o,h,db,[pair("listCollections","1")]))
+  ?failed(a)==true{^a}
+  xs:=list(get(a,1))
+  out:=[]
+  i:=0
+  @i<len(xs){
+    n:=jobs.field(get(xs,i),"name","")
+    ?str_find(n,"system.")!=0{out=push(out,n)}
+    i=i+1
+  }
+  ^lines(sys.sort(out,false))
+}
+f/kind_name(t:S)>S{
+  k:=str_slice(t,0,1)
+  ?k=="\""{^"string"}
+  ?k=="{"{
+    ?str_find(t,"{\"$bin\":")==0{^"binary"}
+    ^"object"
+  }
+  ?k=="["{^"list"}
+  ?k=="n"{^"null"}
+  ?str_contains("tf",k)==true{^"bool"}
+  ?str_contains(t,".")==true{^"float"}
+  ?str_contains(t,"e")==true{^"float"}
+  ^"int"
+}
+f/mongo_do(c:L[S],o:L[I],h:I,w:S,x:S)>L[S]/io{
+  a:=sign_in(c,o,h)
+  ?failed(a)==true{^a}
+  ?w=="sql"{^mongo_sql(c,o,h,x)}
+  i:=0
+  out:=[]
+  ?w=="dbs"{
+    a=ask(o,h,"admin",[pair("listDatabases","1")])
+    ?failed(a)==true{^a}
+    xs:=jobs.items(object(get(a,1)),"databases")
+    @i<len(xs){
+      out=push(out,jobs.field(get(xs,i),"name",""))
+      i=i+1
+    }
+    ^lines(out)
+  }
+  db:=get(str_split(x,"."),0)
+  ?w=="tables"{
+    a=collections(o,h,db)
+    ?failed(a)==true{^a}
+    ^good(shown(get(a,1)))
+  }
+  a=cursor(o,h,db,ask(o,h,db,[pair("find",jobs.raw([real(last(x))])),pair("limit","20")]))
+  ?failed(a)==true{^a}
+  xs:=list(get(a,1))
+  seen:="\n"
+  @i<len(xs){
+    ks:=keys(get(xs,i))
+    j:=0
+    @j<len(ks){
+      ?str_contains(seen,str_join(["\n",get(ks,j),"\n"],""))==false{
+        seen=str_join([seen,get(ks,j),"\n"],"")
+        out=push(out,str_join([get(ks,j),kind_name(value(get(xs,i),get(ks,j)))],"|"))
+      }
+      j=j+1
+    }
+    i=i+1
+  }
+  ^lines(out)
+}
+/// any command of MongoDB, for the tests: "name" and its value in JSON, one after another
+.f/mongo_command(c:L[S],xs:L[S])>L[S]/io,fs{
+  o:=open(c,or(get(c,2),"127.0.0.1"),port(c,"27017"),strict(c))
+  ?get(o,0)<0{^bad(str_concat("connection failed: ",net.why()))}
+  h:=net.reader(get(o,0),20000)
+  a:=sign_in(c,o,h)
+  ?failed(a)==false{
+    ps:=[]
+    i:=0
+    @i<len(xs){
+      ps=push(ps,pair(get(xs,i),get(xs,i+1)))
+      i=i+2
+    }
+    a=ask(o,h,or(get(c,4),"admin"),ps)
+  }
+  r:=net.free(h)
+  r=shut(o)
+  ^a
+}
+f/mongo(c:L[S],w:S,x:S)>L[S]/io,fs{
+  ?w=="schemas"{^good("collections")}
+  ?w=="browse"{^good(str_join(["find ",real(last(x))," {} limit 100"],""))}
+  o:=open(c,or(get(c,2),"127.0.0.1"),port(c,"27017"),strict(c))
+  ?get(o,0)<0{^bad(str_concat("connection failed: ",net.why()))}
+  h:=net.reader(get(o,0),120000)
+  a:=mongo_do(c,o,h,w,x)
+  r:=net.free(h)
+  r=shut(o)
+  ^a
+}
+
+/// ---- which one ------------------------------------------------------------------------------------------------------------------------
+
+/// w: sql dbs schemas tables columns browse, and dump dump_schema restore for SQL Server
+.f/run(c:L[S],w:S,x:S)>L[S]/io,fs{
+  d:=get(c,1)
+  ?d=="chhttp"{^ch(c,w,x)}
+  ?d=="clickhouse"{^ch(in_http(c),w,x)}
+  ?d=="elasticsearch"{^es(c,w,x)}
+  ?d=="trino"{^trino(c,w,x)}
+  ?d=="bigquery"{^bq(c,w,x)}
+  ?d=="snowflake"{^snow(c,w,x)}
+  ?d=="redis"{^redis(c,w,x)}
+  ?d=="mongo"{^mongo(c,w,x)}
+  ?d=="mssql"{^mssql.run(c,w,x)}
+  ^bad(str_concat("unknown driver ",d))
+}

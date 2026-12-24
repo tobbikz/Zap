@@ -1,0 +1,65 @@
+m/selftest_db
+i/sys
+i/proc
+i/drive
+
+/// db.lyn and tools.lyn as Studio runs them, in a folder of its own and without a database.
+/// Needs ZAP_ROOT. Prints SELFTEST db_NAME=ok for each check.
+
+f/at()>S/io{^sys.join(drive.tmp(),str_concat("zap_selftest_db_",str_int(sys.pid())))}
+f/ask(d:S,program:S,line:S)>S/io,fs{
+  env:=[str_concat("HOME=",d),str_concat("TMPDIR=",d),"ZAP_STUDIO_CONNS=","ZAP_STUDIO_ACTIVE=","ZAP_STUDIO_AUDIT=","ZAP_STUDIO_CACHE=","ZAP_STUDIO_BOOKMARKS=","ZAP_STUDIO_PINS=","ZAP_STUDIO_TX=","ZAP_STUDIO_JOB=","XDG_CONFIG_HOME=",str_concat("ZAP_STUDIO_ROOT=",sys.join(d,"repo"))]
+  ^str_trim(get(proc.run(drive.also([drive.lyn(),"--eval",sys.join(drive.here(),program)],proc.words(line)),env,"",20000),1))
+}
+f/check(name:S,got:S,want:S)>I/io{
+  ?got==want{^sys.line(str_join(["SELFTEST db_",name,"=ok"],""))}
+  ^sys.line(str_join(["SELFTEST db_",name,"=FAIL\n  got:  ",got,"\n  want: ",want],""))
+}
+f/main()>U/io,fs{
+  d:=at()
+  r:=sys.mkdirs(sys.join(d,"repo/sub"))
+  p:=sys.join(d,"in")
+  q:=sys.join(d,"q.sql")
+  t:=write_file(p,"one|sqlite||||ana|s3cret|/no/such.db|role=viewer\n")
+  s:=ask(d,"db.lyn",str_concat("conn_save ",p))
+  r=check("list",ask(d,"db.lyn","conn_list"),"one|sqlite||||ana|/no/such.db|0|role=viewer|0")
+  r=check("no_password",ask(d,"db.lyn","conn_get one"),"one|sqlite||||ana|/no/such.db|role=viewer")
+  t=write_file(p,"one|sqlite||||eva||/other.db|\n")
+  s=ask(d,"db.lyn",str_concat("conn_save ",p))
+  c:=sys.join(d,".config/zap-studio/connections")
+  r=check("keeps_password",str_trim(read_file(c)),"one|sqlite||||eva|s3cret|/other.db|")
+  r=check("private",str_int(get(sys.look(c,true),3)),"384")
+  r=check("copy",ask(d,"db.lyn","conn_dup one"),"one_copy")
+  r=check("pin",str_join([ask(d,"db.lyn","conn_pin one"),ask(d,"db.lyn","conn_pin one")]," "),"pinned one unpinned one")
+  s=ask(d,"db.lyn","conn_use one")
+  r=check("driver",ask(d,"db.lyn","driver"),"sqlite")
+  /// numbers arrive as the database wrote them
+  t=write_file(p,"{\"ok\":true,\"result\":{\"result\":[{\"id\":2,\"big\":9007199254740993,\"n\":\"b\\tc\",\"m\":12345678.12},{\"id\":10,\"big\":null,\"n\":\"Ánd\",\"m\":-0.5}]}}")
+  r=check("grid",ask(d,"db.lyn",str_concat("grid ",p)),"id\tbig\tn\tm\nn\tn\ts\tn\n2\t9007199254740993\tb c\t12345678.12\n10\tNULL\tÁnd\t-0.5")
+  o:=sys.join(d,"ord")
+  k:=sys.join(d,"ctl")
+  t=write_file(o,"[\"m\",\"id\",\"gone\"]")
+  t=write_file(k,"m\nasc\nb\n")
+  r=check("grid_filter",ask(d,"db.lyn",str_join(["grid",p,o,k]," ")),"m\tid\tbig\tn\nn\tn\tn\ts\n12345678.12\t2\t9007199254740993\tb c")
+  t=write_file(k,"m\nasc\n")
+  r=check("grid_sort",ask(d,"db.lyn",str_join(["grid",p,o,k]," ")),"m\tid\tbig\tn\nn\tn\tn\ts\n-0.5\t10\tNULL\tÁnd\n12345678.12\t2\t9007199254740993\tb c")
+  t=write_file(q,"-- c\nSELECT u.id, count(*) AS n, max(a, b) As big\nFROM t;")
+  s=ask(d,"db.lyn",str_join(["order",q,o]," "))
+  r=check("order",str_trim(read_file(o)),"[\"id\",\"n\",\"big\"]")
+  /// nothing secret in the log
+  t=write_file(q,"select 'postgres://u:p@w@h/db'; alter role b password 'q''r'; set token = \"k\"; create user a identified by 'z'; set mypassword='seen'")
+  s=ask(d,"db.lyn",str_concat("exec ",q))
+  a:=str_split(str_trim(read_file(sys.join(d,".local/share/zap-studio/audit.log"))),"\t")
+  r=check("no_secrets",get(a,3),"select 'postgres://u:[redacted]@h/db'; alter role b password '[redacted]'; set token = \"[redacted]\"; create user a identified by '[redacted]'; set mypassword='seen'")
+  s=ask(d,"db.lyn","tables main.main")
+  t=write_file(q,"hola (x)\n")
+  t=write_file(sys.join(d,"repo/sub/a.sql"),"uno\nHOLA (x) y\n")
+  r=check("search",ask(d,"tools.lyn",str_concat("search ",q)),"sub/a.sql:2:HOLA (x) y")
+  r=check("files",ask(d,"tools.lyn","files_list"),"sub/a.sql")
+  t=write_file(q,"select  1\n from t -- x\n")
+  s=ask(d,"tools.lyn",str_concat("bm_add ",q))
+  r=check("bookmark",ask(d,"tools.lyn","bm_get 0"),"select 1 from t -- x")
+  r=check("plugin",ask(d,"tools.lyn","plugin_list"),"example.echo|Echo current file path")
+  r=check("plugin_path",ask(d,"tools.lyn","plugin_run example.echo 'a;b $(c)' 3"),str_join(["file=a;b $(c) root=",sys.join(d,"repo")," line=3"],""))
+  gone:=sys.remove_tree(d)
+}

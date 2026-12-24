@@ -1,32 +1,19 @@
-# Zap Desktop 3.0
+# Zap Studio
 
-**Product direction:** Studio is a **desktop app**, not a TUI.
-
-| Generation | SSOT | Shell |
-|------------|------|-------|
-| **3.x (now)** | [`studio/`](../studio/) | **own-drawn Lyn UI (std/gui + std/ui)** + Lattice INTENT TCP |
-| **3.x bridge** | [`desktop/`](../desktop/) | Tauri 2 + React (legacy / browser-dev) |
-| **2.x (legacy)** | [`app/**/*.lyn`](../app/) | Lyn + lyn-tui |
-
-## Architecture
+A desktop app drawn by Lyn: [`studio/`](../studio/). Its window, input, text and pictures come from Lyn's
+own `std/gui`, `std/ui` and `lyn gui`.
 
 ```
-Zap Studio (own-drawn UI)
-    │  TCP JSONL INTENT
-    ▼
+Zap Studio
+    |  TCP, one JSON line per message        other databases: studio/db.lyn
+    v
 latticed :17540  (Lyn-DB)
-    │
-    ▼
-LAT_HOME store
 ```
-
-Law: product UI authoring stays on Lyn ([#530](https://github.com/tobbikz/Lyn/issues/530)). Toolkit: own-draw kit (std/ui) ([#531](https://github.com/tobbikz/Lyn/issues/531)).
-
-## Quick start
 
 ```bash
-./scripts/zap_studio.sh          # interactive
-./scripts/zap_studio_smoke.sh    # headless
+lyn --eval studio/start.lyn      # a window
+./scripts/zap_studio_smoke.sh    # without one; needs Lyn-DB
 ```
 
-See [`studio/README.md`](../studio/README.md). Tauri notes remain in [`desktop/README.md`](../desktop/README.md).
+The terminal version (`app/`, 2.x) and the Tauri one (`desktop/`) were removed. They are in the history of this
+repo: `git log -- app desktop`.

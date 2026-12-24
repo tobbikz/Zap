@@ -1,0 +1,322 @@
+m/table
+i/drive
+i/jobs
+i/sys
+
+/// The structure panel of a table: what it holds, columns, indexes, keys, triggers, routines, grants, DDL.
+///
+/// Each driver is a list of threes: section, question, how a row is shown.
+///   @s @t @d in a question   schema, table and database, with their quotes doubled
+///   {k}          the value k of the row          {_k}  in small letters
+///   {+k:text}    text and the value, when there is one
+///   {?k=v:text}  text when the value is v        {>k:text}  text when it is above 0
+///   {!size} {!kind}  what SQL Server needs worked out     {#text}  the first value whose name has text
+/// No question: the text is shown as it is.
+
+f/sqlite()>L[S]{^[
+  "STATS",
+  "SELECT count(*) AS n FROM \"@t\"",
+  "  rows        {n}",
+  "COLUMNS",
+  "SELECT name, type, \"notnull\" AS nn, dflt_value AS d, pk FROM pragma_table_info('@t')",
+  "  {name}  {type}{?nn=1:  NOT NULL}{+d:  DEFAULT }{>pk:  PK}",
+  "INDEXES",
+  "SELECT l.name AS name, l.\"unique\" AS u, (SELECT group_concat(i.name, ', ') FROM pragma_index_info(l.name) i) AS cols FROM pragma_index_list('@t') l",
+  "  {?u=1:UNIQUE }{name} ({cols})",
+  "FOREIGN KEYS",
+  "SELECT \"from\" AS c, \"table\" AS rt, \"to\" AS rc FROM pragma_foreign_key_list('@t')",
+  "  {c} -> {rt}({rc})",
+  "TRIGGERS",
+  "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = '@t'",
+  "  {name}",
+  "ROUTINES",
+  "",
+  "  (sqlite has none)",
+  "GRANTS",
+  "",
+  "  -- sqlite has no privileges",
+  "DDL",
+  "SELECT sql FROM sqlite_master WHERE tbl_name = '@t' AND sql IS NOT NULL ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END",
+  "{sql};"
+]}
+f/postgres()>L[S]{^[
+  "STATS",
+  "SELECT c.reltuples::bigint AS est, pg_size_pretty(pg_total_relation_size(c.oid)) AS total, pg_size_pretty(pg_relation_size(c.oid)) AS tbl FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '@s' AND c.relname = '@t'",
+  "  rows (est)  {est}{?est=-1: (not analyzed)}\n  total size  {total}\n  table size  {tbl}",
+  "COLUMNS",
+  "SELECT column_name AS c, data_type AS t, is_nullable AS n, column_default AS d FROM information_schema.columns WHERE table_schema = '@s' AND table_name = '@t' ORDER BY ordinal_position",
+  "  {c}  {t}{?n=NO:  NOT NULL}{+d:  DEFAULT }",
+  "INDEXES",
+  "SELECT indexname AS n, indexdef AS d FROM pg_indexes WHERE schemaname = '@s' AND tablename = '@t' ORDER BY 1",
+  "  {n}\n      {d}",
+  "FOREIGN KEYS",
+  "SELECT conname AS n, pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE contype = 'f' AND conrelid = '\"@s\".\"@t\"'::regclass",
+  "  {n}  {d}",
+  "TRIGGERS",
+  "SELECT trigger_name AS n, event_manipulation AS e, action_timing AS a FROM information_schema.triggers WHERE event_object_schema = '@s' AND event_object_table = '@t'",
+  "  {n}  {a} {e}",
+  "ROUTINES",
+  "SELECT routine_name AS n, routine_type AS k FROM information_schema.routines WHERE routine_schema = '@s' AND routine_name NOT LIKE 'pg\\_%' ORDER BY 1 LIMIT 40",
+  "  {_k} {n}",
+  "GRANTS",
+  "SELECT grantee AS g, string_agg(privilege_type, ', ' ORDER BY privilege_type) AS p FROM information_schema.role_table_grants WHERE table_schema = '@s' AND table_name = '@t' GROUP BY grantee ORDER BY 1",
+  "  GRANT {p} ON @TB TO {g};",
+  "DDL",
+  "SELECT 'CREATE TABLE ' || quote_ident('@s') || '.' || quote_ident('@t') || E' (\\n' || (SELECT string_agg('  ' || quote_ident(a.attname) || ' ' || format_type(a.atttypid, a.atttypmod) || CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE '' END || COALESCE(' DEFAULT ' || pg_get_expr(d.adbin, d.adrelid), ''), E',\\n' ORDER BY a.attnum) FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE a.attrelid = '\"@s\".\"@t\"'::regclass AND a.attnum > 0 AND NOT a.attisdropped) || COALESCE(E',\\n' || (SELECT string_agg('  CONSTRAINT ' || quote_ident(conname) || ' ' || pg_get_constraintdef(oid), E',\\n') FROM pg_constraint WHERE contype <> 'n' AND conrelid = '\"@s\".\"@t\"'::regclass), '') || E'\\n);' AS ddl",
+  "{ddl}",
+  "DDL2",
+  "SELECT indexdef || ';' AS d FROM pg_indexes WHERE schemaname = '@s' AND tablename = '@t' AND indexname NOT IN (SELECT conname FROM pg_constraint WHERE conrelid = '\"@s\".\"@t\"'::regclass) ORDER BY 1",
+  "{d}"
+]}
+f/mysql()>L[S]{^[
+  "STATS",
+  "SELECT table_rows AS r, data_length AS d, index_length AS i, engine AS e FROM information_schema.tables WHERE table_schema = '@s' AND table_name = '@t'",
+  "  rows (est)  {r}\n  data bytes  {d}\n  index bytes {i}\n  engine      {e}",
+  "COLUMNS",
+  "SELECT column_name AS c, column_type AS t, is_nullable AS n, column_default AS d, column_key AS k, extra AS x FROM information_schema.columns WHERE table_schema = '@s' AND table_name = '@t' ORDER BY ordinal_position",
+  "  {c}  {t}{?n=NO:  NOT NULL}{+d:  DEFAULT }{?k=PRI:  PK}{+x:  }",
+  "INDEXES",
+  "SELECT index_name AS n, non_unique AS u, group_concat(column_name ORDER BY seq_in_index) AS cols FROM information_schema.statistics WHERE table_schema = '@s' AND table_name = '@t' GROUP BY index_name, non_unique ORDER BY 1",
+  "  {?u=0:UNIQUE }{n} ({cols})",
+  "FOREIGN KEYS",
+  "SELECT column_name AS c, referenced_table_name AS rt, referenced_column_name AS rc FROM information_schema.key_column_usage WHERE table_schema = '@s' AND table_name = '@t' AND referenced_table_name IS NOT NULL",
+  "  {c} -> {rt}({rc})",
+  "TRIGGERS",
+  "SELECT trigger_name AS n, action_timing AS a, event_manipulation AS e FROM information_schema.triggers WHERE event_object_schema = '@s' AND event_object_table = '@t'",
+  "  {n}  {a} {e}",
+  "ROUTINES",
+  "SELECT routine_name AS n, routine_type AS k FROM information_schema.routines WHERE routine_schema = '@s' ORDER BY 1 LIMIT 40",
+  "  {_k} {n}",
+  "GRANTS",
+  "SELECT grantee AS g, privilege_type AS p FROM information_schema.table_privileges WHERE table_schema = '@s' AND table_name = '@t' ORDER BY 1,2",
+  "  GRANT {p} ON @TB TO {g};",
+  "DDL",
+  "SHOW CREATE TABLE `@s`.`@t`",
+  "{#Create}"
+]}
+f/clickhouse()>L[S]{^[
+  "STATS",
+  "SELECT total_rows AS r, total_bytes AS b, engine AS e FROM system.tables WHERE database = '@s' AND name = '@t'",
+  "  rows        {r}\n  bytes       {b}\n  engine      {e}",
+  "COLUMNS",
+  "SELECT name AS c, type AS t, default_kind AS dk, default_expression AS d, is_in_primary_key AS pk FROM system.columns WHERE database = '@s' AND table = '@t' ORDER BY position",
+  "  {c}  {t}{+dk:  }{+d: }{?pk=1:  PK}",
+  "INDEXES",
+  "SELECT name AS n, expr AS e, type AS t FROM system.data_skipping_indices WHERE database = '@s' AND table = '@t'",
+  "  {n} {t} ({e})",
+  "FOREIGN KEYS",
+  "",
+  "  (clickhouse has none)",
+  "TRIGGERS",
+  "",
+  "  (none)",
+  "ROUTINES",
+  "",
+  "  (see SELECT name FROM system.functions WHERE origin = 'SQLUserDefined')",
+  "GRANTS",
+  "",
+  "  -- see SHOW GRANTS",
+  "DDL",
+  "SHOW CREATE TABLE `@s`.`@t`",
+  "{#}"
+]}
+f/duckdb()>L[S]{^[
+  "STATS",
+  "SELECT estimated_size AS r, column_count AS c FROM duckdb_tables() WHERE schema_name = '@s' AND table_name = '@t'",
+  "  rows (est)  {r}\n  columns     {c}",
+  "COLUMNS",
+  "SELECT column_name AS c, data_type AS t, is_nullable AS n, column_default AS d FROM information_schema.columns WHERE table_schema = '@s' AND table_name = '@t' ORDER BY ordinal_position",
+  "  {c}  {t}{?n=NO:  NOT NULL}{+d:  DEFAULT }",
+  "INDEXES",
+  "SELECT index_name AS n, sql AS s FROM duckdb_indexes() WHERE schema_name = '@s' AND table_name = '@t'",
+  "  {n}\n      {s}",
+  "FOREIGN KEYS",
+  "SELECT constraint_type AS k, constraint_column_names::VARCHAR AS c FROM duckdb_constraints() WHERE schema_name = '@s' AND table_name = '@t' AND constraint_type = 'FOREIGN KEY'",
+  "  {k} {c}",
+  "TRIGGERS",
+  "",
+  "  (duckdb has none)",
+  "ROUTINES",
+  "",
+  "  (none)",
+  "GRANTS",
+  "",
+  "  -- duckdb has no privileges",
+  "DDL",
+  "SELECT sql FROM duckdb_tables() WHERE schema_name = '@s' AND table_name = '@t'",
+  "{sql}"
+]}
+f/mssql()>L[S]{^[
+  "STATS",
+  "SELECT SUM(CASE WHEN index_id IN (0,1) THEN row_count ELSE 0 END) AS r, SUM(reserved_page_count) * 8 AS kb FROM [@d].sys.dm_db_partition_stats WHERE object_id = OBJECT_ID(N'[@d].[@s].[@t]')",
+  "  rows        {r}\n  reserved KB {kb}",
+  "COLUMNS",
+  "SELECT c.name AS c, ty.name AS t, c.max_length AS ml, c.precision AS p, c.scale AS sc, c.is_nullable AS n, c.is_identity AS idn, ISNULL(dc.definition, '') AS d, ISNULL((SELECT 1 FROM [@d].sys.index_columns ic JOIN [@d].sys.indexes i ON i.object_id = ic.object_id AND i.index_id = ic.index_id WHERE i.is_primary_key = 1 AND ic.object_id = c.object_id AND ic.column_id = c.column_id), 0) AS pk FROM [@d].sys.columns c JOIN [@d].sys.types ty ON ty.user_type_id = c.user_type_id LEFT JOIN [@d].sys.default_constraints dc ON dc.parent_object_id = c.object_id AND dc.parent_column_id = c.column_id WHERE c.object_id = OBJECT_ID(N'[@d].[@s].[@t]') ORDER BY c.column_id",
+  "  {c}  {t}{!size}{?n=0:  NOT NULL}{?idn=1:  IDENTITY}{+d:  DEFAULT }{?pk=1:  PK}",
+  "INDEXES",
+  "SELECT i.name AS n, i.is_unique AS u, i.is_primary_key AS pk, i.type_desc AS ty, STUFF((SELECT ', ' + c.name FROM [@d].sys.index_columns ic JOIN [@d].sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.is_included_column = 0 ORDER BY ic.key_ordinal FOR XML PATH('')), 1, 2, '') AS cols FROM [@d].sys.indexes i WHERE i.object_id = OBJECT_ID(N'[@d].[@s].[@t]') AND i.name IS NOT NULL ORDER BY i.index_id",
+  "  {!kind}{n} {ty} ({cols})",
+  "FOREIGN KEYS",
+  "SELECT f.name AS n, pc.name AS c, OBJECT_NAME(f.referenced_object_id, DB_ID(N'@d')) AS rt, rc.name AS rc FROM [@d].sys.foreign_keys f JOIN [@d].sys.foreign_key_columns k ON k.constraint_object_id = f.object_id JOIN [@d].sys.columns pc ON pc.object_id = k.parent_object_id AND pc.column_id = k.parent_column_id JOIN [@d].sys.columns rc ON rc.object_id = k.referenced_object_id AND rc.column_id = k.referenced_column_id WHERE f.parent_object_id = OBJECT_ID(N'[@d].[@s].[@t]')",
+  "  {c} -> {rt}({rc})  [{n}]",
+  "TRIGGERS",
+  "SELECT name AS n, CASE WHEN is_instead_of_trigger = 1 THEN 'INSTEAD OF' ELSE 'AFTER' END AS a FROM [@d].sys.triggers WHERE parent_id = OBJECT_ID(N'[@d].[@s].[@t]')",
+  "  {n}  {a}",
+  "ROUTINES",
+  "SELECT TOP 40 name AS n, type_desc AS k FROM [@d].sys.objects WHERE type IN ('P','FN','IF','TF') AND is_ms_shipped = 0 AND schema_id = SCHEMA_ID(N'@s') ORDER BY 1",
+  "  {_k} {n}",
+  "GRANTS",
+  "SELECT pr.name AS g, dp.permission_name AS p, dp.state_desc AS st FROM [@d].sys.database_permissions dp JOIN [@d].sys.database_principals pr ON pr.principal_id = dp.grantee_principal_id WHERE dp.major_id = OBJECT_ID(N'[@d].[@s].[@t]') ORDER BY 1,2",
+  "  {st} {p} ON @TB TO {g};",
+  "DDL",
+  "SELECT * FROM (SELECT 0 AS k, 'CREATE TABLE [@s].[@t] (' AS l UNION ALL SELECT c.column_id, '  [' + c.name + '] ' + ty.name + CASE WHEN ty.name LIKE '%char' OR ty.name LIKE '%binary' THEN '(' + CASE WHEN c.max_length = -1 THEN 'max' WHEN ty.name LIKE 'n%' THEN CAST(c.max_length / 2 AS varchar(10)) ELSE CAST(c.max_length AS varchar(10)) END + ')' WHEN ty.name IN ('decimal','numeric') THEN '(' + CAST(c.precision AS varchar(10)) + ',' + CAST(c.scale AS varchar(10)) + ')' WHEN ty.name IN ('datetime2','time','datetimeoffset') THEN '(' + CAST(c.scale AS varchar(10)) + ')' ELSE '' END + CASE WHEN c.is_identity = 1 THEN ' IDENTITY' ELSE '' END + CASE WHEN c.is_nullable = 1 THEN ' NULL' ELSE ' NOT NULL' END + ISNULL(' DEFAULT ' + dc.definition, '') + ',' FROM [@d].sys.columns c JOIN [@d].sys.types ty ON ty.user_type_id = c.user_type_id LEFT JOIN [@d].sys.default_constraints dc ON dc.parent_object_id = c.object_id AND dc.parent_column_id = c.column_id WHERE c.object_id = OBJECT_ID(N'[@d].[@s].[@t]') UNION ALL SELECT 100000, '  PRIMARY KEY (' + STUFF((SELECT ', ' + c2.name FROM [@d].sys.indexes i2 JOIN [@d].sys.index_columns ic2 ON ic2.object_id = i2.object_id AND ic2.index_id = i2.index_id JOIN [@d].sys.columns c2 ON c2.object_id = ic2.object_id AND c2.column_id = ic2.column_id WHERE i2.object_id = OBJECT_ID(N'[@d].[@s].[@t]') AND i2.is_primary_key = 1 ORDER BY ic2.key_ordinal FOR XML PATH('')), 1, 2, '') + '),' WHERE EXISTS (SELECT 1 FROM [@d].sys.indexes WHERE object_id = OBJECT_ID(N'[@d].[@s].[@t]') AND is_primary_key = 1) UNION ALL SELECT 200000, ');') x ORDER BY k",
+  "{l}"
+]}
+
+f/small(s:S,r:Json)>S{
+  k:=str_slice(s,0,1)
+  t:=str_slice(s,1,str_len(s))
+  c:=str_find(t,":")
+  name:=t
+  text:=""
+  ?c>=0{
+    name=str_slice(t,0,c)
+    text=str_slice(t,c+1,str_len(t))
+  }
+  ?k=="_"{^str_lower(jobs.field(r,t,"null"))}
+  ?k=="!"{
+    ?t=="kind"{
+      ?jobs.field(r,"pk","0")=="1"{^"PRIMARY KEY "}
+      ?jobs.field(r,"u","0")=="1"{^"UNIQUE "}
+      ^""
+    }
+    ty:=jobs.field(r,"t","")
+    long:=str_contains(ty,"char")
+    ?str_contains(ty,"binary")==true{long=true}
+    ?long==true{
+      ml:=jobs.field(r,"ml","0")
+      ?ml=="-1"{^"(max)"}
+      ?str_slice(ty,0,1)=="n"{
+        n:=json_parse(ml)
+        ml=str_int(n/2)
+      }
+      ^str_join(["(",ml,")"],"")
+    }
+    ?str_contains(" decimal numeric ",str_join([" ",ty," "],""))==true{^str_join(["(",jobs.field(r,"p",""),",",jobs.field(r,"sc",""),")"],"")}
+    ^""
+  }
+  ?k=="#"{
+    xs:=keys(r)
+    i:=0
+    @i<len(xs){
+      ?str_contains(get(xs,i),t)==true{^jobs.field(r,get(xs,i),"")}
+      i=i+1
+    }
+    ^"-- DDL unavailable"
+  }
+  ?k=="+"{
+    v:=jobs.field(r,name,"")
+    ?v==""{^""}
+    ?v=="null"{^""}
+    ^str_concat(text,v)
+  }
+  ?k==">"{
+    ?str_contains(" 0 null ",str_join([" ",jobs.field(r,name,"0")," "],""))==true{^""}
+    ^text
+  }
+  ?k=="?"{
+    p:=str_split(name,"=")
+    ?jobs.field(r,get(p,0),"null")==get(p,1){^text}
+    ^""
+  }
+  ^jobs.field(r,s,"null")
+}
+f/show(t:S,r:Json)>S{
+  parts:=str_split(t,"{")
+  out:=[get(parts,0)]
+  i:=1
+  @i<len(parts){
+    p:=get(parts,i)
+    c:=str_find(p,"}")
+    out=push(out,small(str_slice(p,0,c),r))
+    out=push(out,str_slice(p,c+1,str_len(p)))
+    i=i+1
+  }
+  ^str_join(out,"")
+}
+f/list(d:S)>L[S]{
+  ?d=="sqlite"{^sqlite()}
+  ?d=="postgres"{^postgres()}
+  ?d=="mysql"{^mysql()}
+  ?d=="clickhouse"{^clickhouse()}
+  ?d=="chhttp"{^clickhouse()}
+  ?d=="duckdb"{^duckdb()}
+  ?d=="mssql"{^mssql()}
+  ^[]
+}
+/// the whole panel, or a part of it: "" all, "ddl" only the DDL, "props" down to the columns
+.f/panel(c:L[S],at:S,part:S)>S/io,fs{
+  d:=get(c,1)
+  p:=drive.path(at)
+  s:=get(p,1)
+  ?s==""{
+    s=get(c,4)
+    ?d=="postgres"{s="public"}
+    ?d=="duckdb"{s="main"}
+    ?d=="mssql"{s="dbo"}
+  }
+  db:=get(p,0)
+  ?db==""{db=get(c,4)}
+  xs:=list(d)
+  out:=[]
+  ?part!="ddl"{out=push(out,str_join(["== ",at," =="],""))}
+  ?len(xs)==0{
+    ?part!="ddl"{
+      out=push(out,"\nCOLUMNS")
+      cs:=drive.columns(c,at)
+      j:=0
+      @j<len(cs){
+        out=push(out,str_concat("  ",str_replace(get(cs,j),"|","  ")))
+        j=j+1
+      }
+      ?part==""{out=push(out,"\nDDL")}
+    }
+    ?part!="props"{out=push(out,str_join(["-- DDL is not available for the ",d," driver"],""))}
+    ^str_join(out,"\n")
+  }
+  i:=0
+  @i<len(xs){
+    name:=get(xs,i)
+    go:=true
+    ddl:=str_find(name,"DDL")==0
+    ?part=="ddl"{go=ddl}
+    ?part=="props"{
+      ?name=="INDEXES"{^str_concat(str_join(out,"\n"),"\n")}
+    }
+    ?go==true{
+      ?part!="ddl"{?name!="DDL2"{out=push(out,str_concat("\n",name))}}
+      q:=get(xs,i+1)
+      t:=str_replace(get(xs,i+2),"@TB",get(p,2))
+      ?q==""{out=push(out,t)}:{
+        q=str_replace(str_replace(str_replace(q,"@d",drive.sq(db)),"@s",drive.sq(s)),"@t",drive.sq(get(p,2)))
+        rows:=drive.rows(drive.query(c,q))
+        got:=[]
+        j:=0
+        @j<len(rows){
+          got=push(got,show(t,get(rows,j)))
+          j=j+1
+        }
+        ?len(got)==0{
+          ?ddl==false{?name!="STATS"{got=["  (none)"]}}
+          ?name=="DDL"{?d!="sqlite"{got=["-- DDL unavailable"]}}
+        }
+        w:=str_join(got,"\n")
+        /// SQL Server gives the DDL in lines, the last column with its comma
+        ?ddl==true{w=str_replace(w,",\n);","\n);")}
+        ?len(got)>0{out=push(out,w)}
+      }
+    }
+    i=i+3
+  }
+  ^str_join(out,"\n")
+}

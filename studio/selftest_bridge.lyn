@@ -1,0 +1,171 @@
+m/selftest_bridge
+i/sys
+i/proc
+
+/// The bridge against programs that act as a language server, a debugger and an SQL console.
+///   lyn --eval selftest_bridge.lyn          prints SELFTEST bridge_NAME=ok, one per check
+///   lyn --eval selftest_bridge.lyn play lsp|dap|sql       be one of those programs
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+
+/// ---- the programs ------------------------------------------------------------------
+
+/// one line of the input, "\0" at the end of it
+f/line()>S/io{
+  b:=ffi_mem(8)
+  out:=""
+  @1==1{
+    ?c("read",[0,b,1])<=0{^"\\end"}
+    ?mem_be(b,0,1)==10{^out}
+    out=str_concat(out,ffi_str(b))
+  }
+  ^out
+}
+f/message()>S/io{
+  n:=0
+  l:="x"
+  @l!=""{
+    l=str_trim(line())
+    ?l=="\\end"{^""}
+    ?str_find(str_lower(l),"content-length:")==0{n=json_parse(str_trim(str_slice(l,15,str_len(l))))}
+  }
+  b:=ffi_mem(n+2)
+  at:=0
+  @at<n{at=at+c("read",[0,b+at,n-at])}
+  ^ffi_str(b)
+}
+f/post(s:S)>I/io{
+  /// in two parts, as a slow server
+  t:=str_join(["Content-Type: x\r\nContent-Length: ",str_int(str_len(s)),"\r\n\r\n",s],"")
+  k:=sys.put(str_slice(t,0,30))
+  k=sys.sleep_ms(15)
+  ^sys.put(str_slice(t,30,str_len(t)))
+}
+f/lsp()>I/io{
+  s:=message()
+  r:=0
+  @s!=""{
+    m:=json_parse(s)
+    what:=map_or(m,"method","")
+    /// answers to our own questions have a text as id
+    id:="0"
+    ?what!=""{id=str_int(map_or(m,"id",0-1))}
+    ans:=""
+    ?what=="initialize"{ans="{\"capabilities\":{},\"serverInfo\":{\"name\":\"fake-ñ\"}}"}
+    ?what=="textDocument/hover"{ans="{\"contents\":{\"kind\":\"plaintext\",\"value\":\"int x\\nsegunda \\\"línea\\\"\"}}"}
+    ?what=="textDocument/completion"{ans="{\"isIncomplete\":false,\"items\":[{\"label\":\" printf\"},{\"label\":\"puts\"}]}"}
+    ?what=="textDocument/definition"{ans="[{\"uri\":\"file:///tmp/a.c\",\"range\":{\"start\":{\"line\":4,\"character\":2},\"end\":{\"line\":4,\"character\":3}}}]"}
+    ?what=="nothing"{ans="null"}
+    ?what=="textDocument/didOpen"{
+      p:=map_or(m,"params",0)
+      d:=map_or(p,"textDocument",0)
+      /// things no server should send
+      r=post("not json")
+      r=post("[1,2]")
+      r=post("{\"id\":{},\"result\":1}")
+      r=post("{\"method\":7,\"params\":[]}")
+      r=post("{\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":[1],\"diagnostics\":{}}}")
+      r=post("{\"jsonrpc\":\"2.0\",\"id\":\"q1\",\"method\":\"workspace/configuration\",\"params\":{}}")
+      r=post(str_join(["{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"",map_or(d,"uri",""),"\",\"diagnostics\":[{\"range\":{\"start\":{\"line\":1,\"character\":6},\"end\":{\"line\":1,\"character\":7}},\"severity\":1,\"message\":\"no\\nva ",str_int(str_len(map_or(d,"text",""))),"\"},{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}},\"message\":\"b\"}]}}"],""))
+    }
+    ?ans!=""{r=post(str_join(["{\"jsonrpc\":\"2.0\",\"id\":",id,",\"result\":",ans,"}"],""))}
+    s=message()
+  }
+  ^0
+}
+f/dap()>I/io{
+  s:=message()
+  r:=0
+  @s!=""{
+    m:=json_parse(s)
+    what:=map_or(m,"command","")
+    seq:=str_int(map_or(m,"seq",0))
+    ?what=="initialize"{
+      r=post(str_join(["{\"seq\":1,\"type\":\"response\",\"request_seq\":",seq,",\"success\":true,\"command\":\"initialize\",\"body\":{\"supportsStep\":true}}"],""))
+      r=post("{\"seq\":2,\"type\":\"event\",\"event\":\"initialized\"}")
+    }
+    ?what=="bad"{r=post(str_join(["{\"seq\":3,\"type\":\"response\",\"request_seq\":",seq,",\"success\":false,\"message\":\"no such thing\"}"],""))}
+    s=message()
+  }
+  ^0
+}
+/// repeats statements; ".print X" writes X
+f/sql()>I/io{
+  s:=line()
+  r:=0
+  @s!="\\end"{
+    ?str_find(s,".print ")==0{r=sys.line(str_slice(s,7,str_len(s)))}:{
+      ?s==".quit"{exit(0)}
+      ?s!=";"{r=sys.line(str_concat("ran ",s))}
+    }
+    s=line()
+  }
+  ^0
+}
+
+/// ---- the checks ----------------------------------------------------------------------
+
+f/ask(me:S,file:S,a:L[S])>S/io{
+  argv:=[me,"--eval",file,"call"]
+  i:=0
+  @i<len(a){argv=push(argv,get(a,i)) i=i+1}
+  r:=proc_run(argv,"")
+  ^str_trim(str_slice(r,5,str_len(r)))
+}
+f/same(name:S,got:S,want:S)>I/io{
+  ?got==want{print(str_join(["SELFTEST bridge_",name,"=ok"],"")) ^0}
+  print(str_join(["SELFTEST bridge_",name,"=BAD got [",got,"] want [",want,"]"],""))
+  ^1
+}
+f/main()>U/io,fs{
+  a:=args()
+  ?len(a)>1{
+    ?get(a,1)=="lsp"{exit(lsp())}
+    ?get(a,1)=="dap"{exit(dap())}
+    exit(sql())
+  }
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("ZAP_ROOT")
+  ?root==""{root=sys.full(".")}
+  b:=str_concat(root,"/studio/bridge.lyn")
+  self:=str_concat(root,"/studio/selftest_bridge.lyn")
+  d:=str_concat("/tmp/zap_bridge_test_",str_int(sys.pid()))
+  r:=sys.mkdir(d)
+  r=c("setenv",["ZAP_ROOT",root,1])
+  r=c("setenv",["ZAP_STUDIO_BRIDGE",sys.join(d,"b.sock"),1])
+  file:=sys.join(d,"a.c")
+  ok:=write_file(file,"int main(){\n  ñ;\n}\n")
+  play:=[me,"--eval",self,"play"]
+  bad:=same("ping",ask(me,b,["ping"]),"pong")
+  bad=bad+same("lsp_start",ask(me,b,["lsp_start","l",str_join(push(play,"lsp")," ")]),"started fake-ñ")
+  bad=bad+same("lsp_twice",ask(me,b,["lsp_start","l","x"]),"already running")
+  bad=bad+same("lsp_open",ask(me,b,["lsp_open","l",file]),"opened")
+  bad=bad+same("lsp_diag",ask(me,b,["lsp_diag","l",file]),"2:7|error|no va 20\n1:1|info|b")
+  bad=bad+same("lsp_hover",ask(me,b,["lsp_hover","l",file,"1","2"]),"int x\nsegunda \"línea\"")
+  bad=bad+same("lsp_complete",ask(me,b,["lsp_complete","l",file,"1","2"]),"printf\nputs")
+  bad=bad+same("lsp_def",ask(me,b,["lsp_def","l",file,"1","2"]),"/tmp/a.c:5:3")
+  bad=bad+same("rpc",ask(me,b,["rpc","l","nothing"]),"{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":null}")
+  bad=bad+same("dap_start",ask(me,b,["dap_start","d",str_join(push(play,"dap")," ")]),"started")
+  bad=bad+same("dap_req",ask(me,b,["dap_req","d","initialize","{\"adapterID\":\"x\"}"]),"{\"supportsStep\":true}")
+  bad=bad+same("dap_fail",ask(me,b,["dap_req","d","bad"]),"error: no such thing")
+  bad=bad+same("dap_launch",ask(me,b,["dap_req","d","launch"]),"sent (the adapter answers after configurationDone)")
+  bad=bad+same("dap_events",ask(me,b,["dap_events","d"]),"{\"seq\":2,\"type\":\"event\",\"event\":\"initialized\"}")
+  bad=bad+same("sql_open",ask(me,b,["sql_open","tx","X=1",me,"--eval",self,"play","sql"]),"opened")
+  bad=bad+same("sql_run",ask(me,b,["sql_run","tx","begin;\nselect 'ñ'"]),"ran begin;\nran select 'ñ'")
+  bad=bad+same("sql_ended",ask(me,b,["sql_run","tx",".quit"]),"error: session ended")
+  bad=bad+same("term_start",ask(me,b,["term_start","t","sh"]),"started")
+  bad=bad+same("term_send",ask(me,b,["term_send","t","PS1=; clear; printf 'a%s\\tñ' b; tput cup 4 2 2>/dev/null || printf '\\e[5;3H'; echo fin"]),"sent")
+  at:=ask(me,b,["term_screen","t"])
+  shown:="no"
+  ?str_contains(at,"\n\n\n\n  fin")==true{shown="yes"}
+  bad=bad+same("term_screen",shown,"yes")
+  bad=bad+same("tunnel",str_slice(ask(me,b,["tunnel_open","u","nobody"]),0,12),"error: usage")
+  bad=bad+same("list",ask(me,b,["list"]),"d|Framed\nl|Framed\nt|Term\ntx|Sql")
+  bad=bad+same("stop",ask(me,b,["stop","t"]),"stopped")
+  bad=bad+same("wrong_kind",ask(me,b,["term_screen","l"]),"error: no Term session 'l' (start it first)")
+  bad=bad+same("shutdown",ask(me,b,["shutdown"]),"bye")
+  ok=sys.sleep_ms(200)>=0
+  bad=bad+same("socket_gone",json_stringify([sys.there(sys.join(d,"b.sock"))]),"[false]")
+  ok=sys.remove_tree(d)
+  ?bad>0{exit(1)}
+}

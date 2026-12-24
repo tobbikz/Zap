@@ -1,0 +1,1133 @@
+m/bridge
+i/proc
+i/link
+i/sys
+i/kept
+
+/// Zap Studio bridge: long-lived programs behind one local socket.
+///
+/// Studio is a synchronous program. Language servers, debug adapters, a terminal and Neovim live
+/// long, so the bridge owns them and answers one small question at a time. Only transport:
+/// product logic stays in the other files.
+///
+///   lyn --eval bridge.lyn serve             run it here
+///   lyn --eval bridge.lyn call CMD [ARG..]  one request; ARG "@file" becomes the file's text
+///
+///   ping | list | stop ID | shutdown
+///   lsp_start ID CMD..         a language server, initialised
+///   lsp_open ID FILE           lsp_diag ID FILE         line:col|severity|message
+///   lsp_hover ID FILE L C      lsp_complete ID FILE L C       lsp_def ID FILE L C   (from 0)
+///   rpc ID METHOD JSON         any request, the whole answer
+///   dap_start ID CMD..         dap_req ID COMMAND [JSON]      dap_events ID
+///   term_start ID [CMD..]      term_send ID TEXT  (\\e Escape, \\t Tab)     term_screen ID
+///   nvim_start ID [FILE]       nvim_expr ID EXPR   nvim_keys ID KEYS   nvim_buf ID
+///   tunnel_open ID [OPTS..] USER@HOST L:RH:RP      ZAP_STUDIO_SSH replaces ssh
+///   sql_open ID [K=V..] CMD..  sql_run ID TEXT     sql_close ID     for manual transactions
+
+/// host block: 0 listening socket  8 sessions (pointers)  16 how many  24 depth  32 shut down
+/// session block: 0 name id  8 kind  16 process  24 its input  32 its output  40 buffer  48 used
+///   56 room  64 last request  72 ended  80 kept answers (id, text)  88 how many  96 events (texts)
+///   104 how many  112 port  120 last output (ms)  128 busy  136 marker rows  144 marker (text)
+///   152 screen  160 where nvim listens (text)
+/// kinds: 1 language server  2 debugger  3 terminal  4 SQL  5 tunnel  6 Neovim
+/// screen block: 0 row  8 column  16 state  24 numbers of a sequence (text)  32 bytes in it
+///   40 cells, a letter's code each  48 letter being read  56 bytes it still needs
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/g(b:I,o:I)>I/io{^ffi_get(b,o,8)}
+f/p(b:I,o:I,v:I)>I/io{^ffi_put(b,o,8,v)}
+f/keep(s:S)>I/io{^c("strdup",[s])}
+
+f/path()>S/io{
+  s:=env_get("ZAP_STUDIO_BRIDGE")
+  ?s!=""{^s}
+  ^sys.join(sys.own_tmp("zap_studio"),"bridge.sock")
+}
+f/kind_name(k:I)>S{^get(["","Framed","Framed","Term","Sql","Tunnel","Nvim"],k)}
+
+/// ---- sessions ------------------------------------------------------------------
+
+f/find(h:I,id:S)>I/io{
+  n:=name_id(id)
+  i:=0
+  s:=0
+  @i<g(h,16){
+    s=g(g(h,8),i*8)
+    ?g(s,0)==n{^s}
+    i=i+1
+  }
+  ^0
+}
+f/add(h:I,id:S,kind:I,pid:I,in:I,out:I)>I/io{
+  s:=ffi_mem(256)
+  r:=mem_ints(s,0,name_id(id),kind,pid,in,out,ffi_mem(65538),0,65536)
+  r=mem_ints(s,80,ffi_mem(4096),0,ffi_mem(8192),0)
+  r=p(g(h,8),g(h,16)*8,s)
+  r=p(h,16,g(h,16)+1)
+  ^s
+}
+/// end the program and forget the session
+f/drop(h:I,s:I)>I/io{
+  i:=0
+  j:=0
+  t:=g(h,8)
+  x:=0
+  r:=0
+  @i<g(h,16){
+    x=g(t,i*8)
+    ?x!=s{
+      r=p(t,j*8,x)
+      j=j+1
+    }
+    i=i+1
+  }
+  r=p(h,16,j)
+  r=proc.stop(g(s,16))
+  r=proc.close(g(s,24))
+  ?g(s,32)!=g(s,24){r=proc.close(g(s,32))}
+  ?g(s,160)!=0{r=c("unlink",[ffi_str(g(s,160))])}
+  /// a request that waits on it sees that it ended; the block itself stays
+  ^p(s,72,1)
+}
+
+/// ---- what programs say ------------------------------------------------------------
+
+/// answers wait under a number: a request's, or 1000000000 + the name of a file
+f/kept(s:I,id:I)>I/io{
+  i:=0
+  @i<g(s,88){
+    ?g(g(s,80),i*16)==id{^i}
+    i=i+1
+  }
+  ^0-1
+}
+f/store(s:I,id:I,text:S)>I/io{
+  i:=kept(s,id)
+  r:=0
+  ?i<0{
+    i=g(s,88)
+    /// 256 fit; nobody asks for the oldest any more
+    ?i>=256{
+      r=ffi_free(g(g(s,80),8))
+      r=c("memmove",[g(s,80),g(s,80)+16,4080])
+      i=255
+    }
+    r=p(s,88,i+1)
+  }:{r=ffi_free(g(g(s,80),i*16+8))}
+  ^mem_ints(g(s,80),i*16,id,keep(text))
+}
+f/take(s:I,id:I)>S/io{
+  i:=kept(s,id)
+  ?i<0{^""}
+  t:=g(s,80)
+  out:=ffi_str(g(t,i*16+8))
+  r:=ffi_free(g(t,i*16+8))
+  n:=g(s,88)-1
+  r=c("memmove",[t+i*16,t+i*16+16,(n-i)*16])
+  r=p(s,88,n)
+  ^out
+}
+f/event(s:I,text:S)>I/io{
+  n:=g(s,104)
+  r:=0
+  ?n>=1024{
+    r=ffi_free(g(g(s,96),0))
+    r=c("memmove",[g(s,96),g(s,96)+8,8184])
+    n=1023
+  }
+  r=p(g(s,96),n*8,keep(text))
+  ^p(s,104,n+1)
+}
+
+f/post(s:I,body:S)>B/io{
+  ^proc.write(g(s,24),str_join(["Content-Length: ",str_int(str_len(body)),"\r\n\r\n",body],""))
+}
+/// a value as it was written, also a lone text
+f/raw(v:L)>S{
+  t:=json_stringify(v)
+  ^str_slice(t,1,str_len(t)-1)
+}
+/// what a server sends may have any shape: a field of another type counts as missing
+f/text_in(m:Json,k:S,other:S)>S{
+  t:=raw([map_or(m,k,0)])
+  ?str_slice(t,0,1)=="\""{^json_parse(t)}
+  ^other
+}
+f/int_in(m:Json,k:S,other:I)>I{
+  t:=raw([map_or(m,k,"")])
+  ?str_len(t)>18{^other}
+  ?number(t)>0{^number(t)}
+  ?t=="0"{^0}
+  ^other
+}
+/// a part that is an object, or an empty one
+f/in(m:Json,k:S)>Json{
+  t:=raw([map_or(m,k,0)])
+  ?str_slice(t,0,1)=="{"{^json_parse(t)}
+  ^json_parse("{}")
+}
+
+f/message(s:I,text:S)>I/io{
+  ?str_slice(str_trim(text),0,1)!="{"{^0}
+  m:=json_parse(text)
+  ?raw([m])=="null"{^0}
+  r:=0
+  ok:=true
+  ?g(s,8)==2{
+    kind:=text_in(m,"type","")
+    ?kind=="response"{^store(s,int_in(m,"request_seq",0),text)}
+    ?kind=="event"{^event(s,text)}
+    /// it asks us to do something (run in a terminal): no
+    ?kind=="request"{ok=post(s,str_join(["{\"type\":\"response\",\"request_seq\":",str_int(int_in(m,"seq",0)),",\"success\":false,\"command\":",raw([map_or(m,"command","")]),",\"message\":\"unsupported\"}"],""))}
+    ^0
+  }
+  method:=text_in(m,"method","")
+  id:=raw([map_or(m,"id",0-1)])
+  ?method==""{
+    ?number(id)>0{^store(s,number(id),text)}
+    ^0
+  }
+  ?method=="textDocument/publishDiagnostics"{
+    q:=in(m,"params")
+    ^store(s,1000000000+name_id(text_in(q,"uri","")),many(raw([map_or(q,"diagnostics",[])])))
+  }
+  /// the server asks something: null, so that it goes on
+  ?id!="-1"{
+    ok=post(s,str_join(["{\"jsonrpc\":\"2.0\",\"id\":",id,",\"result\":null}"],""))
+    ^0
+  }
+  ^event(s,text)
+}
+/// bytes a..b of the buffer
+f/part(s:I,from:I,to:I)>S/io{
+  b:=g(s,40)
+  k:=ffi_get(b,to,1)
+  r:=ffi_put(b,to,1,0)
+  t:=ffi_str(b+from)
+  r=ffi_put(b,to,1,k)
+  ^t
+}
+f/forget(s:I,n:I)>I/io{
+  left:=g(s,48)-n
+  r:=c("memmove",[g(s,40),g(s,40)+n,left])
+  ^p(s,48,left)
+}
+/// whole messages in the buffer: headers, an empty line, a body of the length they say
+f/messages(s:I)>I/io{
+  run:=true
+  @run==true{
+    run=false
+    n:=g(s,48)
+    e:=0-1
+    i:=0
+    /// the end of the headers
+    @i<n{
+      k:=mem_nth(g(s,40)+i,n-i,10,1)
+      ?k<0{i=n}:{
+        line:=str_trim(part(s,i,i+k))
+        i=i+k
+        ?line==""{
+          e=i
+          i=n
+        }
+      }
+    }
+    ?e>=0{
+      head:=str_lower(part(s,0,e))
+      at:=str_find(head,"content-length:")
+      size:=0
+      ?at>=0{size=json_parse(str_trim(get(str_split(str_slice(head,at+15,str_len(head)),"\n"),0)))}
+      ?n>=e+size{
+        text:=part(s,e,e+size)
+        r:=forget(s,e+size)
+        ?size>0{r=message(s,text)}
+        run=true
+      }
+    }
+  }
+  ^0
+}
+
+/// one read from a session. The buffer grows when it is full
+f/hear(s:I)>I/io{
+  n:=g(s,48)
+  r:=0
+  ?g(s,56)-n<4096{
+    more:=g(s,56)*2
+    b:=ffi_mem(more+2)
+    r=c("memcpy",[b,g(s,40),n])
+    r=ffi_free(g(s,40))
+    r=p(s,40,b)
+    r=p(s,56,more)
+  }
+  k:=proc.read(g(s,32),g(s,40)+n,g(s,56)-n)
+  ?k<=0{^p(s,72,1)}
+  r=p(s,48,n+k)
+  r=p(s,120,now_ms())
+  kind:=g(s,8)
+  ?kind==3{
+    r=show(g(s,152),g(s,40),n+k)
+    ^p(s,48,0)
+  }
+  ?kind<3{^messages(s)}
+  ^0
+}
+/// wait at most ms for anything: sessions that speak, or another request, which is answered now
+f/pump(h:I,ms:I)>I/io,fs{
+  fds:=[]
+  ?g(h,24)<8{fds=push(fds,g(h,0))}:{fds=push(fds,0-1)}
+  i:=0
+  s:=0
+  @i<g(h,16){
+    s=g(g(h,8),i*8)
+    ?g(s,72)==0{fds=push(fds,g(s,32))}:{fds=push(fds,0-1)}
+    i=i+1
+  }
+  got:=proc.ready(fds,ms)
+  j:=0
+  r:=0
+  @j<len(got){
+    fd:=get(got,j)
+    /// serving somebody may have read this one meanwhile: reading it again would wait for ever
+    ?len(proc.ready([fd],0))==0{fd=0-1}
+    ?fd>=0{?fd==g(h,0){r=serve_one(h)}:{
+      i=0
+      @i<g(h,16){
+        s=g(g(h,8),i*8)
+        ?g(s,32)==fd{?g(s,72)==0{r=hear(s)}}
+        i=i+1
+      }
+    }}
+    j=j+1
+  }
+  ^len(got)
+}
+
+/// ---- terminal screen ---------------------------------------------------------------
+
+f/screen()>I/io{
+  t:=ffi_mem(64)
+  r:=mem_ints(t,24,ffi_mem(80),0,ffi_mem(30*110*4))
+  r=blank(t,0,30*110)
+  ^t
+}
+/// cells a..b become spaces
+f/blank(t:I,a:I,b:I)>I/io{
+  i:=a
+  r:=0
+  q:=g(t,40)
+  @i<b{r=ffi_put(q,i*4,4,32) i=i+1}
+  ^0
+}
+f/new_line(t:I)>I/io{
+  y:=g(t,0)
+  ?y<29{^p(t,0,y+1)}
+  r:=c("memmove",[g(t,40),g(t,40)+440,29*440])
+  ^blank(t,29*110,30*110)
+}
+f/least(a:I,b:I)>I{
+  ?a<b{^a}
+  ^b
+}
+f/most(a:I,b:I)>I{
+  ?a>b{^a}
+  ^b
+}
+/// ESC [ numbers letter
+f/order(t:I,letter:I)>I/io{
+  s:=ffi_str(g(t,24))
+  @str_len(s)>0{
+    k:=str_slice(s,0,1)
+    ?k=="?"{s=str_slice(s,1,str_len(s))}:{
+      ?k==">"{s=str_slice(s,1,str_len(s))}:{
+        a:=str_split(s,";")
+        ^order2(t,letter,number(get(a,0)),number(second(a)))
+      }
+    }
+  }
+  ^order2(t,letter,0,0)
+}
+f/second(a:L[S])>S{
+  ?len(a)>1{^get(a,1)}
+  ^""
+}
+f/number(s:S)>I{
+  i:=0
+  ?s==""{^0}
+  @i<str_len(s){
+    ?str_contains("0123456789",str_slice(s,i,i+1))==false{^0}
+    i=i+1
+  }
+  ^json_parse(s)
+}
+f/order2(t:I,k:I,a:I,b:I)>I/io{
+  y:=g(t,0)
+  x:=g(t,8)
+  n:=most(a,1)
+  line:=y*110
+  r:=0
+  ?k==65{^p(t,0,most(0,y-n))}
+  ?k==66{^p(t,0,least(29,y+n))}
+  ?k==67{^p(t,8,least(109,x+n))}
+  ?k==68{^p(t,8,most(0,x-n))}
+  ?k==71{^p(t,8,least(109,n-1))}
+  pos:=k==72
+  ?k==102{pos=true}
+  ?pos==true{^mem_ints(t,0,least(29,n-1),least(109,most(b,1)-1))}
+  /// clear: 0 to the end, 1 from the start, 2 and 3 all
+  ?k==74{
+    ?a==0{^blank(t,line+least(x,110),3300)}
+    ?a==1{^blank(t,0,line+least(x+1,110))}
+    ^blank(t,0,3300)
+  }
+  ?k==75{
+    ?a==0{^blank(t,line+least(x,110),line+110)}
+    ?a==1{^blank(t,line,line+least(x+1,110))}
+    ^blank(t,line,line+110)
+  }
+  ?k==80{
+    ?x<110{
+      m:=least(n,110-x)
+      r=c("memmove",[g(t,40)+(line+x)*4,g(t,40)+(line+x+m)*4,(110-x-m)*4])
+      ^blank(t,line+110-m,line+110)
+    }
+  }
+  ^0
+}
+f/letter(t:I,cp:I)>I/io{
+  r:=0
+  ?g(t,8)>=110{
+    r=p(t,8,0)
+    r=new_line(t)
+  }
+  r=ffi_put(g(t,40),(g(t,0)*110+g(t,8))*4,4,cp)
+  ^p(t,8,g(t,8)+1)
+}
+/// feed bytes; a letter may arrive in two parts
+f/show(t:I,b:I,n:I)>I/io{
+  i:=0
+  k:=0
+  st:=g(t,16)
+  r:=0
+  @i<n{
+    k=mem_be(b,i,1)
+    ?st==0{
+      ?k>=32{
+        ?k<127{r=letter(t,k)}
+        ?k>=128{
+          ?k<192{
+            ?g(t,56)>0{
+              r=mem_ints(t,48,g(t,48)*64+k-128,g(t,56)-1)
+              ?g(t,56)==0{r=letter(t,g(t,48))}
+            }
+          }:{
+            ?k<224{r=mem_ints(t,48,k-192,1)}:{
+              ?k<240{r=mem_ints(t,48,k-224,2)}:{r=mem_ints(t,48,k-240,3)}
+            }
+          }
+        }
+      }:{
+        ?k==27{st=1}
+        ?k==10{r=new_line(t)}
+        ?k==13{r=p(t,8,0)}
+        ?k==8{r=p(t,8,most(0,g(t,8)-1))}
+        ?k==9{r=p(t,8,least(109,(g(t,8)/8+1)*8))}
+      }
+    }:{
+      ?st==1{
+        st=0
+        ?k==91{
+          st=2
+          r=p(t,32,0)
+          r=ffi_put(g(t,24),0,1,0)
+        }
+        /// ] P _ ^ X: a text for the terminal itself
+        ?k==93{st=3}
+        ?k==80{st=3}
+        ?k==95{st=3}
+        ?k==94{st=3}
+        ?k==88{st=3}
+      }:{
+        ?st==2{
+          ?k>=64{
+            r=order(t,k)
+            st=0
+          }:{
+            ?g(t,32)<70{
+              r=ffi_put(g(t,24),g(t,32),1,k)
+              r=ffi_put(g(t,24),g(t,32)+1,1,0)
+              r=p(t,32,g(t,32)+1)
+            }
+          }
+        }:{
+          ?st==3{
+            ?k==7{st=0}
+            ?k==27{st=4}
+          }:{
+            ?k==92{st=0}:{st=3}
+          }
+        }
+      }
+    }
+    i=i+1
+  }
+  ^p(t,16,st)
+}
+f/screen_text(t:I)>S/io{
+  rows:=[]
+  y:=0
+  x:=0
+  last:=0
+  end:=0
+  line:=""
+  q:=g(t,40)
+  @y<30{
+    end=110
+    run:=true
+    @run==true{
+      run=false
+      ?end>0{?ffi_get(q,(y*110+end-1)*4,4)==32{end=end-1 run=true}}
+    }
+    line=""
+    x=0
+    @x<end{line=str_concat(line,str_chr(ffi_get(q,(y*110+x)*4,4))) x=x+1}
+    rows=push(rows,line)
+    ?end>0{last=y+1}
+    y=y+1
+  }
+  ^str_join(list_slice(rows,0,last),"\n")
+}
+/// wait until something is written (at most `first`), and then until it is quiet
+f/settle(h:I,s:I)>I/io,fs{
+  t0:=now_ms()
+  r:=0
+  @now_ms()-t0<8000{
+    r=pump(h,50)
+    ?g(s,72)==1{^0}
+    ?g(s,120)>t0{?now_ms()-g(s,120)>400{^0}}
+    ?g(s,120)<=t0{?now_ms()-t0>3000{^0}}
+  }
+  ^0
+}
+
+/// ---- requests to servers -------------------------------------------------------------
+
+/// the whole answer as text; "" when none came in time, "ended" when the program did
+f/request(h:I,s:I,what:S,args:S,ms:I)>S/io,fs{
+  id:=g(s,64)+1
+  r:=p(s,64,id)
+  n:=raw([what])
+  body:=str_join(["{\"jsonrpc\":\"2.0\",\"id\":",str_int(id),",\"method\":",n,",\"params\":",args,"}"],"")
+  ?g(s,8)==2{body=str_join(["{\"seq\":",str_int(id),",\"type\":\"request\",\"command\":",n,",\"arguments\":",args,"}"],"")}
+  ?post(s,body)==false{^"ended"}
+  t0:=now_ms()
+  @now_ms()-t0<ms{
+    ?kept(s,id)>=0{^take(s,id)}
+    ?g(s,72)==1{^"ended"}
+    r=pump(h,50)
+  }
+  ^""
+}
+f/failed(a:S)>S{
+  ?a==""{^"error: timeout"}
+  ?a=="ended"{^"error: process exited"}
+  ^""
+}
+f/uri(file:S)>S/io{
+  p:=sys.full(file)
+  ?str_slice(p,0,1)!="/"{p=sys.join(sys.cwd(),p)}
+  ^str_concat("file://",p)
+}
+f/language(file:S)>S{
+  bits:=str_split(file,".")
+  e:=get(bits,len(bits)-1)
+  ?e=="lyn"{^"lyn"}
+  ?e=="sql"{^"sql"}
+  ?e=="c"{^"c"}
+  ?e=="h"{^"c"}
+  ?e=="cc"{^"cpp"}
+  ?e=="cpp"{^"cpp"}
+  ?e=="hpp"{^"cpp"}
+  ?e=="py"{^"python"}
+  ?e=="rs"{^"rust"}
+  ?e=="go"{^"go"}
+  ?e=="lua"{^"lua"}
+  ?e=="js"{^"javascript"}
+  ?e=="ts"{^"typescript"}
+  ^"plaintext"
+}
+/// element i when it is an object
+f/item(xs:L,i:I)>Json{
+  t:=raw([get(xs,i)])
+  ?str_slice(t,0,1)=="{"{^json_parse(t)}
+  ^json_parse("{}")
+}
+f/place(a:Json)>S{
+  st:=in(a,"start")
+  ^str_join([str_int(int_in(st,"line",0)+1),str_int(int_in(st,"character",0)+1)],":")
+}
+f/lsp_start(h:I,a:L[S])>S/io,fs{
+  t:=proc.start(list_slice(a,1,len(a)),[],0)
+  s:=add(h,get(a,0),1,get(t,0),get(t,1),get(t,2))
+  root:=env_get("ZAP_STUDIO_ROOT")
+  ?root==""{root=sys.cwd()}
+  q:=str_join(["{\"processId\":",str_int(sys.pid()),",\"rootUri\":",raw([uri(root)]),",\"capabilities\":{\"textDocument\":{\"publishDiagnostics\":{},\"hover\":{\"contentFormat\":[\"plaintext\"]},\"completion\":{\"completionItem\":{\"snippetSupport\":false}}}}}"],"")
+  ans:=request(h,s,"initialize",q,30000)
+  bad:=failed(ans)
+  r:=0
+  ?bad!=""{
+    r=drop(h,s)
+    ^str_concat("error: initialize failed: ",str_slice(bad,7,str_len(bad)))
+  }
+  m:=json_parse(ans)
+  ok:=post(s,"{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}")
+  ^str_concat("started ",text_in(in(in(m,"result"),"serverInfo"),"name",get(a,1)))
+}
+f/lsp_open(s:I,file:S)>S/io,fs{
+  gone:=take(s,1000000000+name_id(uri(file)))
+  q:=str_join(["{\"textDocument\":{\"uri\":",raw([uri(file)]),",\"languageId\":\"",language(file),"\",\"version\":1,\"text\":",raw([read_file(file)]),"}}"],"")
+  ok:=post(s,str_join(["{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":",q,"}"],""))
+  ^"opened"
+}
+f/lsp_diag(h:I,s:I,file:S)>S/io,fs{
+  id:=1000000000+name_id(uri(file))
+  t0:=now_ms()
+  r:=0
+  run:=true
+  @run==true{
+    run=false
+    ?kept(s,id)<0{?now_ms()-t0<8000{?g(s,72)==0{
+      r=pump(h,100)
+      run=true
+    }}}
+  }
+  i:=kept(s,id)
+  ?i<0{^"no diagnostics received (open the file first)"}
+  xs:=json_parse(ffi_str(g(g(s,80),i*16+8)))
+  out:=[]
+  i=0
+  @i<len(xs){
+    d:=item(xs,i)
+    k:=int_in(d,"severity",3)
+    w:="info"
+    ?k==1{w="error"}
+    ?k==2{w="warning"}
+    ?k==4{w="hint"}
+    out=push(out,str_join([place(in(d,"range")),w,str_replace(text_in(d,"message",""),"\n"," ")],"|"))
+    i=i+1
+  }
+  ?len(out)==0{^"clean"}
+  ^str_join(out,"\n")
+}
+/// a list as it is, one thing as a list of one, null as an empty one
+f/many(text:S)>S{
+  ?str_slice(text,0,1)=="["{^text}
+  ?text=="null"{^"[]"}
+  ^str_join(["[",text,"]"],"")
+}
+f/lsp_ask(h:I,s:I,cmd:S,a:L[S])>S/io,fs{
+  q:=str_join(["{\"textDocument\":{\"uri\":",raw([uri(get(a,1))]),"},\"position\":{\"line\":",str_int(number(get(a,2))),",\"character\":",str_int(number(get(a,3))),"}}"],"")
+  what:="textDocument/definition"
+  ?cmd=="lsp_hover"{what="textDocument/hover"}
+  ?cmd=="lsp_complete"{what="textDocument/completion"}
+  ans:=request(h,s,what,q,15000)
+  bad:=failed(ans)
+  ?bad!=""{^bad}
+  m:=json_parse(ans)
+  e:=raw([map_or(m,"error",0)])
+  ?e!="0"{^str_concat("error: ",e)}
+  res:=raw([map_or(m,"result",0)])
+  out:=[]
+  i:=0
+  ?cmd=="lsp_hover"{
+    ?str_slice(res,0,1)!="{"{^"no hover"}
+    box:=json_parse(res)
+    xs:=json_parse(many(raw([map_or(box,"contents","")])))
+    @i<len(xs){
+      one:=raw([get(xs,i)])
+      ?str_slice(one,0,1)=="{"{
+        o:=json_parse(one)
+        out=push(out,text_in(o,"value",""))
+      }:{?str_slice(one,0,1)=="\""{out=push(out,json_parse(one))}}
+      i=i+1
+    }
+    t:=str_join(out,"\n")
+    ?t==""{^"no hover"}
+    ^t
+  }
+  ?cmd=="lsp_complete"{
+    ?str_slice(res,0,1)=="{"{
+      box:=json_parse(res)
+      res=raw([map_or(box,"items",[])])
+    }
+    xs:=json_parse(many(res))
+    @i<len(xs){
+      ?i<60{out=push(out,str_trim(text_in(item(xs,i),"label","")))}
+      i=i+1
+    }
+    ?len(out)==0{^"no completions"}
+    ^str_join(out,"\n")
+  }
+  xs:=json_parse(many(res))
+  @i<len(xs){
+    l:=item(xs,i)
+    u:=text_in(l,"uri","")
+    where:=in(l,"range")
+    ?u==""{
+      u=text_in(l,"targetUri","")
+      where=in(l,"targetSelectionRange")
+    }
+    out=push(out,str_join([str_replace(u,"file://",""),place(where)],":"))
+    i=i+1
+  }
+  ?len(out)==0{^"no definition"}
+  ^str_join(out,"\n")
+}
+f/dap_ask(h:I,s:I,cmd:S,args:S)>S/io,fs{
+  /// adapters answer these two only after configurationDone
+  late:=cmd=="launch"
+  ?cmd=="attach"{late=true}
+  ms:=15000
+  ?late==true{ms=1500}
+  ans:=request(h,s,cmd,args,ms)
+  ?ans==""{?late==true{^"sent (the adapter answers after configurationDone)"}}
+  bad:=failed(ans)
+  ?bad!=""{^bad}
+  m:=json_parse(ans)
+  ?raw([map_or(m,"success",true)])=="false"{^str_concat("error: ",text_in(m,"message",ans))}
+  body:=raw([map_or(m,"body",0)])
+  ?body=="0"{^ans}
+  ^body
+}
+
+/// ---- SQL ---------------------------------------------------------------------------------
+
+f/mark()>S{^"__ZAP_END__"}
+f/sql_open(h:I,a:L[S])>S/io{
+  env:=[]
+  i:=1
+  run:=true
+  /// NAME=value before the program
+  @run==true{
+    run=false
+    ?i<len(a){
+      w:=get(a,i)
+      k:=str_find(w,"=")
+      ?k>0{?str_slice(w,0,1)!="-"{?str_find(str_slice(w,0,k),"/")<0{
+        env=push(env,w)
+        i=i+1
+        run=true
+      }}}
+    }
+  }
+  argv:=list_slice(a,i,len(a))
+  ?len(argv)==0{^"error: no program"}
+  t:=proc.start(argv,env,1)
+  s:=add(h,get(a,0),4,get(t,0),get(t,1),get(t,2))
+  base:=sys.base(get(argv,0))
+  how:=str_concat(".print ",mark())
+  rows:=1
+  r:=mem_ints(s,136,rows,keep(how))
+  ^"opened"
+}
+/// these programs read on until ; and would swallow the end mark of a statement without it
+f/finished(text:S)>B{
+  xs:=str_split(text,"\n")
+  i:=len(xs)-1
+  @i>=0{
+    t:=str_trim(get(xs,i))
+    skip:=t==""
+    ?str_slice(t,0,2)=="--"{skip=true}
+    ?str_slice(t,0,1)=="#"{skip=true}
+    ?skip==false{
+      n:=str_len(t)
+      ?str_slice(t,n-1,n)==";"{^true}
+      ?str_slice(t,0,1)=="\\"{^true}
+      ?str_slice(t,0,1)=="."{^true}
+      ^str_lower(str_slice(t,n-2,n))=="\\g"
+    }
+    i=i-1
+  }
+  ^true
+}
+f/sql_run(h:I,s:I,text0:S)>S/io,fs{
+  ?g(s,128)==1{^"error: session busy"}
+  text:=text0
+  ?finished(text)==false{text=str_concat(text,"\n;")}
+  r:=p(s,48,0)
+  r=p(s,128,1)
+  ok:=proc.write(g(s,24),str_join([text,"\n",ffi_str(g(s,144)),"\n"],""))
+  out:=[]
+  seen:=0
+  t0:=now_ms()
+  ans:="error: timeout"
+  run:=true
+  @run==true{
+    r=pump(h,100)
+    k:=mem_nth(g(s,40),g(s,48),10,1)
+    @k>0{
+      line:=part(s,0,k-1)
+      r=forget(s,k)
+      k=0
+      ?str_trim(line)==mark(){
+        seen=seen+1
+        ?seen>=g(s,136){
+          ans=str_join(out,"\n")
+          run=false
+        }
+      }:{out=push(out,line)}
+      ?run==true{k=mem_nth(g(s,40),g(s,48),10,1)}
+    }
+    ?run==true{?g(s,72)==1{
+      ans="error: session ended"
+      run=false
+    }}
+    ?now_ms()-t0>60000{run=false}
+  }
+  r=p(s,128,0)
+  ^ans
+}
+
+/// ---- tunnel, Neovim --------------------------------------------------------------------------
+
+/// can a program connect to this port here?
+f/open_port(port:I)>B/io{
+  a:=ffi_mem(16)
+  r:=ffi_put(a,0,2,2)
+  r=ffi_put(a,2,1,port/256)
+  r=ffi_put(a,3,1,port-(port/256)*256)
+  r=ffi_put(a,4,1,127)
+  r=ffi_put(a,7,1,1)
+  fd:=c("socket",[2,524289,0])
+  r=ffi_int(ffi_sym(0,"connect"),[fd,a,16])
+  k:=proc.close(fd)
+  k=ffi_free(a)
+  ^r==0
+}
+f/tunnel(h:I,id:S,w:L[S])>S/io,fs{
+  n:=len(w)
+  ?n<2{^"error: usage: [ssh options] user@host LOCALPORT:REMOTEHOST:REMOTEPORT"}
+  spec:=get(w,n-1)
+  bits:=str_split(spec,":")
+  port:=number(get(bits,0))
+  ?len(bits)>=3{port=number(get(bits,len(bits)-3))}
+  ssh:=env_get("ZAP_STUDIO_SSH")
+  ?ssh==""{ssh="ssh"}
+  argv:=[ssh,"-N","-o","ExitOnForwardFailure=yes","-o","BatchMode=yes"]
+  i:=0
+  @i<n-2{argv=push(argv,get(w,i)) i=i+1}
+  argv=push(push(push(argv,"-L"),spec),get(w,n-2))
+  t:=proc.start(argv,[],2)
+  s:=add(h,id,5,get(t,0),0-1,get(t,2))
+  t0:=now_ms()
+  r:=0
+  @now_ms()-t0<15000{
+    r=pump(h,100)
+    ?g(s,72)==1{
+      why:=str_trim(part(s,0,g(s,48)))
+      r=drop(h,s)
+      ^str_concat("error: ssh exited: ",why)
+    }
+    ?open_port(port)==true{
+      q:=str_int(port)
+      ^str_join(["tunnel up on 127.0.0.1:",q," (use host 127.0.0.1, port ",q," in the connection)"],"")
+    }
+  }
+  r=drop(h,s)
+  ^str_concat("error: timed out waiting for 127.0.0.1:",str_int(port))
+}
+f/nvim_start(h:I,a:L[S])>S/io,fs{
+  sock:=sys.join(sys.own_tmp("zap_studio"),str_join(["nvim_",str_int(name_id(get(a,0))),".sock"],""))
+  r:=c("unlink",[sock])
+  argv:=["nvim","--headless","--clean","--listen",sock]
+  ?len(a)>1{?get(a,1)!=""{argv=push(argv,get(a,1))}}
+  t:=proc.start(argv,[],3)
+  s:=add(h,get(a,0),6,get(t,0),0-1,0-1)
+  r=p(s,160,keep(sock))
+  i:=0
+  @i<100{
+    ?sys.there(sock)==true{^"started"}
+    ?proc.alive(g(s,16))==false{
+      r=drop(h,s)
+      ^"error: nvim did not start (is it installed?)"
+    }
+    r=pump(h,50)
+    i=i+1
+  }
+  ^"started"
+}
+/// run nvim once against the session; the text it writes
+f/nvim_ask(s:I,how:S,what:S)>S/io{
+  t:=proc.start(["nvim","--server",ffi_str(g(s,160)),how,what],[],1)
+  r:=proc.close(get(t,1))
+  a:=link.all(get(t,2))
+  out:=ffi_str(get(a,0))
+  r=ffi_free(get(a,0))
+  r=proc.close(get(t,2))
+  r=proc.stop(get(t,0))
+  n:=str_len(out)
+  @n>0{
+    ?str_slice(out,n-1,n)!="\n"{^str_slice(out,0,n)}
+    n=n-1
+  }
+  ^""
+}
+
+/// ---- requests ------------------------------------------------------------------------------------
+
+f/none(kind:S,id:S)>S{^str_join(["error: no ",kind," session '",id,"' (start it first)"],"")}
+f/arg(a:L[S],i:I)>S{
+  ?i<len(a){^get(a,i)}
+  ^""
+}
+f/rest(a:L[S],from:I)>S{^str_join(list_slice(a,from,len(a))," ")}
+
+f/handle(h:I,cmd:S,a0:L[S])>S/io,fs{
+  a:=a0
+  id:=arg(a,0)
+  starts:=str_contains(" lsp_start dap_start term_start ",str_join([" ",cmd," "],""))
+  /// "lsp_start lsp @file": a whole command line in one argument
+  ?starts==true{?len(a)==2{
+    w:=proc.words(get(a,1))
+    ?len(w)>1{
+      a=[id]
+      i:=0
+      @i<len(w){a=push(a,get(w,i)) i=i+1}
+    }
+  }}
+  ?cmd=="ping"{^"pong"}
+  s:=0
+  ?id!=""{s=find(h,id)}
+  r:=0
+  ?cmd=="list"{
+    xs:=[]
+    i:=0
+    @i<g(h,16){
+      s=g(g(h,8),i*8)
+      xs=push(xs,str_join([name_of(g(s,0)),kind_name(g(s,8))]," |"))
+      i=i+1
+    }
+    /// by name
+    xs=sys.sort(xs,false)
+    i=0
+    out:=[]
+    @i<len(xs){out=push(out,str_replace(get(xs,i)," |","|")) i=i+1}
+    ^str_join(out,"\n")
+  }
+  ?cmd=="stop"{
+    ?s==0{^"no such session"}
+    r=drop(h,s)
+    ^"stopped"
+  }
+  ?cmd=="sql_close"{
+    ?s!=0{r=drop(h,s)}
+    ^"closed"
+  }
+  ?cmd=="tunnel_open"{
+    w:=list_slice(a,1,len(a))
+    ?len(a)==2{w=proc.words(get(a,1))}
+    ?s!=0{r=drop(h,s)}
+    ^tunnel(h,id,w)
+  }
+  ?cmd=="sql_open"{
+    ?s!=0{r=drop(h,s)}
+    ^sql_open(h,a)
+  }
+  fresh:=starts
+  ?cmd=="nvim_start"{fresh=true}
+  ?fresh==true{
+    ?s!=0{^"already running"}
+    ?cmd=="nvim_start"{^nvim_start(h,a)}
+    ?cmd=="term_start"{
+      argv:=list_slice(a,1,len(a))
+      ?len(argv)==0{
+        sh:=env_get("ZAP_STUDIO_SHELL")
+        ?sh==""{sh=env_get("SHELL")}
+        ?sh==""{sh="/bin/sh"}
+        argv=[sh]
+      }
+      t:=proc.start_terminal(argv,["TERM=xterm","COLUMNS=110","LINES=30"],30,110)
+      ?get(t,1)<0{^"error: no terminal available"}
+      s=add(h,id,3,get(t,0),get(t,1),get(t,1))
+      r=p(s,152,screen())
+      r=settle(h,s)
+      ^"started"
+    }
+    ?len(a)<2{^"error: no program"}
+    ?cmd=="lsp_start"{^lsp_start(h,a)}
+    t:=proc.start(list_slice(a,1,len(a)),[],0)
+    s=add(h,id,2,get(t,0),get(t,1),get(t,2))
+    ^"started"
+  }
+  k:=0
+  ?s!=0{k=g(s,8)}
+  ?str_find(cmd,"sql_")==0{
+    ?k!=4{^none("Sql",id)}
+    ?cmd=="sql_run"{^sql_run(h,s,arg(a,1))}
+  }
+  framed:=str_find(cmd,"lsp_")==0
+  ?str_find(cmd,"dap_")==0{framed=true}
+  ?cmd=="rpc"{framed=true}
+  ?framed==true{
+    ?k==0{^none("Framed",id)}
+    ?k>2{^none("Framed",id)}
+    ?cmd=="lsp_open"{^lsp_open(s,arg(a,1))}
+    ?cmd=="lsp_diag"{^lsp_diag(h,s,arg(a,1))}
+    body:=arg(a,2)
+    ?body==""{body="{}"}
+    ?cmd=="rpc"{
+      ans:=request(h,s,arg(a,1),body,15000)
+      bad:=failed(ans)
+      ?bad!=""{^str_join(["{\"error\":",raw([str_slice(bad,7,str_len(bad))]),"}"],"")}
+      ^ans
+    }
+    ?cmd=="dap_req"{^dap_ask(h,s,arg(a,1),body)}
+    ?cmd=="dap_events"{
+      xs:=[]
+      i:=0
+      @i<g(s,104){
+        xs=push(xs,ffi_str(g(g(s,96),i*8)))
+        r=ffi_free(g(g(s,96),i*8))
+        i=i+1
+      }
+      r=p(s,104,0)
+      ^str_join(xs,"\n")
+    }
+    ?str_find(cmd,"lsp_")==0{^lsp_ask(h,s,cmd,a)}
+  }
+  ?str_find(cmd,"term_")==0{
+    ?k!=3{^none("Term",id)}
+    ?cmd=="term_send"{
+      t:=str_replace(str_replace(str_replace(rest(a,1),"\\n","\r"),"\\t","\t"),"\\e",str_chr(27))
+      ok:=proc.write(g(s,24),str_concat(t,"\r"))
+      r=settle(h,s)
+      ^"sent"
+    }
+    ?cmd=="term_screen"{^screen_text(g(s,152))}
+  }
+  ?str_find(cmd,"nvim_")==0{
+    ?k!=6{^none("Nvim",id)}
+    ?cmd=="nvim_expr"{^nvim_ask(s,"--remote-expr",rest(a,1))}
+    ?cmd=="nvim_buf"{^nvim_ask(s,"--remote-expr","join(getline(1,'$'), \"\\n\")")}
+    ?cmd=="nvim_keys"{
+      o:=nvim_ask(s,"--remote-send",rest(a,1))
+      ?o==""{^"ok"}
+      ^o
+    }
+  }
+  ^str_join(["error: unknown command '",cmd,"'"],"")
+}
+
+f/serve_one(h:I)>I/io,fs{
+  fd:=link.accept(g(h,0))
+  ?fd<0{^0}
+  r:=p(h,24,g(h,24)+1)
+  t:=link.all(fd)
+  text:=ffi_str(get(t,0))
+  r=ffi_free(get(t,0))
+  ?text!=""{
+    m:=json_parse(text)
+    cmd:=text_in(m,"cmd","")
+    out:="bye"
+    ?cmd=="shutdown"{r=p(h,32,1)}:{out=handle(h,cmd,map_or(m,"args",[]))}
+    ok:=proc.write(fd,str_concat(json_stringify(map_set(map_new(),"out",out)),"\n"))
+  }
+  r=link.hang_up(fd)
+  ^p(h,24,g(h,24)-1)
+}
+f/serve()>I/io,fs{
+  sock:=path()
+  fd:=link.dial_at(sock)
+  ?fd>=0{
+    fd=link.hang_up(fd)
+    print("bridge already running")
+    ^0
+  }
+  h:=ffi_mem(64)
+  fd=link.listen_at(sock)
+  ?fd<0{
+    print(str_concat("bridge: cannot listen at ",sock))
+    ^1
+  }
+  r:=mem_ints(h,0,fd,ffi_mem(8192))
+  @g(h,32)==0{r=pump(h,1000)}
+  @g(h,16)>0{r=drop(h,g(g(h,8),0))}
+  r=c("unlink",[sock])
+  ^0
+}
+f/call(cmd:S,given:L[S])>I/io,fs{
+  a:=[]
+  i:=0
+  @i<len(given){
+    x:=get(given,i)
+    f:=str_slice(x,1,str_len(x))
+    ?str_slice(x,0,1)=="@"{?f!=""{?get(sys.look(f,true),0)==1{
+      x=read_file(f)
+      @str_slice(x,str_len(x)-1,str_len(x))=="\n"{x=str_slice(x,0,str_len(x)-1)}
+    }}}
+    a=push(a,x)
+    i=i+1
+  }
+  sock:=path()
+  fd:=link.dial_at(sock)
+  ?fd<0{
+    ?cmd=="shutdown"{
+      print("bye")
+      ^0
+    }
+    /// it stays when we end: started from a process that is gone at once
+    r:=start_apart(kept.ours("bridge",sys.folder(script())))
+    i=0
+    @i<200{
+      ?fd<0{
+        r=sys.sleep_ms(20)
+        fd=link.dial_at(sock)
+      }
+      i=i+1
+    }
+  }
+  ?fd<0{
+    print("error: bridge unreachable")
+    ^1
+  }
+  fd=link.hang_up(fd)
+  ans:=link.ask_at(sock,json_stringify(map_set(map_set(map_new(),"cmd",cmd),"args",a)))
+  ?ans==""{
+    print("error: no reply")
+    ^1
+  }
+  m:=json_parse(ans)
+  print(map_or(m,"out",""))
+  ^0
+}
+/// this file, wherever Lyn was told to read it
+f/script()>S/io{
+  r:=env_get("ZAP_ROOT")
+  ?r!=""{^str_concat(r,"/studio/bridge.lyn")}
+  ^"studio/bridge.lyn"
+}
+f/start_apart(a:L[S])>I/io{
+  pid:=ffi_int(ffi_sym(0,"fork"),[])
+  ?pid==0{
+    r:=c("setsid",[])
+    ?ffi_int(ffi_sym(0,"fork"),[])!=0{r=c("_exit",[0])}
+    nul:=c("open",["/dev/null",2])
+    r=c("dup2",[nul,0])
+    r=c("dup2",[nul,1])
+    r=c("dup2",[nul,2])
+    i:=3
+    @i<256{r=c("close",[i]) i=i+1}
+    me:=get(a,0)
+    ?len(a)==1{r=c("execl",[me,me,"serve",0])}
+    r=c("execl",[me,me,get(a,1),get(a,2),"serve",0])
+    r=c("_exit",[127])
+  }
+  ^c("waitpid",[pid,0,0])
+}
+f/main()>U/io,fs{
+  a:=args()
+  what:=arg(a,0)
+  ?what=="serve"{exit(serve())}
+  ?what=="call"{?len(a)>1{exit(call(get(a,1),list_slice(a,2,len(a))))}}
+  print("bridge.lyn serve | call CMD [ARG..]   (the commands are at the top of the file)")
+}

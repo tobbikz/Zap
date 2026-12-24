@@ -1,0 +1,45 @@
+m/selftest_packages
+i/packages
+i/proc
+i/stub
+i/sys
+
+/// Versions of conda-forge as it orders them, and the library that is written without a compiler. No network.
+/// Prints SELFTEST pk_NAME=ok for each check.
+
+f/check(name:S,ok:B)>U/io{
+  ?ok==true{print(str_join(["SELFTEST pk_",name,"=ok"],""))}:{print(str_join(["SELFTEST pk_",name,"=FAIL"],""))}
+}
+/// "version spec yes|no": which ones are not as they should be
+f/wrong(xs:L[S])>S{
+  out:=[]
+  i:=0
+  @i<len(xs){
+    p:=str_split(get(xs,i)," ")
+    ?packages.good(get(p,0),get(p,1))!=(get(p,2)=="yes"){out=push(out,get(xs,i))}
+    i=i+1
+  }
+  ^str_join(out,"; ")
+}
+f/main()>U/io{
+  s:=wrong(["1.10 >1.9 yes","1.9 >=1.10 no","1.2.3 1.2.* yes","1.20 1.2.* no","1.2 ==1.2.0 yes","1.2.1 1.2 no","1.2.1 =1.2 yes","8.3.18 =8 yes","18.7 =8 no"])
+  check("order",s=="")
+  s=wrong(["2.0 >=1.3,<2.0a0 no","1.9.9 >=1.3,<2.0a0 yes","2.0a0 <2.0 yes","2.0.post1 >2.0 yes","2.0.dev1 <2.0.0 yes","1!1.0 >9 yes","9e >=9d yes","1.1.1w >=1.1.1a yes"])
+  check("letters",s=="")
+  s=wrong(["3.12 3.10|3.12 yes","3.11 3.10|3.12 no","1.5 !=1.5 no","1.5.1 !=1.5.* no","1.6 !=1.5.* yes","1.4.5 ~=1.4.2 yes","1.5 ~=1.4.2 no","20260817.0 >=20260817.0,<20260818.0a0 yes"])
+  check("ways",s=="")
+  p:=str_concat("/tmp/zap_selftest_stub_",str_int(sys.pid()))
+  ok:=stub.write(p,"libselftest.so.3","SELF_3",["one","two"])
+  /// the loader of the system is who has to like it
+  r:=proc.run(["/lib64/ld-linux-x86-64.so.2","--preload",p,"/bin/true"],[],"",5000)
+  /// only Linux has one: in Windows nobody would load it
+  linux:=sys.windows()==false
+  ?linux==true{check("stub_loads",ok and get(r,0)=="0" and str_len(get(r,1))==0)}
+  b:=sys.all(p)
+  names:=0
+  %w~["one","two","SELF_3","libselftest.so.3"]{?ffi_call(ffi_sym(0,"memmem"),[get(b,0),get(b,1),w,str_len(w)+1])!=0{names=names+1}}
+  check("stub_names",names==4)
+  ok=sys.unlink(p)
+  r=proc.run(["/lib64/ld-linux-x86-64.so.2","--preload",p,"/bin/true"],[],"",5000)
+  ?linux==true{check("stub_missed",str_contains(get(r,1),"cannot be preloaded"))}
+}

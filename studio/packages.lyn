@@ -1,0 +1,572 @@
+m/packages
+i/hash
+i/jobs
+i/pack
+i/sys
+i/web
+
+/// Programs from conda-forge in a folder of their own, for the tests: no root, nothing of the system is changed, and no other
+/// program is needed for it. Linux x86-64.
+///   why := packages.into("folder","cache folder",["postgresql","mongodb=8"])      "" when they are there
+/// The list of packages comes in pieces, one for each name (repodata_shards). Each package is compared with its SHA-256.
+/// The newest versions that go together are looked for in a simple way: when two do not, it is noted and all starts again.
+
+f/base()>S{^"https://conda.anaconda.org/conda-forge/"}
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+
+/// ---- versions ---------------------------------------------------------------------------------------------------
+
+/// "1!2.10a1" as parts: numbers and letters apart. Each part of a version starts with a number
+f/parts(v0:S)>L[S]{
+  v:=str_replace(str_replace(str_lower(v0),"-","."),"_",".")
+  k:=str_find(v,"!")
+  ?k<0{v=str_concat("0.",v)}:{v=str_replace(v,"!",".")}
+  k=str_find(v,"+")
+  ?k>0{v=str_slice(v,0,k)}
+  out:=[]
+  xs:=str_split(v,".")
+  i:=0
+  @i<len(xs){
+    s:=get(xs,i)
+    now:=""
+    digits:=true
+    ys:=[]
+    j:=0
+    @j<str_len(s){
+      ch:=str_slice(s,j,j+1)
+      d:=str_contains("0123456789",ch)
+      ?d!=digits{
+        ?now==""{ys=push(ys,"0")}:{ys=push(ys,now)}
+        now=""
+        digits=d
+      }
+      now=str_concat(now,ch)
+      j=j+1
+    }
+    ys=push(ys,now)
+    out=push(out,str_join(ys," "))
+    i=i+1
+  }
+  ^out
+}
+f/number(s:S)>B{
+  ?s==""{^false}
+  ^str_contains("0123456789",str_slice(s,0,1))
+}
+/// below, the same or above: -1 0 1. dev comes before all, post after all, letters before numbers
+f/atom(a:S,b:S)>I{
+  ?a==b{^0}
+  x:=number(a)
+  y:=number(b)
+  ?x==true{?y==true{
+    n:=json_parse(short(a))
+    m:=json_parse(short(b))
+    ?n<m{^0-1}
+    ?n>m{^1}
+    ^0
+  }}
+  ?a=="post"{^1}
+  ?b=="post"{^0-1}
+  ?x!=y{
+    ?x==true{^1}
+    ^0-1
+  }
+  ?a=="dev"{^0-1}
+  ?b=="dev"{^1}
+  ?a<b{^0-1}
+  ^1
+}
+f/short(s0:S)>S{
+  s:=s0
+  @str_len(s)>1{
+    ?str_slice(s,0,1)!="0"{^str_slice(s,0,17)}
+    s=str_slice(s,1,str_len(s))
+  }
+  ^s
+}
+/// begins: only the parts that b has are looked at
+f/order(a:S,b:S,begins:I)>I{
+  xs:=parts(a)
+  ys:=parts(b)
+  n:=len(xs)
+  ?len(ys)>n{n=len(ys)}
+  ?begins>0{n=len(ys)}
+  i:=0
+  @i<n{
+    x:="0"
+    y:="0"
+    ?i<len(xs){x=get(xs,i)}
+    ?i<len(ys){y=get(ys,i)}
+    ?x!=y{
+      p:=str_split(x," ")
+      q:=str_split(y," ")
+      m:=len(p)
+      ?len(q)>m{m=len(q)}
+      /// 3.1 has 3.1a in it, when only the beginning counts
+      ?begins>0{?i==n-1{m=len(q)}}
+      j:=0
+      @j<m{
+        s:="0"
+        t:="0"
+        ?j<len(p){s=get(p,j)}
+        ?j<len(q){t=get(q,j)}
+        k:=atom(s,t)
+        ?k!=0{^k}
+        j=j+1
+      }
+    }
+    i=i+1
+  }
+  ^0
+}
+/// is version v one of those that s asks for? "*"  "1.2.*"  "=1.2"  ">=1,<2"  "1|2"
+.f/good(v:S,s:S)>B{
+  ?s=="*"{^true}
+  ?s==""{^true}
+  ?str_contains(s,"|")==true{
+    xs:=str_split(s,"|")
+    i:=0
+    @i<len(xs){
+      ?good(v,get(xs,i))==true{^true}
+      i=i+1
+    }
+    ^false
+  }
+  ?str_contains(s,",")==true{
+    xs:=str_split(s,",")
+    i:=0
+    @i<len(xs){
+      ?good(v,get(xs,i))==false{^false}
+      i=i+1
+    }
+    ^true
+  }
+  two:=str_slice(s,0,2)
+  rest:=str_slice(s,2,str_len(s))
+  ?two==">="{^order(v,loose(rest),0)>=0}
+  ?two=="<="{^order(v,loose(rest),0)<=0}
+  ?two=="=="{^order(v,rest,0)==0}
+  ?two=="!="{
+    ?str_contains(rest,"*")==true{^order(v,loose(rest),1)!=0}
+    ^order(v,rest,0)!=0
+  }
+  ?two=="~="{
+    ?order(v,rest,0)<0{^false}
+    xs:=str_split(rest,".")
+    ^order(v,str_join(list_slice(xs,0,len(xs)-1),"."),1)==0
+  }
+  one:=str_slice(s,0,1)
+  rest=str_slice(s,1,str_len(s))
+  ?one==">"{^order(v,loose(rest),0)>0}
+  ?one=="<"{^order(v,loose(rest),0)<0}
+  ?one=="="{^order(v,loose(rest),1)==0}
+  ?str_contains(s,"*")==true{^order(v,loose(s),1)==0}
+  ^order(v,s,0)==0
+}
+f/loose(s:S)>S{
+  ?str_slice(s,str_len(s)-2,str_len(s))==".*"{^str_slice(s,0,str_len(s)-2)}
+  ?str_slice(s,str_len(s)-1,str_len(s))=="*"{^str_slice(s,0,str_len(s)-1)}
+  ^s
+}
+/// "name version build" of a file "name-version-build.conda"
+f/split(file:S)>L[S]{
+  s:=str_replace(str_replace(file,".conda",""),".tar.bz2","")
+  xs:=str_split(s,"-")
+  n:=len(xs)
+  ^[str_join(list_slice(xs,0,n-2),"-"),get(xs,n-2),get(xs,n-1)]
+}
+/// the same for what a package asks for: name, version, build; "*" for what is not said
+f/asks(spec:S)>L[S]{
+  xs:=str_split(str_trim(spec)," ")
+  out:=[]
+  i:=0
+  @i<len(xs){
+    ?get(xs,i)!=""{out=push(out,get(xs,i))}
+    i=i+1
+  }
+  /// name=1.2 as people write it
+  n:=get(out,0)
+  k:=str_find(n,"=")
+  ?k>0{out=[str_slice(n,0,k),str_slice(n,k,str_len(n))]}
+  @len(out)<3{out=push(out,"*")}
+  ^out
+}
+f/fits(file:S,spec:L[S])>B{
+  p:=split(file)
+  ?get(spec,2)!="*"{?sys.matches(get(p,2),get(spec,2))==false{^false}}
+  ^good(get(p,1),get(spec,1))
+}
+
+/// ---- the list ---------------------------------------------------------------------------------------------------------
+
+f/bring(url:S,to:S)>S/io,fs{
+  ?sys.there(to)==true{^""}
+  r:=sys.mkdirs(sys.dir(to))
+  part:=str_concat(to,".part")
+  s:=web.save(url,part,60000)
+  ?s!=""{^str_join([url,s],": ")}
+  ?sys.rename(part,to)==false{^sys.why(to)}
+  ^""
+}
+/// where the SHA-256 of a name is in an index: its name, then a mark for 32 bytes. "" when it is not there
+f/shard(m:L[I],name:S)>S/io{
+  n:=str_len(name)
+  b:=ffi_mem(n+8)
+  at:=1
+  r:=ffi_put(b,0,1,160+n)
+  ?n>31{
+    r=ffi_put(b,0,1,217)
+    r=ffi_put(b,1,1,n)
+    at=2
+  }
+  r=c("memcpy",[b+at,name,n])
+  r=ffi_put(b,at+n,1,196)
+  r=ffi_put(b,at+n+1,1,32)
+  p:=c("memmem",[get(m,0),get(m,1),b,at+n+2])
+  r=ffi_free(b)
+  ?p==0{^""}
+  ^hash.hex(p+at+n+2,32)
+}
+/// all the packages with a name: ["linux-64/file"...] and what is known of each as JSON
+f/known(ix:L[L],cache:S,name:S)>L[L]/io,fs{
+  subs:=["linux-64","noarch"]
+  files:=[]
+  about:=[]
+  i:=0
+  @i<2{
+    h:=shard(get(ix,i),name)
+    ?h!=""{
+      p:=sys.join(cache,str_join(["shards/",h],""))
+      s:=bring(str_join([base(),get(subs,i),"/",h,".msgpack.zst"],""),p)
+      ?s!=""{
+        print(str_concat("  ",s))
+        exit(1)
+      }
+      m:=pack.map(p)
+      b:=pack.bytes(3,get(m,0),get(m,1))
+      r:=pack.unmap(m)
+      d:=json_parse(mem_msgpack(get(b,0),get(b,1)))
+      r=ffi_free(get(b,0))
+      kinds:=["packages.conda","packages"]
+      j:=0
+      @j<2{
+        t:=jobs.raw([map_or(d,get(kinds,j),0)])
+        ?str_slice(t,0,1)=="{"{
+          e:=json_parse(t)
+          ks:=keys(e)
+          k:=0
+          @k<len(ks){
+            files=push(files,str_join([get(subs,i),get(ks,k)],"/"))
+            about=push(about,jobs.raw([map_or(e,get(ks,k),0)]))
+            k=k+1
+          }
+        }
+        j=j+1
+      }
+    }
+    i=i+1
+  }
+  ^[files,about]
+}
+
+/// ---- which ones ----------------------------------------------------------------------------------------------------------
+
+f/index(xs:L[S],s:S)>I{
+  i:=0
+  @i<len(xs){
+    ?get(xs,i)==s{^i}
+    i=i+1
+  }
+  ^0-1
+}
+/// the number after the last _ of a build
+f/build(b:S)>I{
+  xs:=str_split(b,"_")
+  s:=get(xs,len(xs)-1)
+  i:=0
+  @i<str_len(s){
+    ?str_contains("0123456789",str_slice(s,i,i+1))==false{^0}
+    i=i+1
+  }
+  ?s==""{^0}
+  ^json_parse(short(s))
+}
+/// is a better than b?
+f/better(a:S,b:S)>B{
+  x:=split(a)
+  y:=split(b)
+  k:=0
+  ?get(x,1)!=get(y,1){k=order(get(x,1),get(y,1),0)}
+  ?k!=0{^k>0}
+  n:=build(get(x,2))
+  m:=build(get(y,2))
+  ?n!=m{^n>m}
+  ^a>b
+}
+/// one that is right for all of specs and is not in out; "" without one
+f/best(files:L[S],specs:L[S],out:L[S])>S{
+  s:=""
+  i:=0
+  qs:=[]
+  @i<len(specs){
+    qs=push(qs,asks(get(specs,i)))
+    i=i+1
+  }
+  i=0
+  @i<len(files){
+    f:=get(files,i)
+    ok:=true
+    ?s!=""{ok=better(f,s)}
+    ?ok==true{?index(out,f)>=0{ok=false}}
+    j:=0
+    @j<len(qs){
+      ?ok==true{ok=fits(f,get(qs,j))}
+      j=j+1
+    }
+    ?ok==true{s=f}
+    i=i+1
+  }
+  ^s
+}
+/// what this computer gives: __glibc and others
+f/given(spec:L[S],libc:S)>B{
+  n:=get(spec,0)
+  ?n=="__glibc"{^good(libc,get(spec,1))}
+  ?n=="__linux"{^true}
+  ?n=="__unix"{^true}
+  ^n=="__archspec"
+}
+/// the version of the C library of this computer, as its own file says it: "" when there is none
+f/system_libc()>S/io{
+  %p~["/lib/x86_64-linux-gnu/libc.so.6","/lib64/libc.so.6","/usr/lib/libc.so.6","/lib/aarch64-linux-gnu/libc.so.6"]{
+    ?sys.there(p){
+      b:=sys.all(p)
+      at:=c("memmem",[get(b,0),get(b,1),"release version ",16])
+      v:=""
+      ?at!=0{v=get(str_split(ffi_str(at+16),".\n"),0)}
+      free:=c("free",[get(b,0)])
+      ?str_len(v)>0 and str_len(v)<9{^v}
+    }
+  }
+  ^""
+}
+/// [files] that go together, or ["", why]
+f/choose(ix:L[L],cache:S,roots:L[S])>L[S]/io,fs{
+  libc:=system_libc()
+  /// what is known by now of each name
+  seen:=[]
+  files:=[]
+  about:=[]
+  /// what did not go together before: packages that are out, and specs for names
+  out:=[]
+  noted:=[]
+  turn:=0
+  @turn<200{
+    turn=turn+1
+    todo:=roots
+    from:=[]
+    i:=0
+    @i<len(roots){
+      from=push(from,"")
+      i=i+1
+    }
+    names:=[]
+    chosen:=[]
+    again:=false
+    at:=0
+    @at<len(todo){
+      spec:=get(todo,at)
+      q:=asks(spec)
+      n:=get(q,0)
+      k:=index(names,n)
+      ?again==true{at=len(todo)}:{
+        ?str_slice(n,0,2)=="__"{
+          ?given(q,libc)==false{
+            ?get(from,at)==""{^["",str_concat("this computer has not ",spec)]}
+            out=push(out,get(from,at))
+            again=true
+          }
+        }:{
+          ?k>=0{
+            ?fits(get(chosen,k),q)==false{
+              /// next time this one is chosen with both in mind; when that was done already, who asks for it is out
+              ?index(noted,spec)<0{noted=push(noted,spec)}:{out=push(out,get(from,at))}
+              again=true
+            }
+          }:{
+            w:=index(seen,n)
+            ?w<0{
+              m:=known(ix,cache,n)
+              w=len(seen)
+              seen=push(seen,n)
+              files=push(files,get(m,0))
+              about=push(about,get(m,1))
+            }
+            want:=[spec]
+            j:=0
+            @j<len(noted){
+              ?get(asks(get(noted,j)),0)==n{want=push(want,get(noted,j))}
+              j=j+1
+            }
+            f:=best(get(files,w),want,out)
+            ?f==""{?len(want)>1{f=best(get(files,w),[spec],out)}}
+            ?f==""{
+              ?get(from,at)==""{^["",str_concat("there is no package for ",spec)]}
+              out=push(out,get(from,at))
+              again=true
+            }:{
+              names=push(names,n)
+              chosen=push(chosen,f)
+              d:=json_parse(get(get(about,w),index(get(files,w),f)))
+              ds:=jobs.items(d,"depends")
+              j=0
+              @j<len(ds){
+                todo=push(todo,get(ds,j))
+                from=push(from,f)
+                j=j+1
+              }
+            }
+          }
+        }
+      }
+      at=at+1
+    }
+    ?again==false{
+      /// with each its SHA-256
+      i=0
+      done:=[]
+      @i<len(chosen){
+        w:=index(seen,get(names,i))
+        d:=json_parse(get(get(about,w),index(get(files,w),get(chosen,i))))
+        done=push(done,str_join([get(chosen,i),jobs.field(d,"sha256",""),jobs.field(d,"noarch","")]," "))
+        i=i+1
+      }
+      ^done
+    }
+  }
+  ^["","no packages were found that go together"]
+}
+
+/// ---- in their folder ---------------------------------------------------------------------------------------------------------
+
+/// packages are made for a folder with a very long name; ours takes its place
+f/rename_text(p:S,old:S,new:S)>S/io,fs{
+  s:=read_file(p)
+  t:=str_replace(s,old,new)
+  ?t!=s{
+    k:=get(sys.look(p,true),3)
+    r:=sys.unlink(p)
+    w:=write_file(p,t)
+    m:=c("chmod",[p,k])
+  }
+  ^""
+}
+/// in a program: what comes after our name moves up to it, and zeros fill what is left
+f/rename_bytes(p:S,old:S,new:S)>S/io{
+  size:=get(sys.look(p,true),1)
+  fd:=ffi_int(ffi_sym(0,"open"),[p,2])
+  ?fd<0{^sys.why(p)}
+  at:=c("mmap",[0,size,3,1,fd,0])
+  r:=sys.close(fd)
+  ?at==0-1{^sys.why(p)}
+  n:=str_len(old)
+  m:=str_len(new)
+  from:=at
+  @from>0{
+    k:=c("memmem",[from,at+size-from,old,n])
+    ?k==0{from=0}:{
+      e:=c("memchr",[k,0,at+size-k])
+      ?e==0{from=0}:{
+        rest:=e-k-n
+        r=c("memcpy",[k,new,m])
+        r=c("memmove",[k+m,k+n,rest])
+        r=c("memset",[k+m+rest,0,n-m])
+        /// the same text may have it again
+        from=k+m
+      }
+    }
+  }
+  r=c("munmap",[at,size])
+  ^""
+}
+f/install(file:S,dir:S)>S/io,fs{
+  s:=""
+  ?str_contains(file,".tar.bz2")==true{s=pack.open(file,dir,[],0)}:{
+    m:=pack.map(file)
+    xs:=pack.list(get(m,0),get(m,1))
+    ?len(xs)==0{s="it is damaged"}
+    i:=0
+    @i<len(xs){
+      x:=get(xs,i)
+      ?str_contains(get(x,0),".tar.zst")==true{?s==""{s=pack.from_memory(json_parse(get(x,1)),json_parse(get(x,2)),dir,[],0)}}
+      i=i+1
+    }
+    r:=pack.unmap(m)
+  }
+  ?s!=""{^str_join([file,s],": ")}
+  /// what has the name of the folder in it
+  p:=sys.join(dir,"info/paths.json")
+  ?file_exists(p)==true{
+    xs:=jobs.items(json_parse(read_file(p)),"paths")
+    i:=0
+    @i<len(xs){
+      old:=jobs.field(get(xs,i),"prefix_placeholder","")
+      ?old!=""{
+        f:=sys.join(dir,jobs.field(get(xs,i),"_path",""))
+        ?str_len(dir)>str_len(old){^str_concat("the name of the folder is too long: ",dir)}
+        ?jobs.field(get(xs,i),"file_mode","text")=="binary"{s=rename_bytes(f,old,dir)}:{s=rename_text(f,old,dir)}
+        ?s!=""{^s}
+      }
+      i=i+1
+    }
+  }
+  ok:=sys.remove_tree(sys.join(dir,"info"))
+  ^""
+}
+.f/into(dir:S,cache:S,roots:L[S])>S/io,fs{
+  r:=sys.mkdirs(dir)
+  r=sys.mkdirs(cache)
+  subs:=["linux-64","noarch"]
+  ix:=[]
+  i:=0
+  @i<2{
+    /// the index changes many times a day: a new one each time
+    p:=sys.join(cache,str_concat(get(subs,i),".index"))
+    gone:=sys.unlink(p)
+    s:=bring(str_join([base(),get(subs,i),"/repodata_shards.msgpack.zst"],""),p)
+    ?s!=""{^s}
+    m:=pack.map(p)
+    b:=pack.bytes(3,get(m,0),get(m,1))
+    r=pack.unmap(m)
+    ?get(b,0)==0{^str_concat(p," is damaged")}
+    ix=push(ix,b)
+    i=i+1
+  }
+  xs:=choose(ix,cache,roots)
+  ?len(xs)==2{?get(xs,0)==""{^get(xs,1)}}
+  print(str_join([" ",str_int(len(xs)),"packages for",str_join(roots," ")]," "))
+  whole:=sys.full(dir)
+  i=0
+  @i<len(xs){
+    one:=str_split(get(xs,i)," ")
+    file:=get(one,0)
+    /// "generic" only has to be opened; those of Python need more
+    ?get(one,2)!=""{?get(one,2)!="generic"{^str_concat("a package that needs more than being opened: ",file)}}
+    p:=sys.join(cache,str_concat("pkgs/",sys.base(file)))
+    s:=bring(str_concat(base(),file),p)
+    ?s!=""{^s}
+    m:=pack.map(p)
+    h:=hash.of(256,get(m,0),get(m,1))
+    sum:=hash.hex(h,32)
+    r=ffi_free(h)
+    r=pack.unmap(m)
+    ?sum!=get(one,1){
+      gone:=sys.unlink(p)
+      ^str_concat("it is not what the list says (SHA-256): ",file)
+    }
+    s=install(p,whole)
+    ?s!=""{^s}
+    i=i+1
+  }
+  ^""
+}

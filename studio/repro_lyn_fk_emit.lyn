@@ -1,5 +1,5 @@
 m/repro_lyn_fk_emit
-i/lattice
+i/ide
 i/zcore
 i/createform
 
@@ -11,7 +11,7 @@ i/createform
 /// the result depends on how much has been allocated before the call, not on the program logic.
 f/main()>U/io{
   tr := "0|d|app|app|1|\n1|s|public|app.public|1|\n2|t|users|app.public.users|0|\n2|t|orders|app.public.orders|0|\n1|s|other|app.other|0|\n0|d|zed|zed|0|"
-  tc := lattice.collapse_others(tr, 3)
+  tc := ide.collapse_others(tr, 3)
   tr2 := "0|d|app|app|1|\n1|s|public|app.public|1|\n2|t|users|app.public.users|0|\n1|s|other|app.other|1|\n2|t|logs|app.other.logs|0|"
   ?zcore.explain_boxes("x")=="run Explain first: the grid is empty"{ print("box2 ok") }
   cf := createform.emit("postgres", 0, "orders\npublic\n\n", "", "0000000", 0, "id|bigint|1|1|1|0||\nuser_id|bigint|1|0|0|0||public.users(id)")

@@ -1,0 +1,168 @@
+m/e2e_tls
+i/e2e_kit
+i/lab
+i/lab_certs
+i/pg
+i/my
+i/proc
+i/sys
+
+/// The options tls=, ca=, cert= and key= against real servers of its own, started here with every check on:
+/// they only take certificates signed by the test authority.
+///   lyn --eval studio/e2e_tls.lyn [pg my ch mongo ms]        needs the programs of studio/lab.lyn
+
+f/line(name:S,d:S,at:I,db:S,user:S,pw:S,opts:S)>S{
+  host:="localhost"
+  ?d=="mysql"{host="127.0.0.1"}
+  ^str_join([name,"|",d,"|",host,"|",str_int(at),"|",db,"|",user,"|",pw,"||",opts],"")
+}
+f/refuses(who:S,c:S,what:S,q:S)>B/io,fs{
+  r:=e2e_kit.use(c)
+  o:=e2e_kit.sql(q)
+  ok:=e2e_kit.check(who,what,e2e_kit.refused(o))
+  r=e2e_kit.note(ok,o)
+  ^ok
+}
+/// want "" is any text that is not empty
+f/gives(who:S,c:S,what:S,q:S,k:S,want:S)>B/io,fs{
+  r:=e2e_kit.use(c)
+  o:=e2e_kit.sql(q)
+  v:=e2e_kit.value(o,k)
+  good:=v==want
+  ?want==""{good=v!=""}
+  ok:=e2e_kit.check(who,what,good)
+  r=e2e_kit.note(ok,o)
+  ^ok
+}
+f/skipped(who:S,why:S)>I/io{
+  print(str_join(["TLS ",who," SKIPPED: ",why],""))
+  ?len(args())>0{x:=e2e_kit.check(who,"server_is_up",false)}
+  ^0
+}
+/// what each connection carries: the authority, and a certificate that is good or signed by somebody else
+f/opts(mode:S,ca:S,mine:S)>S/io,fs{
+  s:=str_concat("tls=",mode)
+  c:=lab.certs()
+  ?ca=="good"{s=str_join([s,";ca=",c,"/ca.pem"],"")}
+  ?ca=="rogue"{s=str_join([s,";ca=",e2e_kit.at("rogue_ca.pem")],"")}
+  ?mine!=""{s=str_join([s,";cert=",e2e_kit.at(mine),".crt;key=",e2e_kit.at(mine),".key"],"")}
+  ^s
+}
+f/postgres()>I/io,fs{
+  at:=25442
+  dir:=e2e_kit.at("pg")
+  s:=lab.pg_start(dir,at,"ssl_ca_file = 'root.crt'\n","local all all trust\nhostssl all zapclient 127.0.0.1/32 cert clientcert=verify-full\nhostssl all zap 127.0.0.1/32 trust\nhost all all 127.0.0.1/32 reject\n")
+  ?s!=""{^skipped("pg",s)}
+  a:=pg.run(["","postgres","127.0.0.1",str_int(at),"postgres","zap","","","tls=require"],"CREATE USER zapclient")
+  a=pg.run(["","postgres","127.0.0.1",str_int(at),"postgres","zap","","","tls=require"],"CREATE DATABASE e2e OWNER zapclient")
+  d:="postgres"
+  f:="verify-full"
+  r:=e2e_kit.conns([line("a",d,at,"e2e","zap","",opts(f,"","")),line("b",d,at,"e2e","zap","",opts(f,"good","")),line("c",d,at,"e2e","zap","",opts(f,"rogue","")),line("d",d,at,"e2e","zapclient","",opts(f,"good","")),line("e",d,at,"e2e","zapclient","",opts(f,"good","client")),line("f",d,at,"e2e","zapclient","",opts(f,"good","rogue"))])
+  q:="SELECT ssl, client_dn FROM pg_stat_ssl WHERE pid = pg_backend_pid()"
+  x:=refuses("pg","a","verify_full_rejects_unknown_ca","SELECT 1")
+  x=gives("pg","b","verify_full_with_ca_option",q,"ssl","true")
+  x=refuses("pg","c","verify_full_rejects_wrong_ca_option","SELECT 1")
+  x=refuses("pg","d","client_cert_required","SELECT 1")
+  x=gives("pg","e","client_cert_accepted",q,"client_dn","/CN=zapclient")
+  x=refuses("pg","f","client_cert_from_rogue_ca_rejected","SELECT 1")
+  ^lab.pg_stop(dir)
+}
+f/mysql()>I/io,fs{
+  at:=23316
+  dir:=e2e_kit.at("my")
+  c:=lab.certs()
+  s:=lab.my_start(dir,at,[str_join(["--ssl-ca=",c,"/ca.pem"],""),str_join(["--ssl-cert=",c,"/srv.crt"],""),str_join(["--ssl-key=",c,"/srv.key"],"")])
+  ?s!=""{^skipped("my",s)}
+  a:=my.run(["","mysql","127.0.0.1",str_int(at),"","root","","",""],"CREATE DATABASE e2e; CREATE USER 'zapx'@'%' REQUIRE X509; CREATE USER 'zapp'@'%'; GRANT ALL ON e2e.* TO 'zapx'@'%'; GRANT ALL ON e2e.* TO 'zapp'@'%'")
+  d:="mysql"
+  v:="verify-ca"
+  r:=e2e_kit.conns([line("a",d,at,"e2e","zapp","",opts(v,"","")),line("b",d,at,"e2e","zapp","",opts(v,"good","")),line("c",d,at,"e2e","zapp","",opts("verify-full","good","")),line("d",d,at,"e2e","zapx","",opts(v,"good","")),line("e",d,at,"e2e","zapx","",opts(v,"good","client")),line("f",d,at,"e2e","zapx","",opts(v,"good","rogue"))])
+  q:="SHOW SESSION STATUS LIKE 'Ssl_cipher'"
+  x:=refuses("my","a","verify_ca_rejects_unknown_ca","SELECT 1")
+  x=gives("my","b","verify_ca_with_ca_option",q,"Value","")
+  x=gives("my","c","verify_identity_with_ca_option",q,"Value","")
+  x=refuses("my","d","x509_user_needs_client_cert","SELECT 1")
+  x=gives("my","e","client_cert_accepted",q,"Value","")
+  x=refuses("my","f","client_cert_from_rogue_ca_rejected","SELECT 1")
+  ^lab.my_stop(at)
+}
+f/click()>I/io,fs{
+  dir:=e2e_kit.at("ch")
+  s:=lab.ch_start(dir,[29011,29451,28134,28454],["--mysql_port=29012","--postgresql_port=29013","--interserver_http_port=29014","--openSSL.server.verificationMode=strict","--openSSL.server.loadDefaultCAFile=false"])
+  ?s!=""{^skipped("ch",s)}
+  d:="clickhouse"
+  h:="chhttp"
+  v:="verify-ca"
+  r:=e2e_kit.conns([line("b",d,29451,"default","default","",opts(v,"good","")),line("e",d,29451,"default","default","",opts(v,"good","client")),line("f",d,29451,"default","default","",opts(v,"good","rogue")),line("hb",h,28454,"default","default","",opts(v,"good","")),line("he",h,28454,"default","default","",opts(v,"good","client")),line("hf",h,28454,"default","default","",opts(v,"good","rogue")),line("ha",h,28454,"default","default","",opts(v,"","client"))])
+  q:="SELECT 'mtls' AS v"
+  x:=refuses("ch","b","native_strict_server_needs_client_cert",q)
+  x=gives("ch","e","native_client_cert_and_ca",q,"v","mtls")
+  x=refuses("ch","f","native_client_cert_from_rogue_ca_rejected",q)
+  x=refuses("ch","hb","https_strict_server_needs_client_cert",q)
+  x=gives("ch","he","https_client_cert_and_ca",q,"v","mtls")
+  x=refuses("ch","hf","https_client_cert_from_rogue_ca_rejected",q)
+  x=refuses("ch","ha","https_verify_ca_rejects_unknown_ca",q)
+  ^lab.end_all(dir)
+}
+f/mongo()>I/io,fs{
+  at:=27031
+  dir:=e2e_kit.at("mg")
+  s:=lab.mongo_start(dir,at,lab.mongo_tls(true))
+  ?s!=""{^skipped("mongo",s)}
+  d:="mongo"
+  v:="verify-ca"
+  r:=e2e_kit.conns([line("b",d,at,"e2edb","","",opts(v,"good","")),line("e",d,at,"e2edb","","",opts(v,"good","client")),line("a",d,at,"e2edb","","",opts(v,"","client")),line("f",d,at,"e2edb","","",opts(v,"good","rogue"))])
+  x:=refuses("mongo","b","server_requires_client_cert","ping")
+  x=gives("mongo","e","client_cert_and_ca_accepted","ping","pong","PONG")
+  x=refuses("mongo","a","verify_ca_rejects_unknown_ca","ping")
+  x=refuses("mongo","f","client_cert_from_rogue_ca_rejected","ping")
+  ^lab.end_all(dir)
+}
+/// SQL Server: only who signed the server; its first start takes minutes, so what it makes is kept
+f/mssql()>I/io,fs{
+  at:=21533
+  m:=sys.join(lab.home(),"mssql")
+  ?file_exists(sys.join(m,"x/opt/mssql/bin/sqlservr"))==false{^skipped("ms","no SQL Server (lab.lyn get mssql)")}
+  dir:=e2e_kit.at("ms")
+  kept:=sys.join(m,"tlsdata")
+  ok:=true
+  ?sys.is_dir(kept)==true{ok=sys.copy_tree(kept,dir)}:{r0:=sys.mkdirs(dir)}
+  c:=lab.certs()
+  ok=sys.copy_file(sys.join(c,"srv.crt"),sys.join(dir,"srv.crt"))
+  ok=sys.copy_file(sys.join(c,"srv.key"),sys.join(dir,"srv.key"))
+  done:=write_file(sys.join(dir,"mssql.conf"),str_join(["[telemetry]\ncustomerfeedback = false\n\n[memory]\nmemorylimitmb = 3072\n\n[network]\ntcpport = ",str_int(at),"\ntlscert = /var/opt/mssql/srv.crt\ntlskey = /var/opt/mssql/srv.key\ntlsprotocols = 1.2\nforceencryption = 1\n"],""))
+  pid:=lab.leave("mssqltls",[sys.full("/proc/self/exe"),"--eval",sys.join(lab.here(),"lab.lyn"),"mssql_run",m],[str_concat("ZAP_MSSQL_DATA=",dir),str_concat("ZAP_MSSQL_PORT=",str_int(at))])
+  ?lab.wait_port(at,700)==false{^skipped("ms","the first start did not end")}
+  r:=sys.sleep_ms(5000)
+  d:="mssql"
+  f:="verify-full"
+  pw:="Zap_Str0ng!pw"
+  r=e2e_kit.conns([line("a",d,at,"","sa",pw,opts(f,"","")),line("b",d,at,"","sa",pw,opts(f,"good","")),line("c",d,at,"","sa",pw,opts(f,"rogue",""))])
+  x:=refuses("ms","a","verify_rejects_unknown_ca","SELECT 1 AS v")
+  x=gives("ms","b","verify_with_ca_option_encrypted","SELECT encrypt_option AS e FROM sys.dm_exec_connections WHERE session_id = @@SPID","e","TRUE")
+  x=refuses("ms","c","verify_rejects_wrong_ca_option","SELECT 1 AS v")
+  r=proc.stop(pid)
+  r=sys.sleep_ms(15000)
+  ?sys.is_dir(kept)==false{ok=sys.copy_tree(dir,kept)}
+  ^0
+}
+f/main()>U/io,fs{
+  d:=e2e_kit.start("TLS")
+  c:=lab.certs()
+  r:=lab_certs.issue(d,"client","zapclient","client",sys.join(c,"ca"))
+  r=lab_certs.authority(d,"rogue_ca","rogue-ca")
+  r=lab_certs.issue(d,"rogue","zapclient","client",sys.join(d,"rogue_ca"))
+  xs:=e2e_kit.wants("pg my ch mongo ms")
+  i:=0
+  @i<len(xs){
+    w:=get(xs,i)
+    ?w=="pg"{r=postgres()}
+    ?w=="my"{r=mysql()}
+    ?w=="ch"{r=click()}
+    ?w=="mongo"{r=mongo()}
+    ?w=="ms"{r=mssql()}
+    i=i+1
+  }
+  r=sys.sleep_ms(1000)
+  e2e_kit.finish()
+}

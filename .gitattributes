@@ -18,4 +18,4 @@ Cargo.lock linguist-vendored=true
 *.lyn linguist-documentation=false
 
 # SQL packs are supporting data, not the product language
-app/ide_db/**/*.sql linguist-detectable=false
+studio/*.sql linguist-detectable=false
