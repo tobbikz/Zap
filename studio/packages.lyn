@@ -12,7 +12,7 @@ i/web
 /// The newest versions that go together are looked for in a simple way: when two do not, it is noted and all starts again.
 
 f/base()>S{^"https://conda.anaconda.org/conda-forge/"}
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 
 /// ---- versions ---------------------------------------------------------------------------------------------------
 
@@ -199,7 +199,7 @@ f/fits(file:S,spec:L[S])>B{
 
 /// ---- the list ---------------------------------------------------------------------------------------------------------
 
-f/bring(url:S,to:S)>S/io,fs{
+f/bring(url:S,to:S)>S/io,fs,net{
   ?sys.there(to)==true{^""}
   r:=sys.mkdirs(sys.dir(to))
   part:=str_concat(to,".part")
@@ -228,7 +228,7 @@ f/shard(m:L[I],name:S)>S/io{
   ^hash.hex(p+at+n+2,32)
 }
 /// all the packages with a name: ["linux-64/file"...] and what is known of each as JSON
-f/known(ix:L[L],cache:S,name:S)>L[L]/io,fs{
+f/known(ix:L[L],cache:S,name:S)>L[L]/io,fs,net{
   subs:=["linux-64","noarch"]
   files:=[]
   about:=[]
@@ -351,7 +351,7 @@ f/system_libc()>S/io{
   ^""
 }
 /// [files] that go together, or ["", why]
-f/choose(ix:L[L],cache:S,roots:L[S])>L[S]/io,fs{
+f/choose(ix:L[L],cache:S,roots:L[S])>L[S]/io,fs,net{
   libc:=system_libc()
   /// what is known by now of each name
   seen:=[]
@@ -462,7 +462,7 @@ f/rename_text(p:S,old:S,new:S)>S/io,fs{
   ^""
 }
 /// in a program: what comes after our name moves up to it, and zeros fill what is left
-f/rename_bytes(p:S,old:S,new:S)>S/io{
+f/rename_bytes(p:S,old:S,new:S)>S/io,ffi{
   size:=get(sys.look(p,true),1)
   fd:=ffi_int(ffi_sym(0,"open"),[p,2])
   ?fd<0{^sys.why(p)}
@@ -523,7 +523,7 @@ f/install(file:S,dir:S)>S/io,fs{
   ok:=sys.remove_tree(sys.join(dir,"info"))
   ^""
 }
-.f/into(dir:S,cache:S,roots:L[S])>S/io,fs{
+.f/into(dir:S,cache:S,roots:L[S])>S/io,fs,net{
   r:=sys.mkdirs(dir)
   r=sys.mkdirs(cache)
   subs:=["linux-64","noarch"]

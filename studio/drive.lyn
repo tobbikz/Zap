@@ -46,7 +46,7 @@ i/my
   ^r
 }
 /// write so that a reader sees the old text or the new one, and only its owner can
-.f/put_private(path:S,s:S)>B/io,fs{
+.f/put_private(path:S,s:S)>B/io,fs,ffi{
   t:=str_concat(path,".new")
   r:=sys.mkdirs(sys.folder(path))
   r=ffi_int(ffi_sym(0,"unlink"),[t])
@@ -59,7 +59,7 @@ i/my
   ?n!=str_len(s){^false}
   ^sys.rename(t,path)
 }
-.f/hash(s:S)>I/io{
+.f/hash(s:S)>I/io,ffi{
   b:=ffi_call(ffi_sym(0,"strdup"),[s])
   h:=5381
   i:=0
@@ -73,7 +73,7 @@ i/my
   ^h
 }
 /// the folder of these files: ZAP_ROOT, or where the program that runs is
-.f/here()>S/io,fs{
+.f/here()>S/io,fs,ffi{
   r:=env_get("ZAP_ROOT")
   ?r!=""{^sys.join(r,"studio")}
   f:=ffi_int(ffi_sym(0,"open"),["/proc/self/cmdline",0])
@@ -137,7 +137,7 @@ i/my
   }
   ^""
 }
-f/set(name:S,v:S)>I/io{
+f/set(name:S,v:S)>I/io,ffi{
   ?v==""{^ffi_call(ffi_sym(0,"unsetenv"),[name])}
   ^ffi_call(ffi_sym(0,"setenv"),[name,v,1])
 }
@@ -204,7 +204,7 @@ f/pick(v:S,other:S)>S{
   ^list_set(list_set(c,2,"127.0.0.1"),3,mine)
 }
 /// the drivers whose protocol we speak ourselves: [ended, what it says]. w as in engines.lyn, sql with a text
-.f/engine(c:L[S],w:S,x:S)>L[S]/io,fs{
+.f/engine(c:L[S],w:S,x:S)>L[S]/io,fs,net{
   ?w=="sql"{^engines.run(c,w,code(unmarked(x)))}
   ^engines.run(c,w,x)
 }
@@ -340,7 +340,7 @@ f/in_tx(c:L[S],q:S)>S/io,fs{
   ?starts(o,["ERROR","FATAL","error:"])==true{^wrong(o)}
   ^wrap_json(o)
 }
-.f/query(c:L[S],q:S)>S/io,fs{
+.f/query(c:L[S],q:S)>S/io,fs,net{
   d:=get(c,1)
   ?d=="lattice"{^lattice(c,["--kind","zap.sql","--sql",q])}
   ?file_exists(tx_file())==true{^in_tx(c,q)}
@@ -376,7 +376,7 @@ f/in_tx(c:L[S],q:S)>S/io,fs{
   }
   ^wrong(str_concat("unknown driver ",d))
 }
-.f/hello(c:L[S])>S/io,fs{
+.f/hello(c:L[S])>S/io,fs,net{
   d:=get(c,1)
   ?d=="lattice"{^lattice(c,["--kind","chat.ping"])}
   q:="SELECT 1 AS ok"
@@ -400,7 +400,7 @@ f/in_tx(c:L[S],q:S)>S/io,fs{
 /// the rows of an answer; none when it is an error
 .f/rows(s:S)>L{^jobs.items(under(object(first(s)),"result"),"result")}
 /// first value of every row
-.f/column(c:L[S],q:S)>L[S]/io,fs{
+.f/column(c:L[S],q:S)>L[S]/io,fs,net{
   xs:=rows(query(c,q))
   out:=[]
   i:=0
@@ -411,7 +411,7 @@ f/in_tx(c:L[S],q:S)>S/io,fs{
   ^out
 }
 /// name|type of every row
-f/pairs(c:L[S],q:S)>L[S]/io,fs{
+f/pairs(c:L[S],q:S)>L[S]/io,fs,net{
   xs:=rows(query(c,q))
   out:=[]
   i:=0
@@ -445,7 +445,7 @@ f/no_sys(xs:L[S],hide:S)>L[S]/io,fs{
   }
   ^out
 }
-f/names(c:L[S],k:S,q:S)>L[S]/io,fs{
+f/names(c:L[S],k:S,q:S)>L[S]/io,fs,net{
   s:=query(c,q)
   m:=under(object(first(s)),"result")
   xs:=jobs.items(m,k)
@@ -462,12 +462,12 @@ f/names(c:L[S],k:S,q:S)>L[S]/io,fs{
   }
   ^out
 }
-f/ask_engine(c:L[S],w:S,x:S)>L[S]/io,fs{
+f/ask_engine(c:L[S],w:S,x:S)>L[S]/io,fs,net{
   a:=engine(c,w,x)
   ?get(a,0)!="0"{^[]}
   ^lines(get(a,1))
 }
-.f/dbs(c:L[S])>L[S]/io,fs{
+.f/dbs(c:L[S])>L[S]/io,fs,net{
   d:=get(c,1)
   ?d=="lattice"{^names(c,"databases","SHOW DATABASES;")}
   ?d=="sqlite"{^["main"]}
@@ -477,7 +477,7 @@ f/ask_engine(c:L[S],w:S,x:S)>L[S]/io,fs{
   ?d=="clickhouse"{^no_sys(column(c,"SHOW DATABASES"),"system information_schema")}
   ^ask_engine(c,"dbs","")
 }
-.f/schemas(c:L[S],db:S)>L[S]/io,fs{
+.f/schemas(c:L[S],db:S)>L[S]/io,fs,net{
   d:=get(c,1)
   ?d=="lattice"{^names(c,"schemas",str_join(["SHOW SCHEMAS FROM ",db,";"],""))}
   ?d=="sqlite"{^["main"]}
@@ -488,7 +488,7 @@ f/ask_engine(c:L[S],w:S,x:S)>L[S]/io,fs{
   ^ask_engine(c,"schemas",db)
 }
 f/filled(q:S,a:S,b:S)>S{^str_replace(str_replace(q,"@s",sq(a)),"@t",sq(b))}
-.f/tables(c:L[S],at:S)>L[S]/io,fs{
+.f/tables(c:L[S],at:S)>L[S]/io,fs,net{
   d:=get(c,1)
   s:=get(path(at),2)
   ?d=="lattice"{^names(c,"tables",str_join(["SHOW TABLES FROM ",at,";"],""))}
@@ -507,7 +507,7 @@ f/filled(q:S,a:S,b:S)>S{^str_replace(str_replace(q,"@s",sq(a)),"@t",sq(b))}
   ?d=="clickhouse"{^column(c,filled("SELECT name FROM system.tables WHERE database='@s' ORDER BY 1",s,""))}
   ^ask_engine(c,"tables",at)
 }
-.f/views(c:L[S],at:S)>L[S]/io,fs{
+.f/views(c:L[S],at:S)>L[S]/io,fs,net{
   d:=str_join([" ",get(c,1)," "],"")
   s:=get(path(at),2)
   ?d==" sqlite "{^column(c,"SELECT name FROM sqlite_master WHERE type = 'view' ORDER BY 1")}
@@ -515,7 +515,7 @@ f/filled(q:S,a:S,b:S)>S{^str_replace(str_replace(q,"@s",sq(a)),"@t",sq(b))}
   ?str_contains(" clickhouse chhttp ",d)==true{^column(c,filled("SELECT name FROM system.tables WHERE database='@s' AND engine LIKE '%View' ORDER BY 1",s,""))}
   ^[]
 }
-.f/columns(c:L[S],at:S)>L[S]/io,fs{
+.f/columns(c:L[S],at:S)>L[S]/io,fs,net{
   d:=get(c,1)
   p:=path(at)
   s:=get(p,1)
@@ -530,7 +530,7 @@ f/filled(q:S,a:S,b:S)>S{^str_replace(str_replace(q,"@s",sq(a)),"@t",sq(b))}
   ^ask_engine(c,"columns",at)
 }
 /// foreign keys of a schema: table|column|table|column
-.f/edges(c:L[S],s:S)>L[S]/io,fs{
+.f/edges(c:L[S],s:S)>L[S]/io,fs,net{
   d:=get(c,1)
   q:=""
   ?d=="sqlite"{q="SELECT m.name AS t, f.\"from\" AS c, f.\"table\" AS rt, f.\"to\" AS rc FROM sqlite_master m, pragma_foreign_key_list(m.name) f WHERE m.type='table'"}

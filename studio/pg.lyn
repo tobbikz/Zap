@@ -13,7 +13,7 @@ i/jobs
 ///   pg.close(h)     pg.run(c,sql) does the three     pg.script(c,text) runs a file of pg_dump
 /// tls: disable, allow, prefer (the usual: encrypted when the server can), require, verify-ca, verify-full
 
-f/c0(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c0(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
 .f/opt(c:L[S],name:S)>S{
@@ -275,7 +275,7 @@ f/ask_tls(fd:I)>I/io{
   r=ffi_free(b)
   ^k
 }
-f/reach(c:L[S],secure:B,must:B)>I/io,fs{
+f/reach(c:L[S],secure:B,must:B)>I/io,fs,net{
   h:=ffi_mem(48)
   r:=c0("memset",[h,0,48])
   host:=or(get(c,2),"127.0.0.1")
@@ -315,7 +315,7 @@ f/reach(c:L[S],secure:B,must:B)>I/io,fs{
   r=p(g(h,8),40,0-1)
   ^h
 }
-.f/open(c:L[S])>I/io,fs{
+.f/open(c:L[S])>I/io,fs,net{
   t:=or(opt(c,"tls"),"prefer")
   ?t=="disable"{^reach(c,false,false)}
   ?t=="allow"{
@@ -547,7 +547,7 @@ f/collect(h:I,q:S,data:S,o:I)>L[S]/io{
   ?tell_text(h,"Q",q)==false{^["1","the server closed the connection"]}
   ^answers(h,q,"")
 }
-.f/run(c:L[S],q:S)>L[S]/io,fs{
+.f/run(c:L[S],q:S)>L[S]/io,fs,net{
   h:=open(c)
   a:=query(h,q)
   r:=close(h)
@@ -557,7 +557,7 @@ f/collect(h:I,q:S,data:S,o:I)>L[S]/io{
 /// ---- files of pg_dump -------------------------------------------------------------------------------
 
 /// what comes before each COPY goes as it is; its data after it. Stops at the first mistake
-.f/script(c:L[S],text0:S)>L[S]/io,fs{
+.f/script(c:L[S],text0:S)>L[S]/io,fs,net{
   h:=open(c)
   ?trouble(h)!=""{
     a:=["1",trouble(h)]

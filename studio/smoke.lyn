@@ -9,9 +9,9 @@ i/sys
 /// and what it says, writes and draws is checked. Needs sqlite3, git and: lyn --eval studio/lab.lyn up pg
 ///   lyn --eval studio/smoke.lyn [keep]        keep: the pictures stay
 
-f/set(k:S,v:S)>I/io{^ffi_int(ffi_sym(0,"setenv"),[k,v,1])}
+f/set(k:S,v:S)>I/io,ffi{^ffi_int(ffi_sym(0,"setenv"),[k,v,1])}
 /// a small program of ours that stands for one that is not here
-f/fake(name:S,body:S)>S/io,fs{
+f/fake(name:S,body:S)>S/io,fs,ffi{
   p:=e2e_kit.put(name,str_join(["#!",sys.full("/proc/self/exe")," --eval\nm/fake\ni/net\ni/sys\nf/main()>U/io,fs{\n",body,"\n}\n"],""))
   r:=ffi_int(ffi_sym(0,"chmod"),[p,493])
   ^p
@@ -25,11 +25,11 @@ f/git(dir:S,more:L[S])>S/io,fs{
   }
   ^get(proc.run(a,[],"",20000),1)
 }
-f/shop(q:S,db:S)>L[S]/io,fs{^pg.run(["","postgres","127.0.0.1",str_int(lab.port("pg")),db,"zap","","",""],q)}
+f/shop(q:S,db:S)>L[S]/io,fs,net{^pg.run(["","postgres","127.0.0.1",str_int(lab.port("pg")),db,"zap","","",""],q)}
 f/sqlite(q:S)>S/io,fs{^str_trim(get(proc.run(["sqlite3",env_get("ZAP_SMOKE_SQLITE"),q],[],"",20000),1))}
 
 /// where everything of the person would be: in our folder
-f/prepare(d:S)>I/io,fs{
+f/prepare(d:S)>I/io,fs,net{
   xs:=["CFG cfg","SNIPPETS snips","PLUGINS plug","AGENTS agents","SESSIONS sessions","RECENT recent","BOOKMARKS bm","KEYMAP km","SESS session","QUERIES queries","PERSONA persona.toml","RECENTT recentt","THEMES themes","OAUTH oauth","ROOT repo","SMOKE shot"]
   i:=0
   r:=0
@@ -350,7 +350,7 @@ f/after(d:S,out:S)>I/io,fs{
   ^0
 }
 /// the permissions of a file, as 600
-f/ffi_mode(p:S)>S/io{
+f/ffi_mode(p:S)>S/io,ffi{
   b:=ffi_mem(256)
   r:=ffi_int(ffi_sym(0,"stat"),[p,b])
   m:=ffi_get(b,24,4)
@@ -371,7 +371,7 @@ f/options()>I/io,fs{
   x=e2e_kit.check("options","role_usual",e2e_kit.db(["conn_role"])=="admin")
   ^0
 }
-f/main()>U/io,fs{
+f/main()>U/io,fs,net{
   ?lab.open_port(lab.port("pg"))==false{
     print("SMOKE needs PostgreSQL: lyn --eval studio/lab.lyn up pg")
     exit(2)

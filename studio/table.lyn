@@ -255,7 +255,7 @@ f/list(d:S)>L[S]{
   ^[]
 }
 /// the whole panel, or a part of it: "" all, "ddl" only the DDL, "props" down to the columns
-.f/panel(c:L[S],at:S,part:S)>S/io,fs{
+.f/panel(c:L[S],at:S,part:S)>S/io,fs,net{
   d:=get(c,1)
   p:=drive.path(at)
   s:=get(p,1)

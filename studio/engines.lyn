@@ -100,7 +100,7 @@ f/firsts(a:L[S])>L[S]{
 /// ---- connections ----------------------------------------------------------------------------
 
 /// [fd, fd, process]. With TLS a process of ours sits between: std/tls.lyn
-f/open(c:L[S],host:S,at:S,secure:B)>L[I]/io,fs{
+f/open(c:L[S],host:S,at:S,secure:B)>L[I]/io,fs,net{
   fd:=net.dial(host,json_parse(at),20000)
   ?fd<0{^[fd,fd,0]}
   ?secure==false{^[fd,fd,0]}
@@ -149,7 +149,7 @@ f/base(c:L[S],usual:S,safe:S)>S{
   ?opt(c,"tls")=="disable"{how="http"}
   ^str_join([how,"://",h,":",p],"")
 }
-f/web(c:L[S],method:S,url:S,heads:L[S],body:S)>L[S]/io,fs{
+f/web(c:L[S],method:S,url:S,heads:L[S],body:S)>L[S]/io,fs,net{
   a:=http.address(url)
   o:=open(c,get(a,1),get(a,2),get(a,0)=="https")
   s:=up(o)
@@ -173,7 +173,7 @@ f/ok2(a:L[S])>B{^str_slice(get(a,0),0,1)=="2"}
 
 /// ---- ClickHouse over HTTP ---------------------------------------------------------------------
 
-f/ch_sql(c:L[S],q:S)>L[S]/io,fs{
+f/ch_sql(c:L[S],q:S)>L[S]/io,fs,net{
   u:=str_concat(base(c,"8123","443 8443"),"/?default_format=JSONEachRow&output_format_json_quote_64bit_integers=0")
   ?get(c,4)!=""{u=str_join([u,"&database=",jobs.percent(get(c,4))],"")}
   tag:=env_get("ZAP_JOB_TAG")
@@ -191,7 +191,7 @@ f/ch_sql(c:L[S],q:S)>L[S]/io,fs{
 }
 /// a connection to the native port, as one to the port of HTTP: asked in HTTP, the server says which one it is.
 /// With tls= it is never the open one: the usual distance between 9440 and 8443
-f/in_http(c:L[S])>L[S]/io,fs{
+f/in_http(c:L[S])>L[S]/io,fs,net{
   p:=port(c,"9000")
   d:=list_set(c,3,p)
   a:=web(d,"GET",base(d,"9000","9440 8443"),[],"")
@@ -202,7 +202,7 @@ f/in_http(c:L[S])>L[S]/io,fs{
   ?k<0{^d}
   ^list_set(d,3,get(str_split(str_slice(s,k+9,str_len(s))," "),0))
 }
-f/ch(c:L[S],w:S,x:S)>L[S]/io,fs{
+f/ch(c:L[S],w:S,x:S)>L[S]/io,fs,net{
   ?w=="dbs"{^firsts(ch_sql(c,"SHOW DATABASES"))}
   ?w=="schemas"{^good(x)}
   ?w=="tables"{^firsts(ch_sql(c,str_join(["SELECT name FROM system.tables WHERE database='",quote1(last(x)),"' ORDER BY 1"],"")))}
@@ -225,7 +225,7 @@ f/typed(a:L[S],n:S,t:S)>L[S]{
 
 /// ---- Elasticsearch --------------------------------------------------------------------------------
 
-f/es_ask(c:L[S],method:S,path:S,body:S)>L[S]/io,fs{
+f/es_ask(c:L[S],method:S,path:S,body:S)>L[S]/io,fs,net{
   p:=path
   ?str_slice(p,0,1)!="/"{p=str_concat("/",p)}
   h:=[]
@@ -271,7 +271,7 @@ f/es_rows(t:S)>L[S]{
   ^rows([pairs([pair("json",jobs.raw([s]))])])
 }
 /// METHOD path and body, a body alone, or the name of an index
-f/es_sql(c:L[S],q:S)>L[S]/io,fs{
+f/es_sql(c:L[S],q:S)>L[S]/io,fs,net{
   s:=real(str_trim(q))
   k:=str_find(str_replace(s,"\n"," ")," ")
   verb:=""
@@ -320,7 +320,7 @@ f/es_fields(m:Json,pre:S)>L[S]{
   }
   ^out
 }
-f/es(c:L[S],w:S,x:S)>L[S]/io,fs{
+f/es(c:L[S],w:S,x:S)>L[S]/io,fs,net{
   ?w=="dbs"{^good(or(real(get(c,4)),"elasticsearch"))}
   ?w=="schemas"{^good("indices")}
   ?w=="tables"{
@@ -438,7 +438,7 @@ f/closed_off(q:S)>S{
   @str_slice(s,str_len(s)-1,str_len(s))==";"{s=str_trim(str_slice(s,0,str_len(s)-1))}
   ^s
 }
-f/trino_sql(c:L[S],q:S)>L[S]/io,fs{
+f/trino_sql(c:L[S],q:S)>L[S]/io,fs,net{
   h:=[str_concat("X-Trino-User: ",or(get(c,5),"zap")),"X-Trino-Source: zap-studio"]
   at:=str_split(get(c,4),".")
   ?get(at,0)!=""{h=push(h,str_concat("X-Trino-Catalog: ",get(at,0)))}
@@ -485,7 +485,7 @@ f/trino_sql(c:L[S],q:S)>L[S]/io,fs{
   ?len(cols)==0{^good("[{\"status\":\"OK\"}]")}
   ^zip(cols,[],data)
 }
-f/trino(c:L[S],w:S,x:S)>L[S]/io,fs{
+f/trino(c:L[S],w:S,x:S)>L[S]/io,fs,net{
   ?w=="dbs"{^firsts(trino_sql(c,"SHOW CATALOGS"))}
   ?w=="schemas"{^firsts(trino_sql(c,str_concat("SHOW SCHEMAS FROM ",x)))}
   ?w=="tables"{^firsts(trino_sql(c,str_concat("SHOW TABLES FROM ",x)))}
@@ -532,7 +532,7 @@ f/bq_token(c:L[S])>L[S]/io,fs{
   ?get(c,2)!=""{?str_contains(get(c,2),"googleapis.com")==false{^good("emulator")}}
   ^bad("BigQuery needs an access token: palette -> OAuth, or BIGQUERY_ACCESS_TOKEN, or gcloud auth login")
 }
-f/bq_ask(c:L[S],method:S,path:S,body:S)>L[S]/io,fs{
+f/bq_ask(c:L[S],method:S,path:S,body:S)>L[S]/io,fs,net{
   t:=bq_token(c)
   ?failed(t)==true{^t}
   h:=str_trim(get(c,2))
@@ -556,7 +556,7 @@ f/bq_ask(c:L[S],method:S,path:S,body:S)>L[S]/io,fs{
   ^good(str_trim(get(a,1)))
 }
 f/bq_project(c:L[S])>S/io{^get(str_split(or(get(c,4),env_get("BIGQUERY_PROJECT")),"."),0)}
-f/bq_sql(c:L[S],q:S)>L[S]/io,fs{
+f/bq_sql(c:L[S],q:S)>L[S]/io,fs,net{
   p:=jobs.percent(bq_project(c))
   a:=bq_ask(c,"POST",str_concat(p,"/queries"),pairs([pair("query",jobs.raw([closed_off(q)])),pair("useLegacySql","false"),pair("maxResults","500")]))
   t0:=now_ms()
@@ -609,7 +609,7 @@ f/names_in(a:L[S],k:S,ref:S,id:S)>L[S]{
   }
   ^lines(sys.sort(out,false))
 }
-f/bq(c:L[S],w:S,x:S)>L[S]/io,fs{
+f/bq(c:L[S],w:S,x:S)>L[S]/io,fs,net{
   p:=bq_project(c)
   ?p==""{^bad("BigQuery needs database=project id (or BIGQUERY_PROJECT)")}
   e:=jobs.percent(p)
@@ -640,7 +640,7 @@ f/snow_base(c:L[S])>S{
   ?str_contains(h,"snowflakecomputing.com")==true{how="https"}
   ^str_join([how,"://",h,":",p],"")
 }
-f/snow_sql(c:L[S],q:S)>L[S]/io,fs{
+f/snow_sql(c:L[S],q:S)>L[S]/io,fs,net{
   ?get(c,2)==""{^bad("Snowflake needs host = account (xy12345.eu-west-1 or xy12345.snowflakecomputing.com)")}
   t:=or(token(["SNOWFLAKE_TOKEN","SNOWFLAKE_PASSWORD"]),get(c,6))
   h:=["Content-Type: application/json","Accept: application/json","User-Agent: zap-studio"]
@@ -716,7 +716,7 @@ f/snow_names(a:L[S])>L[S]{
   }
   ^lines(out)
 }
-f/snow(c:L[S],w:S,x:S)>L[S]/io,fs{
+f/snow(c:L[S],w:S,x:S)>L[S]/io,fs,net{
   ?w=="dbs"{^snow_names(snow_sql(c,"SHOW DATABASES"))}
   ?w=="schemas"{^snow_names(snow_sql(c,str_concat("SHOW SCHEMAS IN DATABASE ",x)))}
   ?w=="tables"{
@@ -1000,7 +1000,7 @@ f/redis_do(c:L[S],o:L[I],h:I,w:S,x:S)>L[S]/io{
   ?str_slice(t,0,1)=="!"{^bad(str_slice(t,1,str_len(t)))}
   ^redis_rows(str_upper(get(a,0)),t)
 }
-f/redis(c:L[S],w:S,x:S)>L[S]/io,fs{
+f/redis(c:L[S],w:S,x:S)>L[S]/io,fs,net{
   ?w=="schemas"{^good("keys")}
   ?w=="browse"{^good(str_concat("BROWSE ",real(last(x))))}
   o:=open(c,or(get(c,2),"127.0.0.1"),port(c,"6379"),strict(c))
@@ -1014,7 +1014,7 @@ f/redis(c:L[S],w:S,x:S)>L[S]/io,fs{
 
 /// ---- MongoDB: BSON --------------------------------------------------------------------------------------------------------
 
-f/c0(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c0(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/name_at(b:I,at:I,s:S)>I/io{
   r:=c0("memcpy",[b+at,s,str_len(s)])
   r=ffi_put(b,at+str_len(s),1,0)
@@ -1571,7 +1571,7 @@ f/mongo_do(c:L[S],o:L[I],h:I,w:S,x:S)>L[S]/io{
   ^lines(out)
 }
 /// any command of MongoDB, for the tests: "name" and its value in JSON, one after another
-.f/mongo_command(c:L[S],xs:L[S])>L[S]/io,fs{
+.f/mongo_command(c:L[S],xs:L[S])>L[S]/io,fs,net{
   o:=open(c,or(get(c,2),"127.0.0.1"),port(c,"27017"),strict(c))
   ?get(o,0)<0{^bad(str_concat("connection failed: ",net.why()))}
   h:=net.reader(get(o,0),20000)
@@ -1589,7 +1589,7 @@ f/mongo_do(c:L[S],o:L[I],h:I,w:S,x:S)>L[S]/io{
   r=shut(o)
   ^a
 }
-f/mongo(c:L[S],w:S,x:S)>L[S]/io,fs{
+f/mongo(c:L[S],w:S,x:S)>L[S]/io,fs,net{
   ?w=="schemas"{^good("collections")}
   ?w=="browse"{^good(str_join(["find ",real(last(x))," {} limit 100"],""))}
   o:=open(c,or(get(c,2),"127.0.0.1"),port(c,"27017"),strict(c))
@@ -1604,7 +1604,7 @@ f/mongo(c:L[S],w:S,x:S)>L[S]/io,fs{
 /// ---- which one ------------------------------------------------------------------------------------------------------------------------
 
 /// w: sql dbs schemas tables columns browse, and dump dump_schema restore for SQL Server
-.f/run(c:L[S],w:S,x:S)>L[S]/io,fs{
+.f/run(c:L[S],w:S,x:S)>L[S]/io,fs,net{
   d:=get(c,1)
   ?d=="chhttp"{^ch(c,w,x)}
   ?d=="clickhouse"{^ch(in_http(c),w,x)}

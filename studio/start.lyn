@@ -14,7 +14,7 @@ f/or(name:S,other:S)>S/io{
   ?v!=""{^v}
   ^other
 }
-f/set(name:S,v:S)>I/io{^ffi_call(ffi_sym(0,"setenv"),[name,v,1])}
+f/set(name:S,v:S)>I/io,ffi{^ffi_call(ffi_sym(0,"setenv"),[name,v,1])}
 /// the folder of this repo: ZAP_ROOT, or the one above this file, as the command named it
 f/home()>S/io,fs{
   r:=env_get("ZAP_ROOT")
@@ -48,7 +48,7 @@ f/lattice(db:S,host:S,port:S)>I/io,fs{
   }
   ^get(p,0)
 }
-f/quiet(argv:L[S])>I/io{
+f/quiet(argv:L[S])>I/io,ffi{
   p:=proc.start(argv,[],3)
   st:=ffi_mem(8)
   r:=ffi_int(ffi_sym(0,"waitpid"),[get(p,0),st,0])
@@ -60,7 +60,7 @@ f/quiet(argv:L[S])>I/io{
 /// the programs that the interface calls all the time, each as one file that does not have to be read again. They are made
 /// beside, by a process of their own, when one is missing or older than Lyn or than any file of ours or of Lyn; until then
 /// the text is used
-f/keep(me:S,root:S)>S/io,fs{
+f/keep(me:S,root:S)>S/io,fs,ffi{
   to:=sys.join(sys.own_tmp("zap_studio"),"kept")
   r:=sys.mkdirs(to)
   new:=get(sys.look(me,true),2)

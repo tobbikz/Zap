@@ -33,7 +33,7 @@ i/kept
 /// screen block: 0 row  8 column  16 state  24 numbers of a sequence (text)  32 bytes in it
 ///   40 cells, a letter's code each  48 letter being read  56 bytes it still needs
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/g(b:I,o:I)>I/io{^ffi_get(b,o,8)}
 f/p(b:I,o:I,v:I)>I/io{^ffi_put(b,o,8,v)}
 f/keep(s:S)>I/io{^c("strdup",[s])}
@@ -791,7 +791,7 @@ f/sql_run(h:I,s:I,text0:S)>S/io,fs{
 /// ---- tunnel, Neovim --------------------------------------------------------------------------
 
 /// can a program connect to this port here?
-f/open_port(port:I)>B/io{
+f/open_port(port:I)>B/io,ffi{
   a:=ffi_mem(16)
   r:=ffi_put(a,0,2,2)
   r=ffi_put(a,2,1,port/256)
@@ -1106,7 +1106,7 @@ f/script()>S/io{
   ?r!=""{^str_concat(r,"/studio/bridge.lyn")}
   ^"studio/bridge.lyn"
 }
-f/start_apart(a:L[S])>I/io{
+f/start_apart(a:L[S])>I/io,ffi{
   pid:=ffi_int(ffi_sym(0,"fork"),[])
   ?pid==0{
     r:=c("setsid",[])

@@ -48,7 +48,7 @@ f/opts(mode:S,ca:S,mine:S)>S/io,fs{
   ?mine!=""{s=str_join([s,";cert=",e2e_kit.at(mine),".crt;key=",e2e_kit.at(mine),".key"],"")}
   ^s
 }
-f/postgres()>I/io,fs{
+f/postgres()>I/io,fs,net{
   at:=25442
   dir:=e2e_kit.at("pg")
   s:=lab.pg_start(dir,at,"ssl_ca_file = 'root.crt'\n","local all all trust\nhostssl all zapclient 127.0.0.1/32 cert clientcert=verify-full\nhostssl all zap 127.0.0.1/32 trust\nhost all all 127.0.0.1/32 reject\n")
@@ -67,7 +67,7 @@ f/postgres()>I/io,fs{
   x=refuses("pg","f","client_cert_from_rogue_ca_rejected","SELECT 1")
   ^lab.pg_stop(dir)
 }
-f/mysql()>I/io,fs{
+f/mysql()>I/io,fs,net{
   at:=23316
   dir:=e2e_kit.at("my")
   c:=lab.certs()
@@ -86,7 +86,7 @@ f/mysql()>I/io,fs{
   x=refuses("my","f","client_cert_from_rogue_ca_rejected","SELECT 1")
   ^lab.my_stop(at)
 }
-f/click()>I/io,fs{
+f/click()>I/io,fs,net{
   dir:=e2e_kit.at("ch")
   s:=lab.ch_start(dir,[29011,29451,28134,28454],["--mysql_port=29012","--postgresql_port=29013","--interserver_http_port=29014","--openSSL.server.verificationMode=strict","--openSSL.server.loadDefaultCAFile=false"])
   ?s!=""{^skipped("ch",s)}
@@ -104,7 +104,7 @@ f/click()>I/io,fs{
   x=refuses("ch","ha","https_verify_ca_rejects_unknown_ca",q)
   ^lab.end_all(dir)
 }
-f/mongo()>I/io,fs{
+f/mongo()>I/io,fs,net{
   at:=27031
   dir:=e2e_kit.at("mg")
   s:=lab.mongo_start(dir,at,lab.mongo_tls(true))
@@ -119,7 +119,7 @@ f/mongo()>I/io,fs{
   ^lab.end_all(dir)
 }
 /// SQL Server: only who signed the server; its first start takes minutes, so what it makes is kept
-f/mssql()>I/io,fs{
+f/mssql()>I/io,fs,net{
   at:=21533
   m:=sys.join(lab.home(),"mssql")
   ?file_exists(sys.join(m,"x/opt/mssql/bin/sqlservr"))==false{^skipped("ms","no SQL Server (lab.lyn get mssql)")}
@@ -146,7 +146,7 @@ f/mssql()>I/io,fs{
   ?sys.is_dir(kept)==false{ok=sys.copy_tree(dir,kept)}
   ^0
 }
-f/main()>U/io,fs{
+f/main()>U/io,fs,net{
   d:=e2e_kit.start("TLS")
   c:=lab.certs()
   r:=lab_certs.issue(d,"client","zapclient","client",sys.join(c,"ca"))

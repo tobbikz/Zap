@@ -7,7 +7,7 @@ i/sys
 /// What e2e.lyn and e2e_tls.lyn share: a folder of settings that is not the person's, Zap run as a program,
 /// and the checks. Each check prints NAME ENGINE check=ok or =FAIL.
 
-f/set(k:S,v:S)>I/io{^ffi_int(ffi_sym(0,"setenv"),[k,v,1])}
+f/set(k:S,v:S)>I/io,ffi{^ffi_int(ffi_sym(0,"setenv"),[k,v,1])}
 .f/start(name:S)>S/io{
   d:=str_join(["/tmp/zap_",name,"_",str_int(sys.pid())],"")
   r:=sys.mkdir(d)

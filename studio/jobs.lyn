@@ -258,7 +258,7 @@ f/unescape(s:S)>S{
   }
   ^0
 }
-.f/percent(s:S)>S/io{
+.f/percent(s:S)>S/io,ffi{
   b:=ffi_call(ffi_sym(0,"strdup"),[s])
   hex:="0123456789ABCDEF"
   out:=""

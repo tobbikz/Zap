@@ -475,14 +475,14 @@ f/address(w:S,schema:S,table:S)>S/io,fs{
   }
   ^""
 }
-f/webhook()>S/io,fs{
+f/webhook()>S/io,fs,net{
   u:=setting("health_webhook_url")
   ?u==""{^str_concat("health_webhook_url empty in ",persona_file())}
   r:=web.fetch("POST",u,["Content-Type: text/plain"],"zap health check fail test",15000)
   ?str_slice(get(r,0),0,1)=="2"{^"webhook POST ok"}
   ^str_join(["webhook POST failed: ",u," (",str_slice(str_join(r," "),0,120),")"],"")
 }
-f/brain(file:S)>I/io,fs{
+f/brain(file:S)>I/io,fs,net{
   q:=str_slice(str_trim(drive.text(file)),0,2000)
   ?q==""{^say("empty question")}
   xs:=[env_get("BRAIN_CLI"),"brain","rag"]
@@ -599,7 +599,7 @@ f/all(xs:L[S])>I/io{
   }
   ^0
 }
-f/run(w:S,a:L[S])>I/io,fs{
+f/run(w:S,a:L[S])>I/io,fs,ffi,net{
   x:=jobs.arg(a,1)
   y:=jobs.arg(a,2)
   r:=0
@@ -737,7 +737,7 @@ f/run(w:S,a:L[S])>I/io,fs{
   r=sys.say("tools.lyn: the commands are listed at the top of the file")
   ^2
 }
-f/main()>U/io,fs{
+f/main()>U/io,fs,net{
   a:=args()
   exit(run(jobs.arg(a,0),a))
 }

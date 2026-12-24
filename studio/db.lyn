@@ -266,7 +266,7 @@ f/commas(s:S)>L[S]{
   }
   ^push(out,str_trim(str_slice(s,from,str_len(s))))
 }
-f/order(c:L[S],file:S)>S/io,fs{
+f/order(c:L[S],file:S)>S/io,fs,net{
   s:=str_join([" ",drive.flat(read_file(file))," "],"")
   low:=str_lower(s)
   a:=word_at(low,"select",0)
@@ -409,7 +409,7 @@ f/quoted(s:S,i:I)>I{
   ^str_concat(str_join(out,""),str_slice(s,from,n))
 }
 f/audit_file()>S/io{^data("ZAP_STUDIO_AUDIT","audit.log")}
-f/note(c:L[S],q:S)>I/io,fs{
+f/note(c:L[S],q:S)>I/io,fs,ffi{
   p:=audit_file()
   r:=sys.mkdirs(sys.folder(p))
   ?get(sys.look(p,true),1)>5242880{moved:=sys.rename(p,str_concat(p,".1"))}
@@ -447,7 +447,7 @@ f/changes_schema(q:S)>B{
   }
   ^false
 }
-f/exec(c0:L[S],file:S,how:S)>S/io,fs{
+f/exec(c0:L[S],file:S,how:S)>S/io,fs,net{
   text:=read_file(file)
   t0:=now_ms()
   r:=note(c0,text)
@@ -507,13 +507,13 @@ f/job_start(file:S,how:S)>S/io,fs{
   }
   ^"running"
 }
-f/job_run(c:L[S],how:S)>I/io,fs{
+f/job_run(c:L[S],how:S)>I/io,fs,net{
   j:=job()
   t:=write_file(sys.join(j,"out.part"),str_concat(exec(c,sys.join(j,"q.sql"),how),"\n"))
   ok:=sys.rename(sys.join(j,"out.part"),sys.join(j,"out"))
   ^0
 }
-f/job_poll()>S/io,fs{
+f/job_poll()>S/io,fs,ffi{
   j:=job()
   ?file_exists(sys.join(j,"out"))==true{^"done"}
   ?file_exists(sys.join(j,"q.sql"))==false{^"none"}
@@ -527,7 +527,7 @@ f/job_poll()>S/io,fs{
   }}
   ^"running"
 }
-f/job_cancel(c0:L[S])>S/io,fs{
+f/job_cancel(c0:L[S])>S/io,fs,ffi,net{
   j:=job()
   ?file_exists(sys.join(j,"q.sql"))==false{^"nothing is running"}
   ?file_exists(sys.join(j,"out"))==true{^"query already finished"}
@@ -624,7 +624,7 @@ f/table_name(c:L[S],at:S)>S{
   ?s=="main"{^one}
   ^str_join(["\"",s,"\".",one],"")
 }
-f/primary(c:L[S],at:S)>L[S]/io,fs{
+f/primary(c:L[S],at:S)>L[S]/io,fs,net{
   d:=str_join([" ",get(c,1)," "],"")
   p:=drive.path(at)
   s:=get(p,1)
@@ -684,7 +684,7 @@ f/find_key(xs:L[L[S]],k:S)>I{
 f/change(kind:S,k:S,l:S,r:S)>S{
   ^str_join(["{\"change\":\"",kind,"\",\"key\":",jobs.raw([k]),",\"left\":",jobs.raw([l]),",\"right\":",jobs.raw([r]),"}"],"")
 }
-f/compare(c:L[S],a:S,b:S)>S/io,fs{
+f/compare(c:L[S],a:S,b:S)>S/io,fs,net{
   d:=get(c,1)
   ?str_contains(" redis mongo elasticsearch bigquery snowflake trino ",str_join([" ",d," "],""))==true{^drive.wrong("data compare is not available for this driver")}
   both:=[]
@@ -729,7 +729,7 @@ f/compare(c:L[S],a:S,b:S)>S/io,fs{
   ^drive.wrap(str_join(["[",str_join(all,","),"]"],""))
 }
 f/pins()>S/io{^drive.or("ZAP_STUDIO_PINS",sys.join(sys.folder(drive.conns()),"pins"))}
-f/fanout(q:S)>S/io,fs{
+f/fanout(q:S)>S/io,fs,net{
   names:=drive.lines(drive.text(pins()))
   ?len(names)==0{^drive.wrong("pin at least one connection (Pin in the connection dialog) for fan-out")}
   out:=[]
@@ -774,7 +774,7 @@ f/client(name:S)>S/io,fs{
   ^""
 }
 f/missing(name:S,d:S)>S{^str_join([name," not found - install the ",d," client tools (postgresql-client / sqlite3) and put them on PATH"],"")}
-f/dump(c:L[S],to:S,only:B)>S/io,fs{
+f/dump(c:L[S],to:S,only:B)>S/io,fs,net{
   d:=get(c,1)
   ?to==""{^"path required"}
   tool:=""
@@ -820,7 +820,7 @@ f/dump(c:L[S],to:S,only:B)>S/io,fs{
   ok:=sys.rename(part,to)
   ^str_join(["dumped ",what,d," database to ",to," (",str_int(get(sys.look(to,true),1))," bytes)"],"")
 }
-f/restore(c:L[S],from:S)>S/io,fs{
+f/restore(c:L[S],from:S)>S/io,fs,net{
   d:=get(c,1)
   ?from==""{^"path required"}
   ?file_exists(from)==false{^str_concat("no such file: ",from)}
@@ -848,7 +848,7 @@ f/restore(c:L[S],from:S)>S/io,fs{
 /// ---- the explorer, remembered for a while ---------------------------------------------------------------------
 
 f/type_filter()>S/io{^drive.conf("ZAP_STUDIO_TYPEF","typefilter")}
-f/tables_shown(c:L[S],at:S)>L[S]/io,fs{
+f/tables_shown(c:L[S],at:S)>L[S]/io,fs,net{
   w:=file_text(type_filter())
   ?w=="views"{^drive.views(c,at)}
   xs:=drive.tables(c,at)
@@ -862,13 +862,13 @@ f/tables_shown(c:L[S],at:S)>L[S]/io,fs{
   }
   ^out
 }
-f/ask(c0:L[S],kind:S,at:S)>L[S]/io,fs{
+f/ask(c0:L[S],kind:S,at:S)>L[S]/io,fs,net{
   c:=drive.tunnel(c0)
   ?kind=="schemas"{^drive.schemas(c,at)}
   ?kind=="tables"{^tables_shown(c,at)}
   ^drive.columns(c,at)
 }
-f/cached(c:L[S],kind:S,at:S)>L[S]/io,fs{
+f/cached(c:L[S],kind:S,at:S)>L[S]/io,fs,net{
   ttl:=json_parse(drive.or("ZAP_STUDIO_CACHE_TTL","300"))
   k:=str_join([drive.active(),get(c,1),get(c,7),get(c,4),at,file_text(type_filter()),file_text(drive.sys_file())],"|")
   p:=sys.join(cache(),str_join([kind,str_int(drive.hash(k))],"."))
@@ -882,7 +882,7 @@ f/cached(c:L[S],kind:S,at:S)>L[S]/io,fs{
   ?ttl>0{?len(out)>0{r:=drive.put(p,str_join([k,str_join(out,"\n"),""],"\n"))}}
   ^out
 }
-f/er(c:L[S],at:S)>I/io,fs{
+f/er(c:L[S],at:S)>I/io,fs,net{
   ts:=drive.tables(c,at)
   i:=0
   r:=0
@@ -902,7 +902,7 @@ f/er(c:L[S],at:S)>I/io,fs{
   }
   ^0
 }
-f/names(c:L[S],at:S)>I/io,fs{
+f/names(c:L[S],at:S)>I/io,fs,net{
   ts:=cached(c,"tables",at)
   out:=[]
   seen:="\n"
@@ -1088,7 +1088,7 @@ f/some(s:S)>I/io{
   ?s!=""{^say(s)}
   ^0
 }
-f/run(w:S,a:L[S])>I/io,fs{
+f/run(w:S,a:L[S])>I/io,fs,ffi,net{
   x:=jobs.arg(a,1)
   y:=jobs.arg(a,2)
   r:=0
@@ -1257,7 +1257,7 @@ f/spread(t:S,at:S)>S{
   }
   ^t
 }
-f/main()>U/io,fs{
+f/main()>U/io,fs,net{
   a:=args()
   exit(run(jobs.arg(a,0),a))
 }

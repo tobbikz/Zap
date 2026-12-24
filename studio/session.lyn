@@ -8,7 +8,7 @@ i/sys
 /// SQL comes in lines; a line `.print TEXT` runs what came before, writes its answer (one line of JSON
 /// rows, or ERROR and the reason) and then TEXT. The connection is the active one, already through its tunnel.
 
-f/main()>U/io,fs{
+f/main()>U/io,fs,ffi,net{
   c:=drive.parse(env_get("ZAP_SESSION"))
   mine:=get(c,1)=="mysql"
   h:=0
