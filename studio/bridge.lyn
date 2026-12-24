@@ -1,4 +1,5 @@
 m/bridge
+i/door
 i/proc
 i/link
 i/sys
@@ -45,6 +46,43 @@ f/path()>S/io{
 }
 f/kind_name(k:I)>S{^get(["","Framed","Framed","Term","Sql","Tunnel","Nvim"],k)}
 
+/// ---- who asks --------------------------------------------------------------------
+/// The socket can only be opened by this user (std/link.lyn), and here the system says who is at the other end: another user gets no answer. So the file
+/// and the program that a request names are asked for by somebody who can read that file, and start that program, without us.
+
+f/uid()>I/io,ffi{^ffi_int(ffi_sym(0,"getuid"),[])}
+/// the user at the other end of a local socket, -1 when the system does not say it
+f/peer(fd:I)>I/io,ffi{
+  /// Windows does not say it: there the folder of the socket is the one of this user (%TEMP%), and nobody else opens what is in it
+  ?sys.windows(){^uid()}
+  b:=ffi_mem(16)
+  n:=ffi_put(b,12,4,12)
+  /// SOL_SOCKET SO_PEERCRED: process, user, group
+  r:=ffi_int(ffi_sym(0,"getsockopt"),[fd,1,17,b,b+12])
+  u:=ffi_get(b,4,4)
+  n=ffi_free(b)
+  ?r!=0{^0-1}
+  ^u
+}
+f/asked_file(h:I,p:Tn[S])>V[S,path]/io{
+  assert(g(h,40)==uid())
+  ^p
+}
+f/asked_program(h:I,a:L[S],i:I)>V[S,program]/io{
+  assert(g(h,40)==uid())
+  ^get(a,i)
+}
+/// a command line whose program is the one that was asked for
+f/line_of(h:I,a:L[S],from:I)>L[S]/io{
+  out:=[asked_program(h,a,from)]
+  i:=from+1
+  @i<len(a){
+    out=push(out,get(a,i))
+    i=i+1
+  }
+  ^out
+}
+
 /// ---- sessions ------------------------------------------------------------------
 
 f/find(h:I,id:S)>I/io{
@@ -85,7 +123,7 @@ f/drop(h:I,s:I)>I/io{
   r=proc.stop(g(s,16))
   r=proc.close(g(s,24))
   ?g(s,32)!=g(s,24){r=proc.close(g(s,32))}
-  ?g(s,160)!=0{r=c("unlink",[ffi_str(g(s,160))])}
+  ?g(s,160)!=0{r=c("unlink",[nvim_at(g(s,0))])}
   /// a request that waits on it sees that it ended; the block itself stays
   ^p(s,72,1)
 }
@@ -567,7 +605,7 @@ f/place(a:Json)>S{
   ^str_join([str_int(int_in(st,"line",0)+1),str_int(int_in(st,"character",0)+1)],":")
 }
 f/lsp_start(h:I,a:L[S])>S/io,fs{
-  t:=proc.start(list_slice(a,1,len(a)),[],0)
+  t:=proc.start(line_of(h,a,1),[],0)
   s:=add(h,get(a,0),1,get(t,0),get(t,1),get(t,2))
   root:=env_get("ZAP_STUDIO_ROOT")
   ?root==""{root=sys.cwd()}
@@ -583,9 +621,9 @@ f/lsp_start(h:I,a:L[S])>S/io,fs{
   ok:=post(s,"{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}")
   ^str_concat("started ",text_in(in(in(m,"result"),"serverInfo"),"name",get(a,1)))
 }
-f/lsp_open(s:I,file:S)>S/io,fs{
+f/lsp_open(h:I,s:I,file:S)>S/io,fs{
   gone:=take(s,1000000000+name_id(uri(file)))
-  q:=str_join(["{\"textDocument\":{\"uri\":",raw([uri(file)]),",\"languageId\":\"",language(file),"\",\"version\":1,\"text\":",raw([read_file(file)]),"}}"],"")
+  q:=str_join(["{\"textDocument\":{\"uri\":",raw([uri(file)]),",\"languageId\":\"",language(file),"\",\"version\":1,\"text\":",raw([read_file(asked_file(h,file))]),"}}"],"")
   ok:=post(s,str_join(["{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":",q,"}"],""))
   ^"opened"
 }
@@ -720,8 +758,8 @@ f/sql_open(h:I,a:L[S])>S/io{
       }}}
     }
   }
-  argv:=list_slice(a,i,len(a))
-  ?len(argv)==0{^"error: no program"}
+  ?i>=len(a){^"error: no program"}
+  argv:=line_of(h,a,i)
   t:=proc.start(argv,env,1)
   s:=add(h,get(a,0),4,get(t,0),get(t,1),get(t,2))
   base:=sys.base(get(argv,0))
@@ -836,8 +874,10 @@ f/tunnel(h:I,id:S,w:L[S])>S/io,fs{
   r=drop(h,s)
   ^str_concat("error: timed out waiting for 127.0.0.1:",str_int(port))
 }
+/// where the nvim of the session with this number listens
+f/nvim_at(n:I)>S/io{^door.below(sys.own_tmp("zap_studio"),str_join(["nvim_",str_int(n),".sock"],""))}
 f/nvim_start(h:I,a:L[S])>S/io,fs{
-  sock:=sys.join(sys.own_tmp("zap_studio"),str_join(["nvim_",str_int(name_id(get(a,0))),".sock"],""))
+  sock:=nvim_at(name_id(get(a,0)))
   r:=c("unlink",[sock])
   argv:=["nvim","--headless","--clean","--listen",sock]
   ?len(a)>1{?get(a,1)!=""{argv=push(argv,get(a,1))}}
@@ -939,8 +979,8 @@ f/handle(h:I,cmd:S,a0:L[S])>S/io,fs{
     ?s!=0{^"already running"}
     ?cmd=="nvim_start"{^nvim_start(h,a)}
     ?cmd=="term_start"{
-      argv:=list_slice(a,1,len(a))
-      ?len(argv)==0{
+      argv:=[""]
+      ?len(a)>1{argv=line_of(h,a,1)}:{
         sh:=env_get("ZAP_STUDIO_SHELL")
         ?sh==""{sh=env_get("SHELL")}
         ?sh==""{sh="/bin/sh"}
@@ -955,7 +995,7 @@ f/handle(h:I,cmd:S,a0:L[S])>S/io,fs{
     }
     ?len(a)<2{^"error: no program"}
     ?cmd=="lsp_start"{^lsp_start(h,a)}
-    t:=proc.start(list_slice(a,1,len(a)),[],0)
+    t:=proc.start(line_of(h,a,1),[],0)
     s=add(h,id,2,get(t,0),get(t,1),get(t,2))
     ^"started"
   }
@@ -971,7 +1011,7 @@ f/handle(h:I,cmd:S,a0:L[S])>S/io,fs{
   ?framed==true{
     ?k==0{^none("Framed",id)}
     ?k>2{^none("Framed",id)}
-    ?cmd=="lsp_open"{^lsp_open(s,arg(a,1))}
+    ?cmd=="lsp_open"{^lsp_open(h,s,arg(a,1))}
     ?cmd=="lsp_diag"{^lsp_diag(h,s,arg(a,1))}
     body:=arg(a,2)
     ?body==""{body="{}"}
@@ -1021,7 +1061,10 @@ f/handle(h:I,cmd:S,a0:L[S])>S/io,fs{
 f/serve_one(h:I)>I/io,fs{
   fd:=link.accept(g(h,0))
   ?fd<0{^0}
+  who:=peer(fd)
+  ?who!=uid(){^link.hang_up(fd)}
   r:=p(h,24,g(h,24)+1)
+  r=p(h,40,who)
   t:=link.all(fd)
   text:=ffi_str(get(t,0))
   r=ffi_free(get(t,0))

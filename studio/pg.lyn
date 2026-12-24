@@ -1,4 +1,5 @@
 m/pg
+i/door
 i/net
 i/tls
 i/hash
@@ -300,7 +301,7 @@ f/reach(c:L[S],secure:B,must:B)>I/io,fs,net{
       mode:="require"
       ?str_find(opt(c,"tls"),"verify-")==0{mode="verify"}
       ?opt(c,"tls")=="verify-ca"{mode="verify-ca"}
-      o:=tls.open(fd,host,mode,opt(c,"ca"),opt(c,"cert"),opt(c,"key"))
+      o:=tls.open(fd,host,mode,door.named(opt(c,"ca")),door.named(opt(c,"cert")),door.named(opt(c,"key")))
       r=p(h,0,get(o,0))
       r=p(h,16,get(o,1))
       s:=tls.greeting(get(o,0))

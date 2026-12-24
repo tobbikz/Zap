@@ -109,8 +109,7 @@ f/ask(me:S,file:S,a:L[S])>S/io{
   argv:=[me,"--eval",file,"call"]
   i:=0
   @i<len(a){argv=push(argv,get(a,i)) i=i+1}
-  r:=proc_run(argv,"")
-  ^str_trim(str_slice(r,5,str_len(r)))
+  ^str_trim(get(proc.run(argv,[],"",30000),1))
 }
 f/same(name:S,got:S,want:S)>I/io{
   ?got==want{print(str_join(["SELFTEST bridge_",name,"=ok"],"")) ^0}
@@ -137,6 +136,8 @@ f/main()>U/io,fs{
   ok:=write_file(file,"int main(){\n  ñ;\n}\n")
   play:=[me,"--eval",self,"play"]
   bad:=same("ping",ask(me,b,["ping"]),"pong")
+  /// only this user can open it
+  bad=bad+same("socket_private",str_int(get(sys.look(sys.join(d,"b.sock"),false),3)),"384")
   bad=bad+same("lsp_start",ask(me,b,["lsp_start","l",str_join(push(play,"lsp")," ")]),"started fake-ñ")
   bad=bad+same("lsp_twice",ask(me,b,["lsp_start","l","x"]),"already running")
   bad=bad+same("lsp_open",ask(me,b,["lsp_open","l",file]),"opened")

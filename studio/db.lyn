@@ -1,4 +1,5 @@
 m/db
+i/door
 i/sys
 i/kept
 i/proc
@@ -428,11 +429,11 @@ f/cache()>S/io{^drive.or("ZAP_STUDIO_CACHE",sys.join(drive.or("XDG_CACHE_HOME",s
 f/forget()>I/io,fs{
   d:=cache()
   ?sys.is_dir(d)==false{^0}
-  xs:=sys.names_in(d)
+  xs:=door.only(sys.names_in(d))
   i:=0
   @i<len(xs){
     k:=get(str_split(get(xs,i),"."),0)
-    ?str_contains(" schemas tables columns ",str_join([" ",k," "],""))==true{gone:=sys.unlink(sys.join(d,get(xs,i)))}
+    ?str_contains(" schemas tables columns ",str_join([" ",k," "],""))==true{gone:=sys.unlink(door.below(d,get(xs,i)))}
     i=i+1
   }
   ^0
@@ -767,8 +768,8 @@ f/client(name:S)>S/io,fs{
   dirs=drive.also(dirs,["/usr/local/bin","/opt/homebrew/bin"])
   i:=0
   @i<len(dirs){
-    p:=sys.join(get(dirs,i),name)
-    ?sys.can_run(p)==true{^p}
+    p:=door.program(get(dirs,i),name)
+    ?p!=""{^p}
     i=i+1
   }
   ^""
@@ -798,7 +799,7 @@ f/dump(c:L[S],to:S,only:B)>S/io,fs,net{
   what:=""
   ?only==true{what="schema of "}
   /// written beside it first: a failed dump does not replace a good one
-  part:=str_concat(to,".part")
+  part:=door.beside(to,".part")
   argv:=[""]
   env:=[""]
   ?d=="sqlite"{
@@ -823,23 +824,24 @@ f/dump(c:L[S],to:S,only:B)>S/io,fs,net{
 f/restore(c:L[S],from:S)>S/io,fs,net{
   d:=get(c,1)
   ?from==""{^"path required"}
-  ?file_exists(from)==false{^str_concat("no such file: ",from)}
+  f:=door.file(from)
+  ?f==""{^str_concat("no such file: ",from)}
   a:=["1",""]
   tool:=""
   ?d=="sqlite"{tool="sqlite3"}
   ours:=d=="postgres"
   ?d=="mysql"{ours=true}
   ?d=="mssql"{ours=true}
-  ?d=="mssql"{a=drive.engine(c,"restore",from)}
-  ?d=="postgres"{a=pg.script(c,read_file(from))}
+  ?d=="mssql"{a=drive.engine(c,"restore",f)}
+  ?d=="postgres"{a=pg.script(c,read_file(f))}
   ?d=="mysql"{
     ?get(c,4)==""{^"select a database first (connection database field)"}
-    a=my.script(c,read_file(from))
+    a=my.script(c,read_file(f))
   }
   ?ours==false{
     ?tool==""{^str_join(["restore is available for sqlite, postgres, mysql and mssql (driver: ",d,")"],"")}
     ?client(tool)==""{^missing(tool,d)}
-    ?d=="sqlite"{a=proc.run(["sqlite3",get(c,7)],[],read_file(from),0)}
+    ?d=="sqlite"{a=proc.run(["sqlite3",get(c,7)],[],read_file(f),0)}
   }
   ?get(a,0)=="0"{^str_join(["restored ",from," into the active ",d," database"],"")}
   ^str_join(["restore failed (exit ",get(a,0),"): ",str_slice(get(a,1),0,400)],"")
@@ -871,7 +873,7 @@ f/ask(c0:L[S],kind:S,at:S)>L[S]/io,fs,net{
 f/cached(c:L[S],kind:S,at:S)>L[S]/io,fs,net{
   ttl:=json_parse(drive.or("ZAP_STUDIO_CACHE_TTL","300"))
   k:=str_join([drive.active(),get(c,1),get(c,7),get(c,4),at,file_text(type_filter()),file_text(drive.sys_file())],"|")
-  p:=sys.join(cache(),str_join([kind,str_int(drive.hash(k))],"."))
+  p:=door.below(cache(),str_join([kind,str_int(drive.hash(k))],"."))
   s:=sys.look(p,true)
   ?ttl>0{?get(s,1)>0{?sys.now()-get(s,2)<ttl{
     /// the first line says what it is the answer to: two questions can share a name
@@ -952,7 +954,7 @@ f/snips()>S/io,fs{
 f/dba(c:L[S],view:S)>I/io,fs{
   d:=get(c,1)
   ?d=="chhttp"{d="clickhouse"}
-  xs:=str_split(read_file(sys.join(drive.here(),"dba.sql")),"\n")
+  xs:=str_split(read_file(door.below(drive.here(),"dba.sql")),"\n")
   on:=false
   i:=0
   r:=0
@@ -1220,7 +1222,12 @@ f/run(w:S,a:L[S])>I/io,fs,ffi,net{
   }
   ?w=="data_compare"{^say(compare(c,x,y))}
   ?w=="fanout"{^say(fanout(read_file(x)))}
-  ?w=="dump_db"{^say(dump(c,file_text(x),y=="schema"))}
+  ?w=="dump_db"{
+    to:=file_text(x)
+    p:=door.to_write(to)
+    ?p==""{?to!=""{^say(str_concat("this is a folder: ",to))}}
+    ^say(dump(c,p,y=="schema"))
+  }
   ?w=="restore_db"{^say(restore(c,file_text(x)))}
   r=sys.say("db.lyn: the commands are listed at the top of the file")
   ^2

@@ -1,0 +1,63 @@
+m/selftest_door
+i/door
+i/proc
+i/sys
+
+/// What door.lyn lets in as a path or as a program, and what not. In a folder of its own. Prints SELFTEST door_NAME=ok for each check.
+
+f/check(name:S,ok:B)>U/io{
+  ?ok==true{print(str_join(["SELFTEST door_",name,"=ok"],""))}:{print(str_join(["SELFTEST door_",name,"=FAIL"],""))}
+}
+/// does a program that asks for door.below with this way go on?
+f/goes(way:S)>B/io{^get(proc.run([sys.full("/proc/self/exe"),"--eval",str_concat(env_or("ZAP_ROOT",sys.cwd()),"/studio/selftest_door.lyn"),way],[],"",9000),1)==str_join(["/a/",way,"\n"],"")}
+f/env_or(name:S,other:S)>S{
+  v:=env_get(name)
+  ?v!=""{^v}
+  ^other
+}
+f/main()>U/io,fs,ffi{
+  a:=args()
+  ?len(a)==1{
+    print(door.below("/a",get(a,0)))
+    exit(0)
+  }
+  bad:=0
+  %w~["../x","x/../../y","/etc/passwd","..","x/..",""]{?door.stays(w)==true{bad=bad+1}}
+  %w~["x","x/y",".x","..x","x/..y/z","ñ b"]{?door.stays(w)==false{bad=bad+1}}
+  /// a letter as any other in Linux, and in Windows a way out of the folder, or no file
+  outside:=["..\\out1.txt","sub\\..\\..\\out2.txt","c:out5.txt","c:\\out","\\out","a:b",".. /out","a/.. /out","a.","x..","a ","NUL","nul.txt","a/con","Aux.c","com1","lpt9.x"]
+  %w~outside{?door.stays(w)==sys.windows(){bad=bad+1}}
+  %w~["console","com10","null","a.con","./a","a//b"]{?door.stays(w)==false{bad=bad+1}}
+  check("stays",bad==0)
+  bad=0
+  %w~["..\\out1.txt","sub\\..\\..\\out2.txt","c:out5.txt","nul"]{?goes(w)==sys.windows(){bad=bad+1}}
+  check("below_windows",bad==0)
+  left:=len(outside)
+  ?sys.windows(){left=0}
+  check("only",len(door.only(outside))==left and len(door.only(["a","../b","b"]))==2)
+  check("below",goes("x/y")==true and goes("../x")==false)
+  d:=sys.join(sys.own_tmp("zap_selftest_door"),str_int(sys.pid()))
+  r:=sys.mkdirs(sys.join(d,"in/deep"))
+  w:=write_file(sys.join(d,"out"),"o")
+  w=write_file(sys.join(d,"in/a"),"a")
+  r=ffi_int(ffi_sym(0,"symlink"),["../out",sys.join(d,"in/bad")])
+  r=ffi_int(ffi_sym(0,"symlink"),["..",sys.join(d,"in/up")])
+  r=ffi_int(ffi_sym(0,"symlink"),["a",sys.join(d,"in/good")])
+  i:=sys.join(d,"in")
+  r=ffi_int(ffi_sym(0,"symlink"),["../new",sys.join(d,"in/nothing")])
+  /// Windows makes no links for each user: then it is another name of the same file, and packages.apart is for that
+  linked:=get(sys.look(sys.join(d,"in/bad"),false),0)==3
+  check("in_folder",door.in_folder(i,"a")==sys.join(i,"a") and door.in_folder(i,"good")==sys.join(i,"good") and (door.in_folder(i,"bad")=="" or linked==false) and door.in_folder(i,"up/out")=="" and door.in_folder(i,"../out")=="" and door.in_folder(i,"..\\out")=="" and door.in_folder(i,"none")=="" and door.in_folder(i,"nothing")=="")
+  check("file",door.file(sys.join(i,"a"))==sys.join(i,"a") and door.file(sys.join(i,"none"))=="" and door.file(i)=="" and door.file("")=="")
+  check("to_write",door.to_write(sys.join(i,"none"))==sys.join(i,"none") and door.to_write(i)=="" and door.to_write("a\nb")=="" and door.to_write("")=="")
+  check("folder",door.folder(i)==i and door.folder(sys.join(i,"a"))=="" and door.folder(sys.join(i,"none"))=="")
+  check("named",door.named("")=="" and door.named(sys.join(i,"none"))==sys.join(i,"none"))
+  check("beside",door.beside(sys.join(i,"a"),".part")==sys.join(i,"a.part"))
+  me:=sys.full("/proc/self/exe")
+  /// Windows does not say of a file that it cannot start
+  check("program",(door.program(i,"a")=="" or sys.windows()) and door.program("/bin","../bin/sh")=="" and door.program(sys.folder(me),sys.base(me))==me and door.program(sys.folder(me),str_concat("..\\",sys.base(me)))=="")
+  own:=door.command(sys.join(i,"a"),"ls x")
+  r=ffi_int(ffi_sym(0,"chmod"),[sys.join(i,"a"),438])
+  check("command",own=="ls x" and (door.command(sys.join(i,"a"),"ls x")=="" or sys.windows()) and door.command(sys.join(i,"none"),"ls x")=="" and door.command(i,"ls x")=="")
+  gone:=sys.remove_tree(d)
+}

@@ -1,4 +1,5 @@
 m/e2e
+i/door
 i/e2e_kit
 i/lab
 i/jobs
@@ -119,7 +120,7 @@ f/programs(what:S)>I/io,fs,ffi{
   @i<len(xs){
     x:=get(xs,i)
     ?str_contains("0123456789",str_slice(x,0,1))==true{?x!=me{
-      fd:=sys.open(str_join(["/proc/",x,"/cmdline"],""))
+      fd:=sys.open(door.below("/proc",str_concat(x,"/cmdline")))
       ?fd>=0{
         k:=ffi_call(ffi_sym(0,"read"),[fd,b,8192])
         r:=sys.close(fd)

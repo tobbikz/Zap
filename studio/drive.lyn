@@ -1,4 +1,5 @@
 m/drive
+i/door
 i/sys
 i/kept
 i/proc
@@ -41,7 +42,7 @@ i/my
   ^out
 }
 .f/put(path:S,s:S)>I/io,fs{
-  r:=sys.mkdirs(sys.folder(path))
+  r:=sys.mkdirs(door.above(path))
   t:=write_file(path,s)
   ^r
 }
@@ -86,7 +87,7 @@ i/my
     t=ffi_put(b,8192,1,0)
     s:=ffi_str(b+at)
     ?d==""{?str_slice(s,str_len(s)-4,str_len(s))==".lyn"{
-      p:=sys.dir(sys.full(s))
+      p:=door.folder(sys.dir(sys.full(s)))
       ?file_exists(sys.join(p,"dba.sql"))==true{d=p}
     }}
     at=at+str_len(s)+1

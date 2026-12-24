@@ -1,4 +1,5 @@
 m/start
+i/door
 i/gui
 i/proc
 i/sys
@@ -24,7 +25,7 @@ f/home()>S/io,fs{
   from:=get(a,0)
   @i<get(a,1){
     p:=ffi_str(from+i)
-    ?str_contains(p,"start.lyn")==true{^sys.full(sys.join(sys.folder(p),".."))}
+    ?str_contains(p,"start.lyn")==true{^door.folder(sys.full(sys.join(sys.folder(p),"..")))}
     i=i+str_len(p)+1
   }
   ^sys.cwd()
@@ -65,7 +66,7 @@ f/keep(me:S,root:S)>S/io,fs,ffi{
   r:=sys.mkdirs(to)
   new:=get(sys.look(me,true),2)
   at:=str_find(me,"/target/")
-  dirs:=[sys.join(root,"studio")]
+  dirs:=[door.below(root,"studio")]
   ?at>0{dirs=push(dirs,str_concat(str_slice(me,0,at),"/std"))}
   %d~dirs{
     %n~sys.names_in(d){

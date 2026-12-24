@@ -1,4 +1,5 @@
 m/ide
+i/door
 i/proc
 i/sys
 i/kept
@@ -1357,10 +1358,12 @@ f/program(name: S, arg: S) > S / io {
 /// write the result pack files into `dir`
 .f/pack_dir(dir: S, csv: S, json: S, sql: S, q: S) > S / io,fs {
   mk := tools_text("mkdirp", dir)
-  w := write_file(str_concat(dir, "/result.csv"), csv)
-  w = write_file(str_concat(dir, "/result.json"), json)
-  w = write_file(str_concat(dir, "/result.sql"), sql)
-  w = write_file(str_concat(dir, "/README.txt"), str_concat("Zap Studio result pack\n\nquery:\n", str_concat(q, "\n\nfiles: result.csv, result.json, result.sql\n")))
+  d := door.folder(dir)
+  ?d==""{ ^str_concat("this folder cannot be made: ", dir) }
+  w := write_file(door.below(d, "result.csv"), csv)
+  w = write_file(door.below(d, "result.json"), json)
+  w = write_file(door.below(d, "result.sql"), sql)
+  w = write_file(door.below(d, "README.txt"), str_concat("Zap Studio result pack\n\nquery:\n", str_concat(q, "\n\nfiles: result.csv, result.json, result.sql\n")))
   ^str_concat("exported result pack to ", dir)
 }
 

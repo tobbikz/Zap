@@ -1,4 +1,5 @@
 m/packages
+i/door
 i/hash
 i/jobs
 i/pack
@@ -450,7 +451,7 @@ f/choose(ix:L[L],cache:S,roots:L[S])>L[S]/io,fs,net{
 /// ---- in their folder ---------------------------------------------------------------------------------------------------------
 
 /// packages are made for a folder with a very long name; ours takes its place
-f/rename_text(p:S,old:S,new:S)>S/io,fs{
+f/rename_text(p:V[S,path],old:S,new:S)>S/io,fs{
   s:=read_file(p)
   t:=str_replace(s,old,new)
   ?t!=s{
@@ -461,14 +462,13 @@ f/rename_text(p:S,old:S,new:S)>S/io,fs{
   }
   ^""
 }
-/// in a program: what comes after our name moves up to it, and zeros fill what is left
-f/rename_bytes(p:S,old:S,new:S)>S/io,ffi{
-  size:=get(sys.look(p,true),1)
-  fd:=ffi_int(ffi_sym(0,"open"),[p,2])
-  ?fd<0{^sys.why(p)}
-  at:=c("mmap",[0,size,3,1,fd,0])
-  r:=sys.close(fd)
-  ?at==0-1{^sys.why(p)}
+/// in a program: what comes after our name moves up to it, and zeros fill what is left. It is written as a new file that takes the place of the other: that one
+/// can have a second name somewhere else, as Windows makes of a link for who cannot make links
+f/rename_bytes(p:V[S,path],old:S,new:S)>S/io,ffi{
+  b:=sys.all(p)
+  at:=get(b,0)
+  size:=get(b,1)
+  r:=0
   n:=str_len(old)
   m:=str_len(new)
   from:=at
@@ -486,10 +486,18 @@ f/rename_bytes(p:S,old:S,new:S)>S/io,ffi{
       }
     }
   }
-  r=c("munmap",[at,size])
+  part:=door.beside(p,".zap_new")
+  fd:=sys.create(part,0)
+  ?fd<0{^sys.why(part)}
+  r=sys.write(fd,at,size)
+  r=sys.close(fd)
+  r=ffi_free(at)
+  r=c("chmod",[part,get(sys.look(p,true),3)])
+  ?sys.rename(part,p)==false{^sys.why(p)}
   ^""
 }
-f/install(file:S,dir:S)>S/io,fs{
+/// opens a package in its folder. What it says of its own files is from outside: a file that is not in the folder, by its name or by a link, is not touched
+.f/install(file:S,dir:S)>S/io,fs{
   s:=""
   ?str_contains(file,".tar.bz2")==true{s=pack.open(file,dir,[],0)}:{
     m:=pack.map(file)
@@ -512,7 +520,9 @@ f/install(file:S,dir:S)>S/io,fs{
     @i<len(xs){
       old:=jobs.field(get(xs,i),"prefix_placeholder","")
       ?old!=""{
-        f:=sys.join(dir,jobs.field(get(xs,i),"_path",""))
+        way:=jobs.field(get(xs,i),"_path","")
+        f:=door.in_folder(dir,way)
+        ?f==""{^str_join([file,": it asks for a file that is not in its folder: ",way],"")}
         ?str_len(dir)>str_len(old){^str_concat("the name of the folder is too long: ",dir)}
         ?jobs.field(get(xs,i),"file_mode","text")=="binary"{s=rename_bytes(f,old,dir)}:{s=rename_text(f,old,dir)}
         ?s!=""{^s}

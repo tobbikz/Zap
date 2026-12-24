@@ -5,6 +5,7 @@ i/stub
 i/sys
 
 /// Versions of conda-forge as it orders them, and the library that is written without a compiler. No network.
+/// A package that is made here asks for files out of its folder.
 /// Prints SELFTEST pk_NAME=ok for each check.
 
 f/check(name:S,ok:B)>U/io{
@@ -21,7 +22,113 @@ f/wrong(xs:L[S])>S{
   }
   ^str_join(out,"; ")
 }
-f/main()>U/io,ffi{
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+/// a tar of these: [name, what it says], and a link: [name, where it goes, "link"]. After each text goes a zero, as in a program: a name is looked for up to there
+f/tar(path:S,xs:L[L[S]])>U/io,fs,ffi{
+  fd:=sys.create(path,0)
+  %x~xs{
+    link:=len(x)==3
+    s:=get(x,1)
+    n:=str_len(s)+1
+    size:=(n+511)/512*512
+    ?link{size=0}
+    b:=c("calloc",[1,512+size])
+    r:=c("memcpy",[b,get(x,0),str_len(get(x,0))])
+    r=c("memcpy",[b+100,"0000644",7])
+    ?link{
+      r=ffi_put(b,156,1,50)
+      r=c("memcpy",[b+157,s,n-1])
+      n=0
+    }:{
+      r=ffi_put(b,156,1,48)
+      r=c("memcpy",[b+512,s,n])
+    }
+    r=c("memcpy",[b+124,octal(n,11),11])
+    r=c("memcpy",[b+257,"ustar",5])
+    /// its sum counts eight spaces where the sum goes
+    sum:=256
+    %i~range(0,512){sum=sum+ffi_get(b,i,1)}
+    r=c("memcpy",[b+148,octal(sum,6),6])
+    r=ffi_put(b,155,1,32)
+    r=sys.write(fd,b,512+size)
+    r=ffi_free(b)
+  }
+  b:=c("calloc",[1,1024])
+  r:=sys.write(fd,b,1024)
+  r=sys.close(fd)
+}
+f/octal(n0:I,w:I)>S{
+  n:=n0
+  s:=""
+  @str_len(s)<w{
+    s=str_concat(str_int(n-n/8*8),s)
+    n=n/8
+  }
+  ^s
+}
+/// a package that asks for its name to be changed in a file that is not in its folder: what comes back, and is that file as it was? way: how it asks for it
+f/bad_package(d:S,way:S,mode:S,more:L[L[S]])>B/io,fs,ffi{
+  out:=sys.join(d,"outside")
+  dir:=sys.join(d,"folder")
+  gone:=sys.remove_tree(dir)
+  r:=sys.mkdirs(out)
+  r=sys.mkdirs(dir)
+  /// longer than any folder of this test
+  old:="/placeholder"
+  @str_len(old)<300{old=str_concat(old,old)}
+  mine:=str_join(["it is mine ",old," and stays"],"")
+  fd:=sys.create(sys.join(out,"victim"),0)
+  r=c("write",[fd,mine,str_len(mine)+1])
+  r=sys.close(fd)
+  about:=str_join(["{\"paths\":[{\"_path\":\"",way,"\",\"prefix_placeholder\":\"",old,"\",\"file_mode\":\"",mode,"\"}]}"],"")
+  file:=sys.join(d,"bad.tar.bz2")
+  xs:=[["info/paths.json",about],["share/a",old]]
+  %x~more{xs=push(xs,x)}
+  tar(file,xs)
+  s:=packages.install(file,dir)
+  /// a link that this system does not make, or that is another name of the file, has its own error or none: what counts is that the file is as it was
+  said:=str_contains(s,"not in its folder") or str_contains(s,"out of its folder") or (sys.windows() and len(more)>0)
+  ^said and read_file(sys.join(out,"victim"))==mine
+}
+/// a package whose own file has a name that goes out: in Linux it is a name as any other
+f/bad_name(d:S,name:S)>B/io,fs,ffi{
+  dir:=sys.join(d,"names")
+  gone:=sys.remove_tree(dir)
+  r:=sys.mkdirs(dir)
+  victim:=sys.join(d,"outside/victim")
+  was:=read_file(victim)
+  file:=sys.join(d,"name.tar.bz2")
+  tar(file,[[name,"it is theirs"]])
+  s:=packages.install(file,dir)
+  ^(s=="")!=sys.windows() and read_file(victim)==was
+}
+/// and one that is right
+f/good_package(d:S)>B/io,fs,ffi{
+  dir:=sys.join(d,"good")
+  r:=sys.mkdirs(dir)
+  old:="/placeholder"
+  @str_len(old)<300{old=str_concat(old,old)}
+  file:=sys.join(d,"good.tar.bz2")
+  tar(file,[["info/paths.json",str_join(["{\"paths\":[{\"_path\":\"share/a\",\"prefix_placeholder\":\"",old,"\",\"file_mode\":\"text\"},{\"_path\":\"share/b\",\"prefix_placeholder\":\"",old,"\",\"file_mode\":\"binary\"},{\"_path\":\"share/l\",\"prefix_placeholder\":\"",old,"\",\"file_mode\":\"text\"}]}"],"")],
+    ["share/a",str_join(["a ",old,"/x"],"")],["share/b",str_join(["b ",old,"/x"],"")],["share/c",str_join(["c ",old,"/x"],"")],["share/l","c","link"]])
+  s:=packages.install(file,dir)
+  ^s=="" and read_file(sys.join(dir,"share/a"))==str_concat("a ",sys.join(dir,"x")) and str_find(read_file(sys.join(dir,"share/b")),str_concat("b ",sys.join(dir,"x")))==0 and read_file(sys.join(dir,"share/l"))==str_concat("c ",sys.join(dir,"x"))
+}
+f/main()>U/io,fs,ffi{
+  d:=sys.join(sys.own_tmp("zap_selftest_packages"),str_int(sys.pid()))
+  made:=sys.mkdirs(d)
+  %m~["text","binary"]{
+    check(str_join(["out_dots",m],"_"),bad_package(d,"../outside/victim",m,[]))
+    check(str_join(["out_deep",m],"_"),bad_package(d,"share/../../outside/victim",m,[]))
+    check(str_join(["out_link",m],"_"),bad_package(d,"there/victim",m,[["there","../outside","link"]]))
+    check(str_join(["out_file_link",m],"_"),bad_package(d,"share/v",m,[["share/v","../../outside/victim","link"]]))
+    /// from the root: no package that is right says it
+    check(str_join(["out_root",m],"_"),bad_package(d,str_concat(sys.join(d,"outside"),"/victim"),m,[]))
+    %w~["..\\outside\\victim","share\\..\\..\\outside\\victim","c:victim","share/a.","nul"]{check(str_join(["out_windows",m],"_"),bad_package(d,str_replace(w,"\\","\\\\"),m,[]))}
+  }
+  %w~["..\\outside\\victim","c:victim"]{check("out_name",bad_name(d,w))}
+  check("in_its_folder",good_package(d))
+  gone:=sys.remove_tree(d)
   s:=wrong(["1.10 >1.9 yes","1.9 >=1.10 no","1.2.3 1.2.* yes","1.20 1.2.* no","1.2 ==1.2.0 yes","1.2.1 1.2 no","1.2.1 =1.2 yes","8.3.18 =8 yes","18.7 =8 no"])
   check("order",s=="")
   s=wrong(["2.0 >=1.3,<2.0a0 no","1.9.9 >=1.3,<2.0a0 yes","2.0a0 <2.0 yes","2.0.post1 >2.0 yes","2.0.dev1 <2.0.0 yes","1!1.0 >9 yes","9e >=9d yes","1.1.1w >=1.1.1a yes"])
