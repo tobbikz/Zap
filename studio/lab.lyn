@@ -55,10 +55,13 @@ i/sys
   ^""
 }
 .f/open_port(n:I)>B/io,net{
-  fd:=net.dial("127.0.0.1",n,300)
-  ?fd<0{^false}
-  r:=net.close(fd)
-  ^true
+  #net.dial("127.0.0.1",n,300){
+    Ok(fd)>{
+      r:=net.close(fd)
+      ^true
+    }
+    Err(e)>{^false}
+  }
 }
 .f/wait_port(n:I,seconds:I)>B/io,net{
   i:=0
@@ -343,7 +346,7 @@ f/bring(url:S,to:S)>S/io,fs,net{
   ?get(sys.look(to,true),5)>0{?file_exists(to)==true{^""}}
   r:=sys.mkdirs(door.above(to))
   print(str_concat("  ",url))
-  ^web.save(url,to,60000)
+  #web.save(url,to,60000){Ok(n)>{^""} Err(e)>{^e}}
 }
 /// brings an archive and opens it in dir: all of it, or only `more`, without the first `strip` parts of the names
 f/unpack(url:S,dir:S,more:L[S],strip:I)>S/io,fs,net{
@@ -375,8 +378,9 @@ f/version(s:S)>S/io{
 }
 /// the newest package with this name in the page of a folder
 f/newest(url:S,name:S)>S/io,fs,net{
-  a:=web.fetch("GET",url,[],"",30000)
-  xs:=str_split(get(a,1),str_join(["\"",name,"_"],""))
+  page:=""
+  #web.fetch("GET",url,[],"",30000){Ok(p)>{page=p.body} Err(e)>{print(str_concat("  ",e))}}
+  xs:=str_split(page,str_join(["\"",name,"_"],""))
   out:=[]
   i:=1
   @i<len(xs){

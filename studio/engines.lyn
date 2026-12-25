@@ -97,14 +97,14 @@ f/firsts(a:L[S])>L[S]{
 /// ---- connections ----------------------------------------------------------------------------
 
 /// [fd, fd, process]. With TLS a process of ours sits between: std/tls.lyn
-f/open(c:L[S],host:S,at:S,secure:B)>L[I]/io,fs,net{
+f/open(c:L[S],host:S,at:S,secure:B)>Result[L[I],S]/io,fs,net{
   k:=nums.port(at)
-  ?k<0{^[0-2,0-2,0]}
-  fd:=net.dial(host,k,20000)
-  ?fd<0{^[fd,fd,0]}
-  ?secure==false{^[fd,fd,0]}
+  ?k<0{^Err("the port of this connection is no number from 1 to 65535")}
+  fd:=0
+  #net.dial(host,k,20000){Ok(n)>{fd=n} Err(e)>{^Err(str_concat("connection failed: ",e))}}
+  ?secure==false{^Ok([fd,fd,0])}
   o:=tls.open(fd,host,checks(c,host),door.named(opt(c,"ca")),door.named(opt(c,"cert")),door.named(opt(c,"key")))
-  ^[get(o,0),get(o,0),get(o,1)]
+  ^Ok([get(o,0),get(o,0),get(o,1)])
 }
 /// how much to ask of a certificate. A token for the real services only goes to them, said or not
 f/checks(c:L[S],host:S)>S{
@@ -120,10 +120,8 @@ f/checks(c:L[S],host:S)>S{
   }
   ^"require"
 }
-/// "" when the line is up, else why not
+/// "" when the other side has answered to TLS, or there is none, else why not
 f/up(o:L[I])>S/io{
-  ?get(o,0)==0-2{^"the port of this connection is no number from 1 to 65535"}
-  ?get(o,0)<0{^str_concat("connection failed: ",net.why())}
   ?get(o,2)==0{^""}
   s:=tls.greeting(get(o,0))
   ?s=="ok"{^""}
@@ -151,7 +149,8 @@ f/base(c:L[S],usual:S,safe:S)>S{
 }
 f/web(c:L[S],method:S,url:S,heads:L[S],body:S)>L[S]/io,fs,net{
   a:=http.address(url)
-  o:=open(c,get(a,1),get(a,2),get(a,0)=="https")
+  o:=[]
+  #open(c,get(a,1),get(a,2),get(a,0)=="https"){Ok(x)>{o=x} Err(e)>{^["0",e]}}
   s:=up(o)
   ?s!=""{
     r:=shut(o)
@@ -159,7 +158,8 @@ f/web(c:L[S],method:S,url:S,heads:L[S],body:S)>L[S]/io,fs,net{
   }
   host:=get(a,1)
   ?one_of(get(a,2),"80 443")==false{host=str_join([host,get(a,2)],":")}
-  out:=http.ask(get(o,0),get(o,1),method,host,or(get(a,3),"/"),heads,body,120000)
+  out:=[]
+  #http.ask(get(o,0),get(o,1),method,host,or(get(a,3),"/"),heads,body,120000){Ok(p)>{out=[str_int(p.status),p.body]} Err(e)>{out=["0",e]}}
   r:=shut(o)
   ^out
 }
@@ -1003,8 +1003,8 @@ f/redis_do(c:L[S],o:L[I],h:I,w:S,x:S)>L[S]/io{
 f/redis(c:L[S],w:S,x:S)>L[S]/io,fs,net{
   ?w=="schemas"{^good("keys")}
   ?w=="browse"{^good(str_concat("BROWSE ",real(last(x))))}
-  o:=open(c,or(get(c,2),"127.0.0.1"),port(c,"6379"),strict(c))
-  ?get(o,0)<0{^bad(up(o))}
+  o:=[]
+  #open(c,or(get(c,2),"127.0.0.1"),port(c,"6379"),strict(c)){Ok(there)>{o=there} Err(e)>{^bad(e)}}
   h:=net.reader(get(o,0),60000)
   a:=redis_do(c,o,h,w,x)
   r:=net.free(h)
@@ -1574,8 +1574,8 @@ f/mongo_do(c:L[S],o:L[I],h:I,w:S,x:S)>L[S]/io{
 }
 /// any command of MongoDB, for the tests: "name" and its value in JSON, one after another
 .f/mongo_command(c:L[S],xs:L[S])>L[S]/io,fs,net{
-  o:=open(c,or(get(c,2),"127.0.0.1"),port(c,"27017"),strict(c))
-  ?get(o,0)<0{^bad(up(o))}
+  o:=[]
+  #open(c,or(get(c,2),"127.0.0.1"),port(c,"27017"),strict(c)){Ok(there)>{o=there} Err(e)>{^bad(e)}}
   h:=net.reader(get(o,0),20000)
   a:=sign_in(c,o,h)
   ?failed(a)==false{
@@ -1594,8 +1594,8 @@ f/mongo_do(c:L[S],o:L[I],h:I,w:S,x:S)>L[S]/io{
 f/mongo(c:L[S],w:S,x:S)>L[S]/io,fs,net{
   ?w=="schemas"{^good("collections")}
   ?w=="browse"{^good(str_join(["find ",real(last(x))," {} limit 100"],""))}
-  o:=open(c,or(get(c,2),"127.0.0.1"),port(c,"27017"),strict(c))
-  ?get(o,0)<0{^bad(up(o))}
+  o:=[]
+  #open(c,or(get(c,2),"127.0.0.1"),port(c,"27017"),strict(c)){Ok(there)>{o=there} Err(e)>{^bad(e)}}
   h:=net.reader(get(o,0),120000)
   a:=mongo_do(c,o,h,w,x)
   r:=net.free(h)

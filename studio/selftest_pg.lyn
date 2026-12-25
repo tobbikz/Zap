@@ -6,6 +6,11 @@ i/sys
 /// pg.lyn against a small PostgreSQL server of its own, that also lies when it is told to.
 /// Prints SELFTEST pg_NAME=ok for each check. Real servers: lyn --eval studio/e2e.lyn pg
 
+/// what is in an Ok; an Err ends the test
+f/sure(r:Result[I,S])>I/io{
+  #r{Ok(v)>{^v} Err(e)>{print(e)}}
+  exit(1)
+}
 f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 /// a message: its letter and its body in hex
 f/tell(fd:I,k:S,hex:S)>B/io{
@@ -108,12 +113,12 @@ f/ask(port:I,db:S,q:S,opts:S)>S/io,fs,net{
   ^str_join(a," ")
 }
 f/main()>U/io,fs,ffi,net{
-  l:=net.listen(0)
+  l:=sure(net.listen(0))
   port:=net.port_of(l)
   me:=ffi_int(ffi_sym(0,"fork"),[])
   ?me==0{
     @true==true{
-      fd:=net.accept(l)
+      fd:=sure(net.accept(l))
       r:=serve(fd)
       r=net.close(fd)
     }

@@ -286,9 +286,8 @@ f/reach(c:L[S],secure:B,must:B)>I/io,fs,net{
   ok:=nums.port(port)>0
   r=p(h,0,fd)
   ?ok==false{^wrong(h,str_concat("not a port: ",port))}
-  fd=net.dial(host,nums.port(port),20000)
+  #net.dial(host,nums.port(port),20000){Ok(n)>{fd=n} Err(e)>{^wrong(h,str_join(["connection to ",host,":",port," failed: ",e],""))}}
   r=p(h,0,fd)
-  ?fd<0{^wrong(h,str_join(["connection to ",host,":",port," failed: ",net.why()],""))}
   ?secure==true{
     k:=ask_tls(fd)
     ?k<0{^wrong(h,"the server closed the connection")}
