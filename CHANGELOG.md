@@ -22,10 +22,14 @@ Zap Studio as a **Lyn application**: product logic in `app/**/*.lyn`, language +
 - A program of a package that has the name of its folder inside is written as a new file, not over the one that is there. That also works in Windows.
 - The command of a plugin, an agent or a session does not run when another user can write its file of settings, and it says so.
 - The bridge looks at who is at the other end of its socket too: another user gets no answer. Its socket was only for this user already.
+- A request for an SSH tunnel cannot give `ssh` an option that starts a program (`-o ProxyCommand=..`), nor a host that is an option. Who needs one has `~/.ssh/config`.
+- The name of a table, a schema or a column goes into SQL with the quotes that its place asks for. Before, one with a `"`, a `]`, a `` ` `` or, in MySQL, a `\` could change the question.
+- The address of the webhook is a web address on one line and without a user in it.
 
 ### Changed
 
-- A name or a path that comes from outside goes through `studio/door.lyn`, and `lyn --check` refuses one that does not.
+- Data compare orders by the columns of the key in quotes, so a key whose name has a blank works.
+- A name, a path or SQL that comes from outside goes through `studio/door.lyn`, and `lyn --check` refuses one that does not.
 - Dumping a database or exporting connections to a folder says so. Before, the dump stayed beside it as `NAME.part` and the message said that it was done.
 
 - The bridge (language servers, debuggers, terminals, SQL sessions, tunnels, Neovim) is `studio/bridge.lyn`; `bridge.py` is gone.

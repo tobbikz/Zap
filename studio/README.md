@@ -31,7 +31,7 @@ Every pixel, the window, input, clipboard and dialogs are Lyn (`std/gui` + `std/
 | `selftest_pg.lyn` | `pg.lyn` against a small PostgreSQL of its own, that also lies |
 | `selftest_my.lyn` | The same for `my.lyn` |
 | `lab.lyn` | Real database servers of this computer for the tests: bring, start, stop. `lab_certs.lyn` makes their certificates |
-| `door.lyn` | Where a text that comes from outside (a file, a program, the network, a folder that is read) becomes the path of a file, or a program that starts: each function looks at something first |
+| `door.lyn` | Where a text that comes from outside (a file, a program, the network, a folder that is read) becomes the path of a file, or a program that starts: each function looks at something first Also what the person writes as SQL (`their_sql`, the only place that lets it in), names in SQL (`sql_names`), and the options of `ssh` |
 | `packages.lyn` | Programs of conda-forge in a folder: which ones go together, their SHA-256, and the names inside them. `stub.lyn` writes an empty library. `selftest_packages.lyn` checks both |
 | `e2e.lyn` | Zap against those servers. `e2e_tls.lyn`: certificates. `e2e_kit.lyn`: what both share. `e2e_gen.lyn`: the SQL that Studio writes |
 | `smoke.lyn` | The whole app without a window, over PostgreSQL and SQLite: what it says, writes and draws |

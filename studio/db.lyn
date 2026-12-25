@@ -5,6 +5,7 @@ i/kept
 i/proc
 i/jobs
 i/drive
+i/engines
 i/table
 i/pg
 i/my
@@ -473,7 +474,7 @@ f/exec(c0:L[S],file:S,how:S)>S/io,fs,net{
       /// the mark lets job_cancel find the query in the server
       tag:=env_get("ZAP_JOB_TAG")
       ?tag!=""{?str_contains(" postgres mysql ",str_join([" ",d," "],""))==true{q=str_join(["/* zap-job:",tag," */ ",q],"")}}
-      out=drive.query(drive.tunnel(c0),q)
+      out=drive.query(drive.tunnel(c0),door.their_sql(q))
     }
   }
   ^str_join([str_int(now_ms()-t0),out],"\n")
@@ -553,12 +554,13 @@ f/job_cancel(c0:L[S])>S/io,fs,ffi,net{
       i=i+1
     }
   }
-  ?d=="mssql"{q=str_join(["SET NOCOUNT ON; DECLARE @s nvarchar(max) = N''; SELECT @s = @s + N'KILL ' + CAST(r.session_id AS nvarchar(10)) + N'; ' FROM sys.dm_exec_requests r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t WHERE t.text LIKE N'%zapjob-",tag,"%' AND r.session_id <> @@SPID; EXEC(@s)"],"")}
-  ?str_contains(" chhttp clickhouse ",d)==true{q=str_join(["KILL QUERY WHERE query_id = 'zapjob-",tag,"' ASYNC"],"")}
+  stop:=""
+  ?d=="mssql"{stop="SET NOCOUNT ON; DECLARE @s nvarchar(max) = N''; SELECT @s = @s + N'KILL ' + CAST(r.session_id AS nvarchar(10)) + N'; ' FROM sys.dm_exec_requests r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t WHERE t.text LIKE N'%zapjob-@g%' AND r.session_id <> @@SPID; EXEC(@s)"}
+  ?str_contains(" chhttp clickhouse ",d)==true{stop="KILL QUERY WHERE query_id = 'zapjob-@g' ASYNC"}
   ?str_contains(" mssql chhttp clickhouse ",str_join([" ",d," "],""))==true{
     /// this one is not the query to stop
     t:=ffi_call(ffi_sym(0,"unsetenv"),["ZAP_JOB_TAG"])
-    a=drive.engine(c,"sql",q)
+    a=engines.sql(c,door.sql_names(d,stop,["@g",tag]))
   }
   r:=0
   ?pid!=""{r=ffi_int(ffi_sym(0,"kill"),[0-json_parse(pid),15])}
@@ -609,21 +611,31 @@ f/tx_end(w:S)>S/io,fs{
 
 /// ---- compare two tables, or many connections ------------------------------------------------------------
 
-f/table_name(c:L[S],at:S)>S{
-  d:=str_join([" ",get(c,1)," "],"")
+/// the rows of a table in the order of its key: ks are its columns, none is the first one
+f/in_order(c:L[S],at:S,ks:L[S])>V[S,sql]{
+  d:=get(c,1)
   p:=drive.path(at)
   s:=get(p,1)
-  t:=get(p,2)
-  ?str_contains(" mysql clickhouse chhttp ",d)==true{
-    ?s==""{^str_join(["`",t,"`"],"")}
-    ^str_join(["`",s,"`.`",t,"`"],"")
+  // the quotes that names have there
+  a:="\""
+  b:="\""
+  ?str_contains(" mysql clickhouse chhttp ",str_join([" ",d," "],"")){a="`" b="`"}
+  ?d=="mssql"{a="[" b="]"}
+  t:=str_join([a,"@t",b],"")
+  whole:=d=="mssql"
+  ?s!="" and s!="main" and d!="sqlite"{whole=true}
+  ?d=="mysql" or d=="clickhouse" or d=="chhttp"{whole=s!=""}
+  ?whole{t=str_join([a,"@s",b,".",t],"")}
+  names:=["@s",s,"@t",get(p,2)]
+  by:=[]
+  %k~ks{
+    m:=str_join(["@",str_int(len(by)),"k"],"")
+    by=push(by,str_join([a,m,b],""))
+    names=push(push(names,m),k)
   }
-  ?d==" mssql "{^str_join(["[",s,"].[",t,"]"],"")}
-  one:=str_join(["\"",t,"\""],"")
-  ?d==" sqlite "{^one}
-  ?s==""{^one}
-  ?s=="main"{^one}
-  ^str_join(["\"",s,"\".",one],"")
+  ?len(by)==0{by=["1"]}
+  ?d=="mssql"{^door.sql_names(d,str_join(["SELECT TOP 500 * FROM ",t," ORDER BY ",str_join(by,",")],""),names)}
+  ^door.sql_names(d,str_join(["SELECT * FROM ",t," ORDER BY ",str_join(by,",")," LIMIT 500"],""),names)
 }
 f/primary(c:L[S],at:S)>L[S]/io,fs,net{
   d:=str_join([" ",get(c,1)," "],"")
@@ -645,7 +657,7 @@ f/primary(c:L[S],at:S)>L[S]/io,fs,net{
     q="SELECT c.name AS name FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE i.is_primary_key = 1 AND i.object_id = OBJECT_ID(N'[@s].[@t]') ORDER BY ic.key_ordinal"
   }
   ?q==""{^[]}
-  ^drive.column(c,str_replace(str_replace(q,"@s",drive.sq(s)),"@t",drive.sq(get(p,2))))
+  ^drive.column(c,door.sql_names(get(c,1),q,["@s",s,"@t",get(p,2)]))
 }
 /// [key, whole row, first values] of each row
 f/side(xs:L,pk:L[S])>L[L[S]]{
@@ -693,12 +705,7 @@ f/compare(c:L[S],a:S,b:S)>S/io,fs,net{
   pk:=primary(c,a)
   i:=0
   @i<2{
-    by:=str_join(primary(c,get(names,i)),",")
-    ?by==""{by="1"}
-    t:=table_name(c,get(names,i))
-    q:=str_join(["SELECT * FROM ",t," ORDER BY ",by," LIMIT 500"],"")
-    ?d=="mssql"{q=str_join(["SELECT TOP 500 * FROM ",t," ORDER BY ",by],"")}
-    s:=drive.query(c,q)
+    s:=drive.query(c,in_order(c,get(names,i),primary(c,get(names,i))))
     /// an error is not an empty table
     ?str_find(s,"{\"ok\":false")==0{^s}
     both=push(both,side(drive.rows(s),pk))
@@ -739,7 +746,7 @@ f/fanout(q:S)>S/io,fs,net{
     n:=get(names,i)
     c:=drive.dress(drive.parse(drive.named(n)))
     t0:=now_ms()
-    s:=drive.query(drive.tunnel(c),q)
+    s:=drive.query(drive.tunnel(c),door.their_sql(q))
     ms:=now_ms()-t0
     r:=note(c,q)
     st:="ok"
@@ -841,7 +848,7 @@ f/restore(c:L[S],from:S)>S/io,fs,net{
   ?ours==false{
     ?tool==""{^str_join(["restore is available for sqlite, postgres, mysql and mssql (driver: ",d,")"],"")}
     ?client(tool)==""{^missing(tool,d)}
-    ?d=="sqlite"{a=proc.run(["sqlite3",get(c,7)],[],read_file(f),0)}
+    ?d=="sqlite"{a=proc.run(["sqlite3",get(c,7)],[],door.their_sql(read_file(f)),0)}
   }
   ?get(a,0)=="0"{^str_join(["restored ",from," into the active ",d," database"],"")}
   ^str_join(["restore failed (exit ",get(a,0),"): ",str_slice(get(a,1),0,400)],"")

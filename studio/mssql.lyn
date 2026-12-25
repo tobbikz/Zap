@@ -37,12 +37,13 @@ f/exe()>S/io{^or(env_get("ZE_SQLCMD"),"sqlcmd")}
 /// Microsoft's old sqlcmd and the one in Go take different flags
 f/is_odbc()>B/io{^str_contains(get(proc.run([exe(),"-?"],[],"",20000),1),"SQL Server Command Line Tool")}
 /// the password goes in the environment, never among the arguments
-f/call(c:L[S],db:S,odbc:B,more:L[S],ms:I)>L[S]/io{
+/// how is -Q, and what a question; or -i, and what a file
+f/call(c:L[S],db:S,odbc:B,how:S,what:S,ms:I)>L[S]/io{
   a:=[exe(),"-S",str_join([or(get(c,2),"127.0.0.1"),or(get(c,3),"1433")],",")]
   ?odbc==false{a=push(a,"-W")}
-  a=also(a,["-s","\t","-w","65535","-y","8000","-b"])
-  ?get(c,5)!=""{a=also(a,["-U",get(c,5)])}:{a=push(a,"-E")}
-  ?or(db,get(c,4))!=""{a=also(a,["-d",or(db,get(c,4))])}
+  %x~["-s","\t","-w","65535","-y","8000","-b"]{a=push(a,x)}
+  ?get(c,5)!=""{a=push(push(a,"-U"),get(c,5))}:{a=push(a,"-E")}
+  ?or(db,get(c,4))!=""{a=push(push(a,"-d"),or(db,get(c,4)))}
   t:=opt(c,"tls")
   /// require: encrypted, any certificate. verify-*: checked too. Nothing said: as the program does, any certificate
   enc:="-C"
@@ -52,7 +53,7 @@ f/call(c:L[S],db:S,odbc:B,more:L[S],ms:I)>L[S]/io{
     enc="-Ndisable"
     ?odbc==true{enc="-No"}
   }
-  a=also(push(a,enc),more)
+  a=push(push(push(a,enc),how),what)
   env:=[]
   ?get(c,6)!=""{env=push(env,str_concat("SQLCMDPASSWORD=",get(c,6)))}
   ?opt(c,"ca")!=""{env=push(env,str_concat("SSL_CERT_FILE=",opt(c,"ca")))}
@@ -60,13 +61,13 @@ f/call(c:L[S],db:S,odbc:B,more:L[S],ms:I)>L[S]/io{
   ?get(r,0)=="127"{^bad("sqlcmd not found: install mssql-tools18 (or go-sqlcmd) and put it on PATH")}
   ^r
 }
-f/raw_lines(c:L[S],q0:S,db:S)>L[S]/io{
+f/raw_lines(c:L[S],q0:V[S,sql],db:S)>L[S]/io{
   odbc:=is_odbc()
   q:=q0
   /// lets job_cancel find it in the server
   tag:=env_get("ZAP_JOB_TAG")
-  ?tag!=""{q=str_join(["/* zapjob-",tag," */ ",q],"")}
-  r:=call(c,db,odbc,["-Q",q],120000)
+  ?tag!=""{q=door.sql_all(["/* zapjob-",tag," */ ",q])}
+  r:=call(c,db,odbc,"-Q",q,120000)
   ?failed(r)==true{
     s:=str_trim(get(r,1))
     k:=str_find(s,"Msg ")
@@ -146,7 +147,13 @@ f/table(s:S)>S{
   }
   ^str_join(["[",str_join(out,","),"]"],"")
 }
-f/ask(c:L[S],q:S,db:S)>L[S]/io{
+/// the same with names of the database in it, as door.sql_names has them
+f/about(c:L[S],q:V[S,sql],names:L[S],db:S)>L[S]/io{
+  w:=door.sql_names("mssql",q,names)
+  ?w==""{^bad("a name in this database has an end of line or a $(, that the client of SQL Server would take for its own")}
+  ^ask(c,w,db)
+}
+f/ask(c:L[S],q:V[S,sql],db:S)>L[S]/io{
   a:=raw_lines(c,q,db)
   ?failed(a)==true{^a}
   ^good(table(get(a,1)))
@@ -168,8 +175,8 @@ f/from_hex(h:S)>S{
   ^str_join(out,"")
 }
 /// with FOR JSON: exact values, and a NULL that is not the word NULL. The text comes in pieces, in hexadecimal
-f/ask_json(c:L[S],q:S)>L[S]/io{
-  w:=str_join(["SET NOCOUNT ON; DECLARE @j nvarchar(max) = ISNULL((",q," FOR JSON PATH, INCLUDE_NULL_VALUES), N''); WITH n AS (SELECT 0 AS i UNION ALL SELECT i + 1 FROM n WHERE i < (LEN(@j) - 1) / 1900) SELECT i, CONVERT(varchar(max), CAST(SUBSTRING(@j, i * 1900 + 1, 1900) AS varbinary(max)), 2) AS c FROM n ORDER BY i OPTION (MAXRECURSION 0)"],"")
+f/ask_json(c:L[S],q:V[S,sql])>L[S]/io{
+  w:=door.sql_all(["SET NOCOUNT ON; DECLARE @j nvarchar(max) = ISNULL((",q," FOR JSON PATH, INCLUDE_NULL_VALUES), N''); WITH n AS (SELECT 0 AS i UNION ALL SELECT i + 1 FROM n WHERE i < (LEN(@j) - 1) / 1900) SELECT i, CONVERT(varchar(max), CAST(SUBSTRING(@j, i * 1900 + 1, 1900) AS varbinary(max)), 2) AS c FROM n ORDER BY i OPTION (MAXRECURSION 0)"])
   a:=raw_lines(c,w,"")
   ?failed(a)==true{^a}
   xs:=str_split(get(a,1),"\n")
@@ -186,7 +193,7 @@ f/ask_json(c:L[S],q:S)>L[S]/io{
   ?json_ok(t)==false{^bad("not JSON")}
   ^good(t)
 }
-f/sql(c:L[S],q:S)>L[S]/io{
+.f/sql(c:L[S],q:V[S,sql])>L[S]/io{
   w:=str_lower(get(str_split(str_replace(str_replace(str_trim(q),"\n"," "),"\t"," ")," "),0))
   one:=w=="select"
   ?w=="with"{one=true}
@@ -222,18 +229,18 @@ f/quoted(s:S)>S{^str_replace(s,"'","''")}
   t:=jobs.arg(p,n-1)
   ?w=="dbs"{^column(ask(c,"SELECT name FROM sys.databases ORDER BY name",""),"name","")}
   ?w=="schemas"{^column(ask(c,"SELECT name FROM sys.schemas ORDER BY name",x),"name","")}
-  ?w=="tables"{^column(ask(c,str_join(["SELECT table_name FROM INFORMATION_SCHEMA.TABLES WHERE table_schema='",quoted(t),"' ORDER BY 1"],""),s),"table_name","")}
-  ?w=="columns"{^column(ask(c,str_join(["SELECT column_name, data_type FROM INFORMATION_SCHEMA.COLUMNS WHERE table_schema='",quoted(s),"' AND table_name='",quoted(t),"' ORDER BY ordinal_position"],""),db),"column_name","data_type")}
+  ?w=="tables"{^column(about(c,"SELECT table_name FROM INFORMATION_SCHEMA.TABLES WHERE table_schema='@t' ORDER BY 1",["@t",t],s),"table_name","")}
+  ?w=="columns"{^column(about(c,"SELECT column_name, data_type FROM INFORMATION_SCHEMA.COLUMNS WHERE table_schema='@s' AND table_name='@t' ORDER BY ordinal_position",["@s",s,"@t",t],db),"column_name","data_type")}
   ?w=="browse"{^good(str_join(["SELECT TOP 200 * FROM ",s,".",t,";"],""))}
   /// here x is the file to write, and not SQL
   ?w=="dump"{^dump(c,door.to_write(x),false)}
   ?w=="dump_schema"{^dump(c,door.to_write(x),true)}
   ?w=="restore"{
-    r:=call(c,"",is_odbc(),["-i",x],600000)
+    r:=call(c,"",is_odbc(),"-i",x,600000)
     ?failed(r)==true{^bad(str_concat("restore failed: ",str_slice(str_trim(get(r,1)),0,400)))}
     ^good(str_join(["restored ",x," into the active mssql database"],""))
   }
-  ^sql(c,x)
+  ^bad(str_concat("mssql does not know ",w))
 }
 
 /// ---- the whole database as a script -----------------------------------------------------------------
@@ -255,9 +262,9 @@ f/type_of(r:Json)>S{
   ?t=="timestamp"{^"rowversion"}
   ^t
 }
-/// the expression that writes a column as T-SQL would read it back
-f/written(name:S,t:S)>S{
-  c:=named(name)
+/// the expression that writes a column as T-SQL would read it back. mark is what is there for its name, until door.sql_names
+f/written(mark:S,t:S)>S{
+  c:=str_join(["[",mark,"]"],"")
   e:=""
   how:=""
   ?is(t,"int bigint smallint tinyint decimal numeric bit")==true{e=str_join(["CONVERT(varchar(64), ",c,")"],"")}
@@ -324,15 +331,16 @@ f/dump(c:L[S],path:S,only_schema:B)>L[S]/io,fs{
     t:=get(tabs,i)
     oid:=fl(t,"oid")
     full:=str_join([named(fl(t,"sch")),named(fl(t,"tab"))],".")
-    a=ask(c,str_replace("SELECT c.name AS name, ty.name AS tname, c.max_length AS max_length, c.precision AS prec, c.scale AS scale, c.is_nullable AS nullable, c.is_identity AS ident, c.is_computed AS comp, ISNULL(CAST(ic.seed_value AS varchar(40)), '') AS seed, ISNULL(CAST(ic.increment_value AS varchar(40)), '') AS inc, ISNULL(dc.definition, '') AS dflt FROM sys.columns c JOIN sys.types ty ON ty.user_type_id = c.user_type_id LEFT JOIN sys.identity_columns ic ON ic.object_id = c.object_id AND ic.column_id = c.column_id LEFT JOIN sys.default_constraints dc ON dc.parent_object_id = c.object_id AND dc.parent_column_id = c.column_id WHERE c.object_id = @o ORDER BY c.column_id","@o",oid),"")
+    a=about(c,"SELECT c.name AS name, ty.name AS tname, c.max_length AS max_length, c.precision AS prec, c.scale AS scale, c.is_nullable AS nullable, c.is_identity AS ident, c.is_computed AS comp, ISNULL(CAST(ic.seed_value AS varchar(40)), '') AS seed, ISNULL(CAST(ic.increment_value AS varchar(40)), '') AS inc, ISNULL(dc.definition, '') AS dflt FROM sys.columns c JOIN sys.types ty ON ty.user_type_id = c.user_type_id LEFT JOIN sys.identity_columns ic ON ic.object_id = c.object_id AND ic.column_id = c.column_id LEFT JOIN sys.default_constraints dc ON dc.parent_object_id = c.object_id AND dc.parent_column_id = c.column_id WHERE c.object_id = @o ORDER BY c.column_id",["@o",oid],"")
     ?failed(a)==true{^a}
     all:=got(a,"name")
-    a=ask(c,str_replace("SELECT i.name AS iname, c.name AS cname, i.type_desc AS tdesc, ic.is_descending_key AS d FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE i.object_id = @o AND i.is_primary_key = 1 ORDER BY ic.key_ordinal","@o",oid),"")
+    a=about(c,"SELECT i.name AS iname, c.name AS cname, i.type_desc AS tdesc, ic.is_descending_key AS d FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE i.object_id = @o AND i.is_primary_key = 1 ORDER BY ic.key_ordinal",["@o",oid],"")
     ?failed(a)==true{^a}
     pk:=got(a,"iname")
     defs:=[]
     head:=[]
     vals:=[]
+    names1:=["@start","","@s",fl(t,"sch"),"@t",fl(t,"tab")]
     ident:=false
     j:=0
     @j<len(all){
@@ -345,7 +353,9 @@ f/dump(c:L[S],path:S,only_schema:B)>L[S]/io,fs{
         defs=push(defs,d)
         ?is(fl(r,"tname"),"timestamp rowversion")==false{
           head=push(head,named(fl(r,"name")))
-          vals=push(vals,written(fl(r,"name"),fl(r,"tname")))
+          m:=str_join(["@",str_int(len(vals)),"c"],"")
+          vals=push(vals,written(m,fl(r,"tname")))
+          names1=push(push(names1,m),fl(r,"name"))
           ?on(r,"ident")==true{ident=true}
         }
       }
@@ -357,8 +367,8 @@ f/dump(c:L[S],path:S,only_schema:B)>L[S]/io,fs{
     ?only_schema==true{data=false}
     ?data==true{
       start:=str_join(["INSERT INTO ",full," (",str_join(head,", "),") VALUES ("],"")
-      e:=str_join(["CAST(N'",quoted(start),"' AS nvarchar(max)) + ",str_join(vals," + N', ' + ")," + N');'"],"")
-      a=ask(c,str_join(["SELECT ",e," AS stmt FROM ",full],""),"")
+      e:=str_join(["CAST(N'@start' AS nvarchar(max)) + ",str_join(vals," + N', ' + ")," + N');'"],"")
+      a=about(c,str_join(["SELECT ",e," AS stmt FROM [@s].[@t]"],""),list_set(names1,1,start),"")
       ?failed(a)==true{^a}
       rs:=got(a,"stmt")
       ?ident==true{out=also(out,[str_join(["SET IDENTITY_INSERT ",full," ON"],""),"GO"])}
@@ -382,7 +392,7 @@ f/dump(c:L[S],path:S,only_schema:B)>L[S]/io,fs{
   i=0
   @i<len(xs){
     r:=get(xs,i)
-    a=ask(c,str_replace(str_replace("SELECT c.name AS cname, ic.is_descending_key AS d, ic.is_included_column AS inc FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = @o AND ic.index_id = @x ORDER BY ic.is_included_column, ic.key_ordinal","@o",fl(r,"oid")),"@x",fl(r,"xid")),"")
+    a=about(c,"SELECT c.name AS cname, ic.is_descending_key AS d, ic.is_included_column AS inc FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = @o AND ic.index_id = @x ORDER BY ic.is_included_column, ic.key_ordinal",["@o",fl(r,"oid"),"@x",fl(r,"xid")],"")
     ?failed(a)==true{^a}
     kc:=got(a,"cname")
     u:=""
@@ -400,7 +410,7 @@ f/dump(c:L[S],path:S,only_schema:B)>L[S]/io,fs{
   i=0
   @i<len(xs){
     r:=get(xs,i)
-    a=ask(c,str_replace("SELECT pc.name AS pcol, rc.name AS rcol FROM sys.foreign_key_columns k JOIN sys.columns pc ON pc.object_id = k.parent_object_id AND pc.column_id = k.parent_column_id JOIN sys.columns rc ON rc.object_id = k.referenced_object_id AND rc.column_id = k.referenced_column_id WHERE k.constraint_object_id = @o ORDER BY k.constraint_column_id","@o",fl(r,"fid")),"")
+    a=about(c,"SELECT pc.name AS pcol, rc.name AS rcol FROM sys.foreign_key_columns k JOIN sys.columns pc ON pc.object_id = k.parent_object_id AND pc.column_id = k.parent_column_id JOIN sys.columns rc ON rc.object_id = k.referenced_object_id AND rc.column_id = k.referenced_column_id WHERE k.constraint_object_id = @o ORDER BY k.constraint_column_id",["@o",fl(r,"fid")],"")
     ?failed(a)==true{^a}
     kc:=got(a,"pcol")
     s:=str_join(["ALTER TABLE ",named(fl(r,"psch")),".",named(fl(r,"ptab"))," ADD CONSTRAINT ",named(fl(r,"fname"))," FOREIGN KEY (",names(kc,"pcol",""),") REFERENCES ",named(fl(r,"rsch")),".",named(fl(r,"rtab"))," (",names(kc,"rcol",""),")"],"")
@@ -414,7 +424,7 @@ f/dump(c:L[S],path:S,only_schema:B)>L[S]/io,fs{
   xs=got(a,"oid")
   i=0
   @i<len(xs){
-    a=raw_lines(c,str_replace("SELECT CONVERT(varchar(max), CAST(m.definition AS varbinary(max)), 2) AS h FROM sys.sql_modules m WHERE m.object_id = @o","@o",fl(get(xs,i),"oid")),"")
+    a=raw_lines(c,door.sql_names("mssql","SELECT CONVERT(varchar(max), CAST(m.definition AS varbinary(max)), 2) AS h FROM sys.sql_modules m WHERE m.object_id = @o",["@o",fl(get(xs,i),"oid")]),"")
     ?failed(a)==true{^a}
     h:=str_trim(jobs.arg(str_split(get(a,1),"\n"),2))
     /// 8000 digits is where sqlcmd cuts: half a view is worse than none

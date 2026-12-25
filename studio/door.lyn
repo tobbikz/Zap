@@ -1,5 +1,9 @@
 m/door
+i/http
+i/net
+i/proc
 i/sys
+i/tls
 
 /// Where a text that came from outside (a file, another program, the network, a folder that is read) becomes the path of a file, or a program that starts.
 /// Each function here looks at something, and what it lets in is V[S,path] or V[S,program]: Lyn refuses any other text from outside there.
@@ -15,11 +19,21 @@ i/sys
 ///   door.named(path)         a file that may not be there, as the certificates of a connection. The program ends when it is not one line, or a folder
 ///   door.command(file,text)  a command that this file of settings has: "" when another user than this one (or root) made the file, or anybody can write in it
 ///   door.program(dir,name)   dir/name, when it is a program that this user can start: "" when not
+/// SQL. Values and names are not the same as the text that a person writes:
+///   door.their_sql(text)              what the person wrote, in the editor of their own Zap or in a script that they chose: theirs to run, whatever it says
+///   door.sql_names(driver,sql,names)  sql of this program with names of their database in it: ["@t",table], each one as the quotes around its mark ask
+///   door.sql_all(parts)               pieces that are good, one after another
+/// The options of ssh, that come in a request to the bridge:
+///   door.ssh_refuses(words)           "", or why ssh does not get them
+///   door.ssh_word(words,i)            the word i of them, "" when they are refused
+/// An address of the settings:
+///   door.post(url,heads,text,ms)      as web.fetch, to a web address on one line and without a user in it
 
 /// a Lyn from before the marks takes these words for types
 e/path{for_path}
 e/program{for_program}
 e/shell{for_shell}
+e/sql{for_sql}
 
 f/kind(p:S)>I/io{^get(sys.look(p,true),0)}
 f/one_line(p:S)>B{^p!="" and str_contains(p,"\n")==false}
@@ -96,4 +110,223 @@ f/in_windows(way:S)>B{
   p:=sys.join(dir,name)
   ?stays(name)==false or sys.can_run(p)==false{^""}
   ^p
+}
+
+/// ---- SQL ------------------------------------------------------------------------------------------------------
+
+/// A person may ask their database for anything: this is the place where Zap lets them, and there is no other. So the text is not looked at, and only who asks
+/// can be: this program has the permissions of the person who started it, and not those that a program with the set-uid bit lends to somebody else. What comes
+/// by the socket of the bridge is of the same person too: bridge.serve_one hangs up when it is not.
+.f/their_sql(text:Tn[S])>V[S,sql]/io,ffi{
+  ?ffi_int(ffi_sym(0,"getuid"),[])!=ffi_int(ffi_sym(0,"geteuid"),[]){^""}
+  ^text
+}
+.f/sql_all(parts:L[V[S,sql]])>V[S,sql]{
+  out:=[]
+  %p~parts{out=push(out,p)}
+  ^str_join(out,"")
+}
+/// a name without quotes around it: letters, numbers, _ $ and the points between names
+f/bare(s:S)>B{
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    k:=str_slice(s,i,i+1)
+    ?str_contains(" \t\n\r'\"`;,()[]{}<>=+*/\\%&|!?:@#~^",k)==true{^false}
+    i=i+1
+  }
+  ^s!="" and str_contains(s,"--")==false
+}
+f/twice(s:S,k:S)>S{
+  ?k==""{^s}
+  ^str_replace(s,k,str_concat(k,k))
+}
+/// what the client of SQL Server would take for its own: GO on a line, !! on a line, $(NAME)
+f/for_sqlcmd(s:S)>B{^str_contains(s,"\n") or str_contains(s,"\r") or str_contains(s,"$(")}
+/// names is a mark and its name, one after another; no mark is the beginning of another one. "" when a name cannot be written there. A name in '[@s].[@t]' is
+/// in two: it gets the ]] of the inner ones, and then the '' of the outer ones
+.f/sql_names(driver:S,sql:V[S,sql],names:L[S])>V[S,sql]{
+  ms:=driver=="mssql"
+  // in these a \ in '..' changes what comes after it
+  slash:=str_contains(" mysql clickhouse chhttp bigquery snowflake ",str_join([" ",driver," "],""))
+  out:=[]
+  outer:=""
+  inner:=""
+  i:=0
+  n:=str_len(sql)
+  @i<n{
+    k:=str_slice(sql,i,i+1)
+    hit:=0-1
+    ?k=="@"{
+      j:=0
+      @j+1<len(names){
+        m:=get(names,j)
+        ?hit<0 and str_slice(sql,i,i+str_len(m))==m{hit=j}
+        j=j+2
+      }
+    }
+    ?hit>=0{
+      v:=get(names,hit+1)
+      ?ms and for_sqlcmd(v){^""}
+      ?outer==""{?bare(v)==false{^""}}
+      v=twice(v,inner)
+      ?outer=="'" and slash{v=twice(v,"\\")}
+      out=push(out,twice(v,outer))
+      i=i+str_len(get(names,hit))
+    }:{
+      out=push(out,k)
+      i=i+1
+      ?outer==""{
+        ?str_contains("'\"`",k){outer=k}
+        ?ms and k=="["{outer="]"}
+      }:{
+        ?k==outer{
+          ?str_slice(sql,i,i+1)==outer{
+            out=push(out,k)
+            i=i+1
+          }:{outer="" inner=""}
+        }:{
+          ?outer=="'"{
+            ?inner!=""{?k==inner{inner=""}}:{
+              ?k=="\""{inner=k}
+              ?ms and k=="["{inner="]"}
+            }
+          }
+        }
+      }
+    }
+  }
+  ^str_join(out,"")
+}
+
+/// ---- ssh ------------------------------------------------------------------------------------------------------
+
+/// The words between ssh and the port, as ssh reads them: a word can have more than one option, and the value beside it or in the next one. Those that start a
+/// program, load one or write a file are refused: who wants them has ~/.ssh/config, that is theirs, and no request can change it
+f/ssh_names()>S{^" addkeystoagent addressfamily batchmode bindaddress bindinterface canonicaldomains canonicalizefallbacklocal canonicalizehostname canonicalizemaxdots casignaturealgorithms certificatefile checkhostip ciphers compression connectionattempts connecttimeout controlmaster controlpath controlpersist dynamicforward exitonforwardfailure fingerprinthash forwardagent gatewayports globalknownhostsfile gssapiauthentication gssapidelegatecredentials hashknownhosts hostbasedauthentication hostkeyalgorithms hostkeyalias hostname identitiesonly identityagent identityfile ipqos kbdinteractiveauthentication kbdinteractivedevices kexalgorithms localforward loglevel macs nohostauthenticationforlocalhost numberofpasswordprompts passwordauthentication port preferredauthentications proxyjump pubkeyacceptedalgorithms pubkeyacceptedkeytypes pubkeyauthentication rekeylimit remoteforward requiredrsasize serveralivecountmax serveraliveinterval stricthostkeychecking tcpkeepalive tunnel updatehostkeys user userknownhostsfile verifyhostkeydns visualhostkey "}
+/// a user, a host, or some of them. ssh puts them in the text of a ProxyCommand (%h %r %n %k, that the person may have in ~/.ssh/config) and of -J, and a shell reads it:
+/// so there is no letter that a shell reads, no - where a name begins, as ssh -W -oX would take it for an option, and a \ only in DOMAIN\user
+f/ssh_host(s:S)>B{
+  first:=true
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    k:=str_slice(s,i,i+1)
+    ?k=="-" and first{^false}
+    ?k=="\\"{
+      ?first or str_contains(str_slice(s,i,n),"@")==false or str_contains("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",str_slice(s,i+1,i+2))==false{^false}
+    }:{
+      ?str_contains("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-@:%+,[]/",k)==false{?str_code(s,i)/8<128{^false}}
+    }
+    first=str_contains("@,/:[\\",k)
+    i=i+1
+  }
+  ^s!=""
+}
+f/ssh_o(s:S)>S{
+  t:=str_replace(str_trim(s),"\t"," ")
+  a:=str_find(t,"=")
+  b:=str_find(t," ")
+  ?a<0 or b>=0 and b<a{a=b}
+  ?a<=0{^str_concat("-o without NAME=VALUE: ",s)}
+  name:=str_lower(str_trim(str_slice(t,0,a)))
+  ?str_contains(ssh_names(),str_join([" ",name," "],""))==false or str_contains(name," "){^str_join(["-o ",str_slice(t,0,a)," is not taken here (it can start a program): put it in ~/.ssh/config"],"")}
+  ?str_contains(" hostname user proxyjump hostkeyalias ",str_join([" ",name," "],"")){?ssh_host(str_trim(str_replace(str_slice(t,a,str_len(t)),"="," ")))==false{^str_concat("a letter that no host or user has: ",s)}}
+  ^""
+}
+.f/ssh_refuses(w:L[S])>S/io{
+  n:=len(w)-2
+  ?n<0{^"no host"}
+  %x~w{?plain_word(x)==false{^"a control character"}}
+  i:=0
+  @i<n{
+    x:=get(w,i)
+    ?str_slice(x,0,1)!="-" or str_len(x)<2{^str_concat("no option of ssh: ",x)}
+    j:=1
+    @j<str_len(x){
+      k:=str_slice(x,j,j+1)
+      j=j+1
+      ?str_contains("46AaCkKnNqTvxXY",k)==false{
+        ?str_contains("bBcDiJlLmopRF",k)==false{^str_join(["-",k," is not taken here: put it in ~/.ssh/config"],"")}
+        v:=str_slice(x,j,str_len(x))
+        ?v==""{
+          i=i+1
+          ?i>=n{^str_join(["-",k," without its value"],"")}
+          v=get(w,i)
+        }
+        j=str_len(x)
+        ?k=="o"{
+          why:=ssh_o(v)
+          ?why!=""{^why}
+        }
+        ?k=="J" or k=="l"{?ssh_host(v)==false{^str_concat("a letter that no host or user has: ",v)}}
+        // another file of settings can start programs: the same question as for a file of commands
+        ?k=="F"{?command(v,"x")==""{^str_concat("somebody else can write in this file, or it is not there: ",v)}}
+      }
+    }
+    i=i+1
+  }
+  ?ssh_host(get(w,n))==false{^str_concat("this is no host: ",get(w,n))}
+  // * is any address of this computer
+  ?ssh_host(str_replace(get(w,n+1),"*","0"))==false{^str_concat("these are no ports: ",get(w,n+1))}
+  ^""
+}
+f/plain_word(s:S)>B{
+  i:=0
+  @i<str_len(s){
+    ?str_code(s,i)/8<32{^false}
+    i=i+1
+  }
+  ^s!=""
+}
+/// It is good for a command: of all the words, only the user, the host and the name of its key (-l, -J, -o User..) get to a shell, here or at the other side, and
+/// those have no letter that it reads. The others are for ssh alone, and none of them starts a program
+.f/ssh_word(w:L[S],i:I)>V[S,shell]/io{
+  ?ssh_refuses(w)!=""{^""}
+  ^get(w,i)
+}
+
+/// ---- the web --------------------------------------------------------------------------------------------------
+
+/// An address that the person has in their settings can be of any host, their own network too: that is what a webhook is for. It has to be a web address, on
+/// one line, and without a user: http://good.example@evil.example goes to the second one. It is what web.fetch does, by its pieces: the Lyn of today has no way
+/// to say V[S,url], and the next one asks for it in web.fetch. When everybody has that one this is a verifier, and web.fetch
+.f/post(url:S,heads:L[S],text:S,ms:I)>L[S]/io,fs,net{
+  a:=http.address(url)
+  how:=get(a,0)
+  ?how!="http" and how!="https"{^["0",str_concat("not a web address: ",url)]}
+  ?plain_word(url)==false or str_contains(url," ") or get(a,1)=="" or str_contains(get(a,1),"@"){^["0",str_concat("not a web address: ",url)]}
+  port:=get(a,2)
+  ?port==""{^["0","the address has no port after :"]}
+  i:=0
+  @i<str_len(port){
+    ?str_contains("0123456789",str_slice(port,i,i+1))==false{^["0",str_concat("not a port: ",port)]}
+    i=i+1
+  }
+  fd:=net.dial(get(a,1),json_parse(port),ms)
+  ?fd<0{^["0",str_concat("connection failed: ",net.why())]}
+  o:=[fd,0]
+  usual:="80"
+  ?how=="https"{
+    usual="443"
+    o=tls.open(fd,get(a,1),"verify","","","")
+    s:=tls.greeting(get(o,0))
+    ?s!="ok"{
+      r:=done(o)
+      ^["0",str_concat("connection failed: ",s)]
+    }
+  }
+  host:=get(a,1)
+  ?str_contains(host,":"){host=str_join(["[",host,"]"],"")}
+  ?port!=usual{host=str_join([host,port],":")}
+  path:=get(a,3)
+  ?path==""{path="/"}
+  out:=http.ask(get(o,0),get(o,0),"POST",host,path,heads,text,ms)
+  r:=done(o)
+  ^out
+}
+f/done(o:L[I])>I/io{
+  r:=net.close(get(o,0))
+  ?get(o,1)>0{r=proc.stop(get(o,1))}
+  ^r
 }

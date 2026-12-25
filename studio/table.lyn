@@ -298,8 +298,7 @@ f/list(d:S)>L[S]{
       q:=get(xs,i+1)
       t:=str_replace(get(xs,i+2),"@TB",get(p,2))
       ?q==""{out=push(out,t)}:{
-        q=str_replace(str_replace(str_replace(q,"@d",drive.sq(db)),"@s",drive.sq(s)),"@t",drive.sq(get(p,2)))
-        rows:=drive.rows(drive.query(c,q))
+        rows:=drive.rows(drive.query(c,door.sql_names(d,q,["@d",db,"@s",s,"@t",get(p,2)])))
         got:=[]
         j:=0
         @j<len(rows){

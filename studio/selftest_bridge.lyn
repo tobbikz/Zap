@@ -161,6 +161,7 @@ f/main()>U/io,fs{
   ?str_contains(at,"\n\n\n\n  fin")==true{shown="yes"}
   bad=bad+same("term_screen",shown,"yes")
   bad=bad+same("tunnel",str_slice(ask(me,b,["tunnel_open","u","nobody"]),0,12),"error: usage")
+  bad=bad+same("tunnel_command",ask(me,b,["tunnel_open","u","-o ProxyCommand=x h 1:a:2"]),"error: ssh: -o ProxyCommand is not taken here (it can start a program): put it in ~/.ssh/config")
   bad=bad+same("list",ask(me,b,["list"]),"d|Framed\nl|Framed\nt|Term\ntx|Sql")
   bad=bad+same("stop",ask(me,b,["stop","t"]),"stopped")
   bad=bad+same("wrong_kind",ask(me,b,["term_screen","l"]),"error: no Term session 'l' (start it first)")
