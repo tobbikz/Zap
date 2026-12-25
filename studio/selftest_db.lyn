@@ -33,6 +33,17 @@ f/main()>U/io,fs{
   r=check("pin",str_join([ask(d,"db.lyn","conn_pin one"),ask(d,"db.lyn","conn_pin one")]," "),"pinned one unpinned one")
   s=ask(d,"db.lyn","conn_use one")
   r=check("driver",ask(d,"db.lyn","driver"),"sqlite")
+  /// a file with the number of a query that was cut: nobody is ended, and least of all ourselves
+  s=ask(d,"db.lyn","job_poll")
+  jb:=sys.join(d,str_concat(sys.base(drive.tmp()),"/zap_studio_job"))
+  u:=sys.mkdirs(jb)
+  %x~["","0","-1","1","-","x","99999999999999999999"]{
+    t=write_file(sys.join(jb,"q.sql"),"select 1")
+    t=write_file(sys.join(jb,"pid"),str_concat(x,"\n"))
+    gone:=sys.unlink(sys.join(jb,"out"))
+    r=check(str_concat("job_poll_",x),ask(d,"db.lyn","job_poll"),"running")
+    r=check(str_concat("job_cancel_",x),ask(d,"db.lyn","job_cancel"),"cancelled")
+  }
   /// numbers arrive as the database wrote them
   t=write_file(p,"{\"ok\":true,\"result\":{\"result\":[{\"id\":2,\"big\":9007199254740993,\"n\":\"b\\tc\",\"m\":12345678.12},{\"id\":10,\"big\":null,\"n\":\"Ánd\",\"m\":-0.5}]}}")
   r=check("grid",ask(d,"db.lyn",str_concat("grid ",p)),"id\tbig\tn\tm\nn\tn\ts\tn\n2\t9007199254740993\tb c\t12345678.12\n10\tNULL\tÁnd\t-0.5")

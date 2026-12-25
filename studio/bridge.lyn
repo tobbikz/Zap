@@ -3,6 +3,7 @@ i/door
 i/proc
 i/link
 i/sys
+i/nums
 i/kept
 
 /// Zap Studio bridge: long-lived programs behind one local socket.
@@ -274,7 +275,12 @@ f/messages(s:I)>I/io{
       head:=str_lower(part(s,0,e))
       at:=str_find(head,"content-length:")
       size:=0
-      ?at>=0{size=json_parse(str_trim(get(str_split(str_slice(head,at+15,str_len(head)),"\n"),0)))}
+      ?at>=0{size=nums.int_or(str_trim(get(str_split(str_slice(head,at+15,str_len(head)),"\n"),0)),0-1)}
+      /// no size, or one that no message has: what comes next cannot be read any more. As if it had ended, and who asks is told so
+      ?size<0 or size>1000000000{
+        r:=p(s,48,0)
+        ^p(s,72,1)
+      }
       ?n>=e+size{
         text:=part(s,e,e+size)
         r:=forget(s,e+size)
@@ -396,7 +402,7 @@ f/number(s:S)>I{
     ?str_contains("0123456789",str_slice(s,i,i+1))==false{^0}
     i=i+1
   }
-  ^json_parse(s)
+  ^nums.int_or(s,0)
 }
 f/order2(t:I,k:I,a:I,b:I)>I/io{
   y:=g(t,0)

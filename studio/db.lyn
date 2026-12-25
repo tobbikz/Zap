@@ -6,6 +6,7 @@ i/proc
 i/jobs
 i/drive
 i/engines
+i/nums
 i/table
 i/pg
 i/my
@@ -501,7 +502,7 @@ f/job_start(file:S,how:S)>S/io,fs{
   t=write_file(sys.join(j,"id"),id)
   pid:=proc.leave(push(push(kept.ours("db",drive.here()),"job_run"),how),[str_concat("ZAP_JOB_TAG=",id)],sys.join(j,"log"))
   t=write_file(sys.join(j,"pid"),str_int(pid))
-  wait:=json_parse(drive.or("ZAP_JOB_WAIT","150"))
+  wait:=nums.setting("ZAP_JOB_WAIT",150)
   t0:=now_ms()
   @now_ms()-t0<wait{
     ?file_exists(sys.join(j,"out"))==true{^"done"}
@@ -520,8 +521,9 @@ f/job_poll()>S/io,fs,ffi{
   ?file_exists(sys.join(j,"out"))==true{^"done"}
   ?file_exists(sys.join(j,"q.sql"))==false{^"none"}
   /// it ended without an answer: say what it said, do not wait for ever
-  pid:=file_text(sys.join(j,"pid"))
-  ?pid!=""{?ffi_int(ffi_sym(0,"kill"),[json_parse(pid),0])!=0{
+  /// a file that was cut has no number: then nothing is known of it, and it is not looked for. kill of 0 or -1 would be of ourselves, or of all
+  pid:=nums.int_or(file_text(sys.join(j,"pid")),0)
+  ?pid>1{?ffi_int(ffi_sym(0,"kill"),[pid,0])!=0{
     ?file_exists(sys.join(j,"out"))==false{
       t:=write_file(sys.join(j,"out"),str_join(["0\n",drive.wrong(str_concat("the query stopped: ",drive.text(sys.join(j,"log")))),"\n"],""))
     }
@@ -534,7 +536,7 @@ f/job_cancel(c0:L[S])>S/io,fs,ffi,net{
   ?file_exists(sys.join(j,"q.sql"))==false{^"nothing is running"}
   ?file_exists(sys.join(j,"out"))==true{^"query already finished"}
   tag:=file_text(sys.join(j,"id"))
-  pid:=file_text(sys.join(j,"pid"))
+  pid:=nums.int_or(file_text(sys.join(j,"pid")),0)
   c:=drive.tunnel(c0)
   d:=get(c,1)
   a:=["",""]
@@ -563,7 +565,7 @@ f/job_cancel(c0:L[S])>S/io,fs,ffi,net{
     a=engines.sql(c,door.sql_names(d,stop,["@g",tag]))
   }
   r:=0
-  ?pid!=""{r=ffi_int(ffi_sym(0,"kill"),[0-json_parse(pid),15])}
+  ?pid>1{r=ffi_int(ffi_sym(0,"kill"),[0-pid,15])}
   r=sys.sleep_ms(100)
   ?file_exists(sys.join(j,"out"))==false{
     gone:=sys.unlink(sys.join(j,"out.part"))
@@ -878,7 +880,7 @@ f/ask(c0:L[S],kind:S,at:S)>L[S]/io,fs,net{
   ^drive.columns(c,at)
 }
 f/cached(c:L[S],kind:S,at:S)>L[S]/io,fs,net{
-  ttl:=json_parse(drive.or("ZAP_STUDIO_CACHE_TTL","300"))
+  ttl:=nums.setting("ZAP_STUDIO_CACHE_TTL",300)
   k:=str_join([drive.active(),get(c,1),get(c,7),get(c,4),at,file_text(type_filter()),file_text(drive.sys_file())],"|")
   p:=door.below(cache(),str_join([kind,str_int(drive.hash(k))],"."))
   s:=sys.look(p,true)

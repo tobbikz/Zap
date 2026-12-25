@@ -1,10 +1,12 @@
 m/selftest
 i/ide
 i/zcore
+i/nums
 i/createform
 
 /// pure checks for the statement splitter (no window, no server): `lyn --eval studio/selftest.lyn`
-f/main()>U/io{
+f/setenv(k: S, v: S) > I / io,ffi { ^ffi_int(ffi_sym(0, "setenv"), [k, v, 1]) }
+f/main()>U/io,fs{
   t := "-- c\nSELECT 1;\n\nSELECT 2;\n-- tail\n"
   ?ide.is_blank("  \n-- x\n")==1{ print("SELFTEST blank=ok") }
   ?ide.is_blank("SELECT 1")==0{ print("SELFTEST code=ok") }
@@ -47,6 +49,21 @@ f/main()>U/io{
   ?zcore.col_stats(tt, 2)=="2 rows · 1 distinct · 1 null · min 10 max 10 sum 10"{ print("SELFTEST stats=ok") }
   ?zcore.fixed("9.5")==950{ print("SELFTEST fixed=ok") }
   ?zcore.fixed("-2")==(0 - 200){ print("SELFTEST fixedneg=ok") }
+  ?zcore.fixed("+5")==500 and zcore.fixed("+50212345678")==5021234567800 and zcore.fixed("+.25")==25 and zcore.fixed("x")==0{ print("SELFTEST fixedplus=ok") }
+  ?zcore.fixed("99999999999999999999")==9000000000000000000 and zcore.fixed("-99999999999999999999.5")==(0 - 9000000000000000050){ print("SELFTEST fixedlong=ok") }
+  ?zcore.col_stats("a\nn\n+5\n-2\n10\n", 0)=="3 rows · 3 distinct · min -2 max 10 sum 13"{ print("SELFTEST statsplus=ok") }
+  ?zcore.col_stats("a\nn\n7\n99999999999999999999\n", 0)=="2 rows · 2 distinct · min 7 max 7 sum 7 · 1 too long to add"{ print("SELFTEST statslong=ok") }
+  ?zcore.col_stats("a\nn\n9000000000000000000\n9000000000000000001\n", 0)=="2 rows · 2 distinct · min 9000000000000000000 max 9000000000000000001 sum too long to add"{ print("SELFTEST statssum=ok") }
+  ?str_contains(zcore.timing_histogram("+5\n20\n"), "0")==true and zcore.timing_histogram("+5\n20\n")==zcore.timing_histogram("5\n20\n"){ print("SELFTEST histplus=ok") }
+  bad := 0
+  %s~["", "-", "+", "abc", "50ms", " 5", "5.0", "1e3", "9223372036854775808"]{ ?nums.int_or(s, 0 - 7)!=0 - 7{ bad = bad + 1 } }
+  ?nums.int_or("007", 0)!=7 or nums.int_or("+5", 0)!=5 or nums.int_or("-9223372036854775808", 0)>0 - 9223372036854775807{ bad = bad + 1 }
+  %s~["", "0", "abc", "-1", "+80", "65536", "99999999999999999999"]{ ?nums.port(s)!=0 - 1{ bad = bad + 1 } }
+  ?nums.port("65535")!=65535{ bad = bad + 1 }
+  ?bad==0{ print("SELFTEST nums=ok") }
+  bad = setenv("ZAP_JOB_WAIT", "50ms") + setenv("ZAP_STUDIO_CACHE_TTL", "60") + setenv("ZAP_STUDIO_HEALTH_TICKS", "abc")
+  ?nums.wrong_settings()=="ZAP_JOB_WAIT is no number: 50ms (150 is used)  ZAP_STUDIO_HEALTH_TICKS is no number: abc (150 is used)" and nums.setting("ZAP_JOB_WAIT", 150)==150 and nums.setting("ZAP_STUDIO_CACHE_TTL", 300)==60{ print("SELFTEST settings=ok") }
+  ?ide.bridge_do("lsphover", "main", "/a")==ide.bridge_do("lspcomp", "12", "/a") and str_find(ide.bridge_do("lsphover", "0:1", "/a"), "The place is LINE:COLUMN")==0{ print("SELFTEST place=ok") }
   ?zcore.unfixed(1250)=="12.5"{ print("SELFTEST unfixed=ok") }
   em := "T|a|id:int,b_id:int\nT|b|id:int\nE|a|b_id|b|id"
   el := zcore.er_layout(em, 700)

@@ -1,6 +1,7 @@
 m/door
 i/http
 i/net
+i/nums
 i/proc
 i/sys
 i/tls
@@ -298,12 +299,8 @@ f/plain_word(s:S)>B{
   ?plain_word(url)==false or str_contains(url," ") or get(a,1)=="" or str_contains(get(a,1),"@"){^["0",str_concat("not a web address: ",url)]}
   port:=get(a,2)
   ?port==""{^["0","the address has no port after :"]}
-  i:=0
-  @i<str_len(port){
-    ?str_contains("0123456789",str_slice(port,i,i+1))==false{^["0",str_concat("not a port: ",port)]}
-    i=i+1
-  }
-  fd:=net.dial(get(a,1),json_parse(port),ms)
+  ?nums.port(port)<0{^["0",str_concat("not a port: ",port)]}
+  fd:=net.dial(get(a,1),nums.port(port),ms)
   ?fd<0{^["0",str_concat("connection failed: ",net.why())]}
   o:=[fd,0]
   usual:="80"

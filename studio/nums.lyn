@@ -1,0 +1,52 @@
+m/nums
+
+/// The numbers that Studio reads in a text. json_parse gives something that counts as 0 for a text that is none, and nobody hears of it: here None says so.
+///   nums.int(s)             the whole number that all of the text is, or None. Digits with or without a sign, that fit in 64 bits
+///   nums.int_or(s,other)    or `other`: for a list that Studio writes, where what is not there has a meaning
+///   nums.port(s)            a port, 1 to 65535, or -1
+///   nums.setting(name,n)    a setting of the environment, n when it is not there or is no number from 0
+///   nums.wrong_settings()   what to say to the person of those that are no number, "" when all are good
+/// It is sys.int of the next Lyn, written here as today's does not have it.
+
+.f/int(s:S)>Option[I]{
+  n:=str_len(s)
+  i:=0
+  less:=str_slice(s,0,1)=="-"
+  ?less or str_slice(s,0,1)=="+"{i=1}
+  ?i>=n{^None}
+  // below 0 there is room for one more
+  v:=0
+  @i<n{
+    d:=str_code(s,i)/8-48
+    ?d<0 or d>9{^None}
+    ?v<0-922337203685477580 or v==0-922337203685477580 and d>8{^None}
+    v=v*10-d
+    i=i+1
+  }
+  ?less{^Some(v)}
+  ?v<0-9223372036854775807{^None}
+  ^Some(0-v)
+}
+.f/int_or(s:S,other:I)>I{
+  n:=other
+  #int(s){Some(v)>{n=v} None>{n=other}}
+  ^n
+}
+.f/port(s:S)>I{
+  n:=int_or(s,0-1)
+  ?n<1 or n>65535 or str_contains(s,"+"){^0-1}
+  ^n
+}
+.f/setting(name:S,other:I)>I/io{
+  n:=int_or(env_get(name),0-1)
+  ?n<0{^other}
+  ^n
+}
+.f/wrong_settings()>S/io{
+  out:=[]
+  %w~[["ZAP_JOB_WAIT","150"],["ZAP_STUDIO_CACHE_TTL","300"],["ZAP_STUDIO_HEALTH_TICKS","150"]]{
+    s:=env_get(get(w,0))
+    ?s!="" and setting(get(w,0),0-1)<0{out=push(out,str_join([get(w,0)," is no number: ",s," (",get(w,1)," is used)"],""))}
+  }
+  ^str_join(out,"  ")
+}

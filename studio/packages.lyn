@@ -1,4 +1,5 @@
 m/packages
+i/nums
 i/door
 i/hash
 i/jobs
@@ -60,8 +61,8 @@ f/atom(a:S,b:S)>I{
   x:=number(a)
   y:=number(b)
   ?x==true{?y==true{
-    n:=json_parse(short(a))
-    m:=json_parse(short(b))
+    n:=nums.int_or(short(a),0)
+    m:=nums.int_or(short(b),0)
     ?n<m{^0-1}
     ?n>m{^1}
     ^0
@@ -290,7 +291,7 @@ f/build(b:S)>I{
     i=i+1
   }
   ?s==""{^0}
-  ^json_parse(short(s))
+  ^nums.int_or(short(s),0)
 }
 /// is a better than b?
 f/better(a:S,b:S)>B{
@@ -506,7 +507,7 @@ f/rename_bytes(p:V[S,path],old:S,new:S)>S/io,ffi{
     i:=0
     @i<len(xs){
       x:=get(xs,i)
-      ?str_contains(get(x,0),".tar.zst")==true{?s==""{s=pack.from_memory(json_parse(get(x,1)),json_parse(get(x,2)),dir,[],0)}}
+      ?str_contains(get(x,0),".tar.zst")==true{?s==""{s=pack.from_memory(nums.int_or(get(x,1),0),nums.int_or(get(x,2),0),dir,[],0)}}
       i=i+1
     }
     r:=pack.unmap(m)

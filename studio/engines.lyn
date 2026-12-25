@@ -1,6 +1,7 @@
 m/engines
 i/door
 i/net
+i/nums
 i/http
 i/hash
 i/tls
@@ -41,11 +42,6 @@ f/or(a:S,b:S)>S{
 f/port(c:L[S],usual:S)>S{
   p:=get(c,3)
   ?p==""{^usual}
-  i:=0
-  @i<str_len(p){
-    ?str_contains("0123456789",str_slice(p,i,i+1))==false{^usual}
-    i=i+1
-  }
   ?p=="0"{^usual}
   ^p
 }
@@ -102,7 +98,9 @@ f/firsts(a:L[S])>L[S]{
 
 /// [fd, fd, process]. With TLS a process of ours sits between: std/tls.lyn
 f/open(c:L[S],host:S,at:S,secure:B)>L[I]/io,fs,net{
-  fd:=net.dial(host,json_parse(at),20000)
+  k:=nums.port(at)
+  ?k<0{^[0-2,0-2,0]}
+  fd:=net.dial(host,k,20000)
   ?fd<0{^[fd,fd,0]}
   ?secure==false{^[fd,fd,0]}
   o:=tls.open(fd,host,checks(c,host),door.named(opt(c,"ca")),door.named(opt(c,"cert")),door.named(opt(c,"key")))
@@ -124,6 +122,7 @@ f/checks(c:L[S],host:S)>S{
 }
 /// "" when the line is up, else why not
 f/up(o:L[I])>S/io{
+  ?get(o,0)==0-2{^"the port of this connection is no number from 1 to 65535"}
   ?get(o,0)<0{^str_concat("connection failed: ",net.why())}
   ?get(o,2)==0{^""}
   s:=tls.greeting(get(o,0))
@@ -198,7 +197,7 @@ f/in_http(c:L[S])>L[S]/io,fs,net{
   a:=web(d,"GET",base(d,"9000","9440 8443"),[],"")
   s:=get(a,1)
   ?str_contains(s,"clickhouse-client program")==false{^d}
-  ?strict(c)==true{^list_set(d,3,str_int(json_parse(p)-997))}
+  ?strict(c)==true and nums.port(p)>997{^list_set(d,3,str_int(nums.port(p)-997))}
   k:=str_find(s,"use port ")
   ?k<0{^d}
   ^list_set(d,3,get(str_split(str_slice(s,k+9,str_len(s))," "),0))
@@ -399,7 +398,7 @@ f/as_type(t:S,ty:S)>S{
 f/seconds(s:S)>I{
   ?str_contains(s,".")==true{^to_int(json_parse(s))}
   ?str_contains(str_upper(s),"E")==true{^to_int(json_parse(s))}
-  ^json_parse(s)
+  ^nums.int_or(s,0)
 }
 f/two(n:I)>S{
   s:=str_int(n)
@@ -751,7 +750,7 @@ f/resp(h:I)>S/io{
   }
   ?json_ok(v)==false{^str_concat("!unexpected redis reply ",str_slice(s,0,60))}
   ?k==":"{^v}
-  n:=json_parse(v)
+  n:=nums.int_or(v,0-1)
   ?n<0{^"null"}
   ?k=="$"{
     ?net.need(h,n+2)==false{^"!redis closed the connection"}
@@ -1005,7 +1004,7 @@ f/redis(c:L[S],w:S,x:S)>L[S]/io,fs,net{
   ?w=="schemas"{^good("keys")}
   ?w=="browse"{^good(str_concat("BROWSE ",real(last(x))))}
   o:=open(c,or(get(c,2),"127.0.0.1"),port(c,"6379"),strict(c))
-  ?get(o,0)<0{^bad(str_concat("connection failed: ",net.why()))}
+  ?get(o,0)<0{^bad(up(o))}
   h:=net.reader(get(o,0),60000)
   a:=redis_do(c,o,h,w,x)
   r:=net.free(h)
@@ -1104,8 +1103,10 @@ f/element(b:I,at0:I,name:S,t:S)>I/io{
   ?kind==0{
     whole:=str_contains(t,".")==false
     ?str_contains(t,"e")==true{whole=false}
+    /// one that does not fit in 64 bits goes as a double, as in a JSON
+    ?whole and nums.int_or(t,0)==0 and nums.int_or(t,1)==1{whole=false}
     ?whole==true{
-      n:=json_parse(t)
+      n:=nums.int_or(t,0)
       kind=18
       ?n<2147483648{?n>0-2147483649{kind=16}}
       ?kind==16{
@@ -1140,7 +1141,7 @@ f/unpack(b:I,at:I,top:I,many:B)>L[S]/io{
     a:=bson_value(k,b,z-b+1,end-1)
     ?str_slice(get(a,0),0,1)=="!"{^a}
     ?many==true{out=push(out,get(a,0))}:{out=push(out,pair(name,get(a,0)))}
-    i=json_parse(get(a,1))
+    i=nums.int_or(get(a,1),0)
   }
   ?many==true{^[str_join(["[",str_join(out,","),"]"],""),str_int(end)]}
   ^[pairs(out),str_int(end)]
@@ -1499,7 +1500,7 @@ f/mongo_sql(c:L[S],o:L[I],h:I,q:S)>L[S]/io{
     ^rows([pairs([pair("count",value(object(get(a,1)),"n"))])])
   }
   size:=lim
-  ?str_len(lim)>3{size="500"}:{?json_parse(lim)>500{size="500"}}
+  ?str_len(lim)>3{size="500"}:{?nums.int_or(lim,0)>500{size="500"}}
   a:=cursor(o,h,db,ask(o,h,db,[pair("find",jobs.raw([coll])),pair("filter",filt),pair("limit",lim),pair("batchSize",size)]))
   ?failed(a)==true{^a}
   ^flat(get(a,1))
@@ -1574,7 +1575,7 @@ f/mongo_do(c:L[S],o:L[I],h:I,w:S,x:S)>L[S]/io{
 /// any command of MongoDB, for the tests: "name" and its value in JSON, one after another
 .f/mongo_command(c:L[S],xs:L[S])>L[S]/io,fs,net{
   o:=open(c,or(get(c,2),"127.0.0.1"),port(c,"27017"),strict(c))
-  ?get(o,0)<0{^bad(str_concat("connection failed: ",net.why()))}
+  ?get(o,0)<0{^bad(up(o))}
   h:=net.reader(get(o,0),20000)
   a:=sign_in(c,o,h)
   ?failed(a)==false{
@@ -1594,7 +1595,7 @@ f/mongo(c:L[S],w:S,x:S)>L[S]/io,fs,net{
   ?w=="schemas"{^good("collections")}
   ?w=="browse"{^good(str_join(["find ",real(last(x))," {} limit 100"],""))}
   o:=open(c,or(get(c,2),"127.0.0.1"),port(c,"27017"),strict(c))
-  ?get(o,0)<0{^bad(str_concat("connection failed: ",net.why()))}
+  ?get(o,0)<0{^bad(up(o))}
   h:=net.reader(get(o,0),120000)
   a:=mongo_do(c,o,h,w,x)
   r:=net.free(h)

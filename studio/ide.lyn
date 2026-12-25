@@ -3,6 +3,7 @@ i/door
 i/proc
 i/sys
 i/kept
+i/nums
 
 /// Lattice INTENT door for Zap Studio (-> latticed over TCP).
 /// Databases are asked by studio/db.lyn, this computer by studio/tools.lyn, long sessions by studio/bridge.lyn:
@@ -352,7 +353,7 @@ f/program(name: S, arg: S) > S / io {
   @go==1{
     go = 0
     ?k<n{
-      dd = json_parse(part(nth(s, k), "|", 0))
+      dd = nums.int_or(part(nth(s, k), "|", 0), 0)
       ?dd>d{
         c = (c + 1)
         k = (k + 1)
@@ -453,7 +454,7 @@ f/program(name: S, arg: S) > S / io {
     ?idx>=0{
       ln = nth(t, idx)
       ?part(ln, "|", 4)!="1"{
-        d = json_parse(part(ln, "|", 0))
+        d = nums.int_or(part(ln, "|", 0), 0)
         kd = part(ln, "|", 1)
         kids = children(kd, part(ln, "|", 3), d + 1)
         nl = str_concat(str_int(d), str_concat("|", str_concat(kd, str_concat("|", str_concat(part(ln, "|", 2), str_concat("|", str_concat(part(ln, "|", 3), "|1|")))))))
@@ -484,13 +485,13 @@ f/program(name: S, arg: S) > S / io {
 /// indices (`|i|j|`) of the rows on the chain from the root to row `sel`, `sel` included
 .f/chain_of(tree: S, sel: I) > S {
   out := str_concat("|", str_concat(str_int(sel), "|"))
-  d := json_parse(part(nth(tree, sel), "|", 0))
+  d := nums.int_or(part(nth(tree, sel), "|", 0), 0)
   k := sel
   @k>0{
     k = k - 1
-    ?json_parse(part(nth(tree, k), "|", 0))<d{
+    ?nums.int_or(part(nth(tree, k), "|", 0), 0)<d{
       out = str_concat(out, str_concat(str_int(k), "|"))
-      d = json_parse(part(nth(tree, k), "|", 0))
+      d = nums.int_or(part(nth(tree, k), "|", 0), 0)
     }
   }
   ^out
@@ -507,7 +508,7 @@ f/program(name: S, arg: S) > S / io {
   d := 0
   @k<n{
     ln = nth(tree, k)
-    d = json_parse(part(ln, "|", 0))
+    d = nums.int_or(part(ln, "|", 0), 0)
     ?skip>=0{
       ?d<=skip{ skip = 0 - 1 }
     }
@@ -536,7 +537,7 @@ f/program(name: S, arg: S) > S / io {
   ln := ""
   @k<sel{
     ln = nth(tree, k)
-    d = json_parse(part(ln, "|", 0))
+    d = nums.int_or(part(ln, "|", 0), 0)
     ?skip>=0{
       ?d<=skip{ skip = 0 - 1 }
     }
@@ -1309,14 +1310,16 @@ f/program(name: S, arg: S) > S / io {
   }
   ?kind=="lsphover"{
     ?str_len(f)==0{ ^"Open or save a file first." }
-    l := json_parse(part(text, ":", 0)) - 1
-    c := json_parse(part(text, ":", 1)) - 1
+    l := nums.int_or(str_trim(part(text, ":", 0)), 0) - 1
+    c := nums.int_or(str_trim(part(text, ":", 1)), 0) - 1
+    ?l<0 or c<0{ ^"The place is LINE:COLUMN, both from 1, as 12:5." }
     ^bridge(str_concat("lsp_hover lsp ", str_concat(f, str_concat(" ", str_concat(str_int(l), str_concat(" ", str_int(c)))))))
   }
   ?kind=="lspcomp"{
     ?str_len(f)==0{ ^"Open or save a file first." }
-    l := json_parse(part(text, ":", 0)) - 1
-    c := json_parse(part(text, ":", 1)) - 1
+    l := nums.int_or(str_trim(part(text, ":", 0)), 0) - 1
+    c := nums.int_or(str_trim(part(text, ":", 1)), 0) - 1
+    ?l<0 or c<0{ ^"The place is LINE:COLUMN, both from 1, as 12:5." }
     ^bridge(str_concat("lsp_complete lsp ", str_concat(f, str_concat(" ", str_concat(str_int(l), str_concat(" ", str_int(c)))))))
   }
   ?kind=="dapstart"{ ^bridge_text("dap_start dap", text) }

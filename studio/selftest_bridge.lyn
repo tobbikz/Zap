@@ -121,6 +121,13 @@ f/main()>U/io,fs{
   ?len(a)>1{
     ?get(a,1)=="lsp"{exit(lsp())}
     ?get(a,1)=="dap"{exit(dap())}
+    /// a server that says no size for its message, and then goes on
+    ?get(a,1)=="cut"{
+      ok:=c("write",[1,str_concat("Content-Length: ",str_concat(get(a,2),"\r\n\r\n{}")),str_len(get(a,2))+22])
+      s:=message()
+      s=message()
+      exit(0)
+    }
     exit(sql())
   }
   me:=sys.full("/proc/self/exe")
@@ -162,6 +169,13 @@ f/main()>U/io,fs{
   bad=bad+same("term_screen",shown,"yes")
   bad=bad+same("tunnel",str_slice(ask(me,b,["tunnel_open","u","nobody"]),0,12),"error: usage")
   bad=bad+same("tunnel_command",ask(me,b,["tunnel_open","u","-o ProxyCommand=x h 1:a:2"]),"error: ssh: -o ProxyCommand is not taken here (it can start a program): put it in ~/.ssh/config")
+  t0:=now_ms()
+  %n~["abc","-5","9223372036854775807",""]{
+    w:=ask(me,b,["lsp_start","c",str_join(push(push(play,"cut"),str_concat("'",str_concat(n,"'")))," ")])
+    bad=bad+same(str_concat("no_size_",n),str_slice(w,0,6),"error:")
+    w=ask(me,b,["stop","c"])
+  }
+  bad=bad+same("no_size_at_once",json_stringify(now_ms()-t0<15000),"true")
   bad=bad+same("list",ask(me,b,["list"]),"d|Framed\nl|Framed\nt|Term\ntx|Sql")
   bad=bad+same("stop",ask(me,b,["stop","t"]),"stopped")
   bad=bad+same("wrong_kind",ask(me,b,["term_screen","l"]),"error: no Term session 'l' (start it first)")
