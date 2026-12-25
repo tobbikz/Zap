@@ -206,15 +206,7 @@ f/pick(v:S,other:S)>S{
 }
 /// the drivers whose protocol we speak ourselves: [ended, what it says]. w as in engines.lyn, sql with a text
 .f/engine(c:L[S],w:S,x:S)>L[S]/io,fs,net{
-  ?w=="sql"{^engines.run(c,w,code(unmarked(x)))}
   ^engines.run(c,w,x)
-}
-/// without the mark of job_cancel: it travels apart
-f/unmarked(q:S)>S{
-  s:=str_trim(q)
-  ?str_find(s,"/* zap-job:")!=0{^s}
-  k:=str_find(s,"*/")
-  ^str_slice(s,k+2,str_len(s))
 }
 /// the client of Lattice is still Python, in its own repo
 .f/lattice(c:L[S],a:L[S])>S/io,fs{
@@ -341,7 +333,7 @@ f/in_tx(c:L[S],q:S)>S/io,fs{
   ?starts(o,["ERROR","FATAL","error:"])==true{^wrong(o)}
   ^wrap_json(o)
 }
-.f/query(c:L[S],q:S)>S/io,fs,net{
+.f/query(c:L[S],q:V[S,sql])>S/io,fs,net{
   d:=get(c,1)
   ?d=="lattice"{^lattice(c,["--kind","zap.sql","--sql",q])}
   ?file_exists(tx_file())==true{^in_tx(c,q)}
@@ -350,7 +342,7 @@ f/in_tx(c:L[S],q:S)>S/io,fs{
     argv:=["sqlite3"]
     /// BEGIN; ...: the first mistake ends it
     ?str_find(q,"BEGIN; ")==0{argv=push(argv,"-bail")}
-    a=proc.run(also(argv,["-json",get(c,7),q]),[],"",0)
+    a=proc.run(push(push(push(argv,"-json"),get(c,7)),q),[],"",0)
     ?get(a,0)!="0"{^wrong(get(a,1))}
     ?str_find(get(a,1),"QUERY PLAN")==0{^plan(get(a,1))}
     ^wrap_json(get(a,1))
@@ -371,7 +363,7 @@ f/in_tx(c:L[S],q:S)>S/io,fs{
     ^wrap_json(get(a,1))
   }
   ?is_eng(c)==true{
-    a=engine(c,"sql",q)
+    a=engines.sql(c,q)
     ?get(a,0)!="0"{^wrong(get(a,1))}
     ^wrap_json(get(a,1))
   }
@@ -401,7 +393,7 @@ f/in_tx(c:L[S],q:S)>S/io,fs{
 /// the rows of an answer; none when it is an error
 .f/rows(s:S)>L{^jobs.items(under(object(first(s)),"result"),"result")}
 /// first value of every row
-.f/column(c:L[S],q:S)>L[S]/io,fs,net{
+.f/column(c:L[S],q:V[S,sql])>L[S]/io,fs,net{
   xs:=rows(query(c,q))
   out:=[]
   i:=0
@@ -412,7 +404,7 @@ f/in_tx(c:L[S],q:S)>S/io,fs{
   ^out
 }
 /// name|type of every row
-f/pairs(c:L[S],q:S)>L[S]/io,fs,net{
+f/pairs(c:L[S],q:V[S,sql])>L[S]/io,fs,net{
   xs:=rows(query(c,q))
   out:=[]
   i:=0
@@ -446,7 +438,7 @@ f/no_sys(xs:L[S],hide:S)>L[S]/io,fs{
   }
   ^out
 }
-f/names(c:L[S],k:S,q:S)>L[S]/io,fs,net{
+f/names(c:L[S],k:S,q:V[S,sql])>L[S]/io,fs,net{
   s:=query(c,q)
   m:=under(object(first(s)),"result")
   xs:=jobs.items(m,k)
@@ -480,7 +472,7 @@ f/ask_engine(c:L[S],w:S,x:S)>L[S]/io,fs,net{
 }
 .f/schemas(c:L[S],db:S)>L[S]/io,fs,net{
   d:=get(c,1)
-  ?d=="lattice"{^names(c,"schemas",str_join(["SHOW SCHEMAS FROM ",db,";"],""))}
+  ?d=="lattice"{^names(c,"schemas",filled(c,"SHOW SCHEMAS FROM @s;",db,""))}
   ?d=="sqlite"{^["main"]}
   ?d=="duckdb"{^no_sys(column(c,"SELECT schema_name FROM information_schema.schemata ORDER BY 1"),"information_schema pg_catalog")}
   ?d=="postgres"{^no_sys(column(c,"SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT LIKE 'pg_toast%' ORDER BY 1"),"pg_catalog information_schema")}
@@ -488,11 +480,11 @@ f/ask_engine(c:L[S],w:S,x:S)>L[S]/io,fs,net{
   ?d=="clickhouse"{^[db]}
   ^ask_engine(c,"schemas",db)
 }
-f/filled(q:S,a:S,b:S)>S{^str_replace(str_replace(q,"@s",sq(a)),"@t",sq(b))}
+f/filled(c:L[S],q:V[S,sql],a:S,b:S)>S{^door.sql_names(get(c,1),q,["@s",a,"@t",b])}
 .f/tables(c:L[S],at:S)>L[S]/io,fs,net{
   d:=get(c,1)
   s:=get(path(at),2)
-  ?d=="lattice"{^names(c,"tables",str_join(["SHOW TABLES FROM ",at,";"],""))}
+  ?d=="lattice"{^names(c,"tables",filled(c,"SHOW TABLES FROM @s;",at,""))}
   ?d=="sqlite"{
     xs:=column(c,"SELECT name FROM sqlite_master WHERE type IN ('table','view') ORDER BY 1")
     ?show_sys()==true{^xs}
@@ -504,16 +496,16 @@ f/filled(q:S,a:S,b:S)>S{^str_replace(str_replace(q,"@s",sq(a)),"@t",sq(b))}
     }
     ^out
   }
-  ?str_contains(" duckdb postgres mysql ",str_join([" ",d," "],""))==true{^column(c,filled("SELECT table_name FROM information_schema.tables WHERE table_schema='@s' ORDER BY 1",s,""))}
-  ?d=="clickhouse"{^column(c,filled("SELECT name FROM system.tables WHERE database='@s' ORDER BY 1",s,""))}
+  ?str_contains(" duckdb postgres mysql ",str_join([" ",d," "],""))==true{^column(c,filled(c,"SELECT table_name FROM information_schema.tables WHERE table_schema='@s' ORDER BY 1",s,""))}
+  ?d=="clickhouse"{^column(c,filled(c,"SELECT name FROM system.tables WHERE database='@s' ORDER BY 1",s,""))}
   ^ask_engine(c,"tables",at)
 }
 .f/views(c:L[S],at:S)>L[S]/io,fs,net{
   d:=str_join([" ",get(c,1)," "],"")
   s:=get(path(at),2)
   ?d==" sqlite "{^column(c,"SELECT name FROM sqlite_master WHERE type = 'view' ORDER BY 1")}
-  ?str_contains(" duckdb postgres mysql trino snowflake bigquery mssql ",d)==true{^column(c,filled("SELECT table_name FROM information_schema.tables WHERE table_schema='@s' AND table_type = 'VIEW' ORDER BY 1",s,""))}
-  ?str_contains(" clickhouse chhttp ",d)==true{^column(c,filled("SELECT name FROM system.tables WHERE database='@s' AND engine LIKE '%View' ORDER BY 1",s,""))}
+  ?str_contains(" duckdb postgres mysql trino snowflake bigquery mssql ",d)==true{^column(c,filled(c,"SELECT table_name FROM information_schema.tables WHERE table_schema='@s' AND table_type = 'VIEW' ORDER BY 1",s,""))}
+  ?str_contains(" clickhouse chhttp ",d)==true{^column(c,filled(c,"SELECT name FROM system.tables WHERE database='@s' AND engine LIKE '%View' ORDER BY 1",s,""))}
   ^[]
 }
 .f/columns(c:L[S],at:S)>L[S]/io,fs,net{
@@ -521,13 +513,13 @@ f/filled(q:S,a:S,b:S)>S{^str_replace(str_replace(q,"@s",sq(a)),"@t",sq(b))}
   p:=path(at)
   s:=get(p,1)
   t:=get(p,2)
-  ?d=="lattice"{^names(c,"columns",str_join(["DESCRIBE ",at,";"],""))}
-  ?d=="sqlite"{^pairs(c,filled("SELECT name AS name, type AS type FROM pragma_table_info('@t')","",t))}
+  ?d=="lattice"{^names(c,"columns",filled(c,"DESCRIBE @s;",at,""))}
+  ?d=="sqlite"{^pairs(c,filled(c,"SELECT name AS name, type AS type FROM pragma_table_info('@t')","",t))}
   q:="SELECT column_name AS name, data_type AS type FROM information_schema.columns WHERE table_schema='@s' AND table_name='@t' ORDER BY ordinal_position"
-  ?d=="duckdb"{^pairs(c,filled(q,pick(s,"public"),t))}
-  ?d=="postgres"{^pairs(c,filled(q,pick(s,"public"),t))}
-  ?d=="mysql"{^pairs(c,filled(q,s,t))}
-  ?d=="clickhouse"{^pairs(c,filled("SELECT name AS name, type AS type FROM system.columns WHERE database='@s' AND table='@t'",s,t))}
+  ?d=="duckdb"{^pairs(c,filled(c,q,pick(s,"public"),t))}
+  ?d=="postgres"{^pairs(c,filled(c,q,pick(s,"public"),t))}
+  ?d=="mysql"{^pairs(c,filled(c,q,s,t))}
+  ?d=="clickhouse"{^pairs(c,filled(c,"SELECT name AS name, type AS type FROM system.columns WHERE database='@s' AND table='@t'",s,t))}
   ^ask_engine(c,"columns",at)
 }
 /// foreign keys of a schema: table|column|table|column
@@ -536,9 +528,9 @@ f/filled(q:S,a:S,b:S)>S{^str_replace(str_replace(q,"@s",sq(a)),"@t",sq(b))}
   q:=""
   ?d=="sqlite"{q="SELECT m.name AS t, f.\"from\" AS c, f.\"table\" AS rt, f.\"to\" AS rc FROM sqlite_master m, pragma_foreign_key_list(m.name) f WHERE m.type='table'"}
   std:="SELECT kcu.table_name AS t, kcu.column_name AS c, ccu.table_name AS rt, ccu.column_name AS rc FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name = tc.constraint_name WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = '@s'"
-  ?d=="postgres"{q=filled(std,s,"")}
-  ?d=="duckdb"{q=filled(std,s,"")}
-  ?d=="mysql"{q=filled("SELECT table_name AS t, column_name AS c, referenced_table_name AS rt, referenced_column_name AS rc FROM information_schema.key_column_usage WHERE referenced_table_name IS NOT NULL AND table_schema = '@s'",s,"")}
+  ?d=="postgres"{q=filled(c,std,s,"")}
+  ?d=="duckdb"{q=filled(c,std,s,"")}
+  ?d=="mysql"{q=filled(c,"SELECT table_name AS t, column_name AS c, referenced_table_name AS rt, referenced_column_name AS rc FROM information_schema.key_column_usage WHERE referenced_table_name IS NOT NULL AND table_schema = '@s'",s,"")}
   ?q==""{^[]}
   xs:=rows(query(c,q))
   out:=[]

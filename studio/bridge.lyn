@@ -849,12 +849,15 @@ f/tunnel(h:I,id:S,w:L[S])>S/io,fs{
   bits:=str_split(spec,":")
   port:=number(get(bits,0))
   ?len(bits)>=3{port=number(get(bits,len(bits)-3))}
+  /// the words come in a request, and an option of ssh can be a program to start
+  why:=door.ssh_refuses(w)
+  ?why!=""{^str_concat("error: ssh: ",why)}
   ssh:=env_get("ZAP_STUDIO_SSH")
   ?ssh==""{ssh="ssh"}
   argv:=[ssh,"-N","-o","ExitOnForwardFailure=yes","-o","BatchMode=yes"]
   i:=0
-  @i<n-2{argv=push(argv,get(w,i)) i=i+1}
-  argv=push(push(push(argv,"-L"),spec),get(w,n-2))
+  @i<n-2{argv=push(argv,door.ssh_word(w,i)) i=i+1}
+  argv=push(push(push(argv,"-L"),door.ssh_word(w,n-1)),door.ssh_word(w,n-2))
   t:=proc.start(argv,[],2)
   s:=add(h,id,5,get(t,0),0-1,get(t,2))
   t0:=now_ms()
@@ -862,9 +865,9 @@ f/tunnel(h:I,id:S,w:L[S])>S/io,fs{
   @now_ms()-t0<15000{
     r=pump(h,100)
     ?g(s,72)==1{
-      why:=str_trim(part(s,0,g(s,48)))
+      said:=str_trim(part(s,0,g(s,48)))
       r=drop(h,s)
-      ^str_concat("error: ssh exited: ",why)
+      ^str_concat("error: ssh exited: ",said)
     }
     ?open_port(port)==true{
       q:=str_int(port)

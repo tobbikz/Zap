@@ -352,6 +352,27 @@ f/unpack(url:S,dir:S,more:L[S],strip:I)>S/io,fs,net{
   ?s!=""{^s}
   ^pack.open(p,dir,more,strip)
 }
+/// the version of a package, 16.0.4236.2-1, written again from its numbers: the page that says it is of somebody else, and it goes into an address and the name of a
+/// file. "" when it is anything but numbers with a point or a - between them
+f/version(s:S)>S/io{
+  parts:=[]
+  %p~str_split(s,"-"){
+    ns:=[]
+    %x~str_split(p,"."){
+      i:=0
+      @i<str_len(x){
+        ?str_contains("0123456789",str_slice(x,i,i+1))==false{^""}
+        i=i+1
+      }
+      ?x=="" or str_len(x)>15{^""}
+      ns=push(ns,str_int(sys.number(x)))
+    }
+    parts=push(parts,str_join(ns,"."))
+  }
+  v:=str_join(parts,"-")
+  ?v!=s{^""}
+  ^v
+}
 /// the newest package with this name in the page of a folder
 f/newest(url:S,name:S)>S/io,fs,net{
   a:=web.fetch("GET",url,[],"",30000)
@@ -361,7 +382,11 @@ f/newest(url:S,name:S)>S/io,fs,net{
   @i<len(xs){
     k:=str_find(get(xs,i),"\"")
     s:=str_slice(get(xs,i),0,k)
-    ?str_contains(s,"amd64.deb")==true{out=push(out,str_join([name,"_",s],""))}
+    end:=str_find(s,"_amd64.deb")
+    ?end>0{
+      v:=version(str_slice(s,0,end))
+      ?v!="" and end+10==str_len(s){out=push(out,str_join([name,"_",v,"_amd64.deb"],""))}
+    }
     i=i+1
   }
   ?len(out)==0{^""}

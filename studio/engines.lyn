@@ -1604,7 +1604,12 @@ f/mongo(c:L[S],w:S,x:S)>L[S]/io,fs,net{
 
 /// ---- which one ------------------------------------------------------------------------------------------------------------------------
 
-/// w: sql dbs schemas tables columns browse, and dump dump_schema restore for SQL Server
+/// a question, or what this one takes for one
+.f/sql(c:L[S],q:V[S,sql])>L[S]/io,fs,net{
+  ?get(c,1)=="mssql"{^mssql.sql(c,q)}
+  ^run(c,"sql",q)
+}
+/// w: sql (but for SQL Server) dbs schemas tables columns browse, and dump dump_schema restore for SQL Server
 .f/run(c:L[S],w:S,x:S)>L[S]/io,fs,net{
   d:=get(c,1)
   ?d=="chhttp"{^ch(c,w,x)}

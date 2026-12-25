@@ -15,7 +15,7 @@ f/env_or(name:S,other:S)>S{
   ?v!=""{^v}
   ^other
 }
-f/main()>U/io,fs,ffi{
+f/main()>U/io,fs,ffi,net{
   a:=args()
   ?len(a)==1{
     print(door.below("/a",get(a,0)))
@@ -59,5 +59,40 @@ f/main()>U/io,fs,ffi{
   own:=door.command(sys.join(i,"a"),"ls x")
   r=ffi_int(ffi_sym(0,"chmod"),[sys.join(i,"a"),438])
   check("command",own=="ls x" and (door.command(sys.join(i,"a"),"ls x")=="" or sys.windows()) and door.command(sys.join(i,"none"),"ls x")=="" and door.command(i,"ls x")=="")
+  sql(d)
+  ssh(d)
   gone:=sys.remove_tree(d)
+}
+f/sql(d:S)>U/io,fs,net{
+  check("their_sql",door.their_sql("drop table x; -- all")=="drop table x; -- all")
+  q:="select '@s', '[@s].[@t]' from [@s].[@t] where \"@t\" = `@t`"
+  ns:=["@s","a'b]c","@t","x\"y`z\\"]
+  check("sql_mssql",door.sql_names("mssql",q,ns)=="select 'a''b]c', '[a''b]]c].[x\"y`z\\]' from [a'b]]c].[x\"y`z\\] where \"x\"\"y`z\\\" = `x\"y``z\\`")
+  /// a \ before the ' that closes would leave it open
+  check("sql_mysql",door.sql_names("mysql","where a='@t' and b=`@t`",["@t","x\\"])=="where a='x\\\\' and b=`x\\`" and door.sql_names("postgres","where a='@t'",["@t","x\\"])=="where a='x\\'")
+  check("sql_regclass",door.sql_names("postgres","select '\"@s\".\"@t\"'::regclass",["@s","a'\"","@t","b"])=="select '\"a''\"\"\".\"b\"'::regclass")
+  bad:=0
+  %v~["a b","a;b","a'b","a--b","","a(b","a/*b","a\nb"]{?door.sql_names("lattice","SHOW TABLES FROM @s;",["@s",v])!=""{bad=bad+1}}
+  %v~["db","db.main","a-b","año_1"]{?door.sql_names("lattice","SHOW TABLES FROM @s;",["@s",v])!=str_join(["SHOW TABLES FROM ",v,";"],""){bad=bad+1}}
+  %v~["a\nGO\n","$(SQLCMDPASSWORD)","a\r"]{?door.sql_names("mssql","select '@t'",["@t",v])!=""{bad=bad+1}}
+  check("sql_bare",bad==0)
+  check("post",get(door.post("http://a.example@b.example/",[],"x",50),0)=="0" and get(door.post("file:///etc/passwd",[],"x",50),1)=="not a web address: file:///etc/passwd" and get(door.post("http://127.0.0.1:1/a\r\nX: y",[],"x",50),0)=="0")
+}
+f/ssh(d:S)>U/io,fs,ffi{
+  bad:=0
+  %a~["me@h","-p 2222 me@bastion","-p2222 -4C -i /k -o StrictHostKeyChecking=no h","-J a@b:22,c -l me h","-o ServerAliveInterval=30 -oConnectTimeout=5 [::1]","-L 1:a:2 -A h","DOM\\ana@h","ana.b+c@h-1.x","-J a@b,c@d h","ñ@h"]{
+    w:=push(str_split(a," "),"15432:db.internal:5432")
+    ?door.ssh_refuses(w)!=""{bad=bad+1}
+    i:=0
+    @i<len(w){?door.ssh_word(w,i)!=get(w,i){bad=bad+1} i=i+1}
+  }
+  check("ssh_good",bad==0)
+  bad=0
+  %a~["-o ProxyCommand=x h","-oProxyCommand=x h","-4oproxycommand=x h","-o LocalCommand=x h","-o PermitLocalCommand=yes h","-o KnownHostsCommand=x h","-o PKCS11Provider=/x h","-o Include=/x h","-I /x h","-E /x h","-S /x h","-oProxyCommand=x","-F /none h","-o HostName=$(x) h","-J $(x) h","a`x`@h","h;x","-p","-o x h","x y h","me@-oProxyCommand=x","-J a,-oX h","-J a@-x h","-l -x h","-o HostKeyAlias=$(x) h","-o HostName=-x h","h\\","a\\@h","h\\x","ssh://-x","me@h&x","me@h|x","me@{a}","me@~"]{
+    ?door.ssh_word(push(str_split(a," "),"1:a:2"),0)!=""{bad=bad+1}
+  }
+  ?door.ssh_word(["-o","ProxyCommand x","h","1:a:2"],0)!="" or door.ssh_word(["-o"," ProxyCommand = x","h","1:a:2"],0)!="" or door.ssh_word(["h","-oProxyCommand=x"],0)!=""{bad=bad+1}
+  %a~["-oX","1:$(x):2","1:a:2;x","1:-x:2"]{?door.ssh_word(["h",a],1)!=""{bad=bad+1}}
+  ?door.ssh_word(["h","*:15432:[::1]:5432"],1)==""{bad=bad+1}
+  check("ssh_bad",bad==0)
 }
