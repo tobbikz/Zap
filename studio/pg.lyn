@@ -1,4 +1,5 @@
 m/pg
+i/nums
 i/door
 i/net
 i/tls
@@ -126,7 +127,7 @@ f/refusal(b:I,n:I,q:S)>S/io{
   out:=[str_join([or(field(b,n,"S"),"ERROR"),":  ",field(b,n,"M")],"")]
   k:=field(b,n,"P")
   ?q!=""{?k!=""{
-    l:=count_to(q,json_parse(k))
+    l:=count_to(q,nums.int_or(k,0))
     ?get(l,0)!=""{out=push(out,str_join(["LINE ",get(l,0),": ",str_slice(str_trim(get(l,1)),0,200)],""))}
   }}
   d:=field(b,n,"D")
@@ -282,15 +283,10 @@ f/reach(c:L[S],secure:B,must:B)>I/io,fs,net{
   host:=or(get(c,2),"127.0.0.1")
   fd:=0-1
   port:=or(get(c,3),"5432")
-  ok:=true
-  i:=0
-  @i<str_len(port){
-    ?str_contains("0123456789",str_slice(port,i,i+1))==false{ok=false}
-    i=i+1
-  }
+  ok:=nums.port(port)>0
   r=p(h,0,fd)
   ?ok==false{^wrong(h,str_concat("not a port: ",port))}
-  fd=net.dial(host,json_parse(port),20000)
+  fd=net.dial(host,nums.port(port),20000)
   r=p(h,0,fd)
   ?fd<0{^wrong(h,str_join(["connection to ",host,":",port," failed: ",net.why()],""))}
   ?secure==true{
@@ -369,7 +365,7 @@ f/shape(cs:L[S])>I/io{
   hows:=[]
   i:=0
   @i<len(cs)/2{
-    hows=push(hows,how(json_parse(get(cs,i*2+1))))
+    hows=push(hows,how(nums.int_or(get(cs,i*2+1),0)))
     i=i+1
   }
   ^shaped(cs,hows)

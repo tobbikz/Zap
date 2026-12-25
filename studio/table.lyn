@@ -1,4 +1,5 @@
 m/table
+i/nums
 i/drive
 i/jobs
 i/sys
@@ -197,7 +198,7 @@ f/small(s:S,r:Json)>S{
       ml:=jobs.field(r,"ml","0")
       ?ml=="-1"{^"(max)"}
       ?str_slice(ty,0,1)=="n"{
-        n:=json_parse(ml)
+        n:=nums.int_or(ml,0)
         ml=str_int(n/2)
       }
       ^str_join(["(",ml,")"],"")

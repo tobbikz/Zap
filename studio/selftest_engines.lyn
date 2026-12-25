@@ -160,6 +160,13 @@ f/main()>U/io,fs,net{
   r=c("kill",[get(s,0),9])
   r=c("waitpid",[get(s,0),0,0])
   r=check("closed",engines.run(k,"sql","PING"),"1 connection failed: Connection refused")
+  /// a port that is no number is said, and is neither 0 nor the usual one
+  %d~["redis","mongo","chhttp","elasticsearch","trino"]{
+    %x~["abc","6379x","70000","-1"]{
+      r=check(str_join(["port",d,x],"_"),engines.run(list_set(at(d,s,"a","",""),3,x),"sql","PING"),"1 the port of this connection is no number from 1 to 65535")
+    }
+  }
+  r=check("port_tls",engines.run(list_set(list_set(at("clickhouse",s,"a","",""),3,"abc"),8,"tls=require"),"sql","select 1"),"1 the port of this connection is no number from 1 to 65535")
   s=serve("mongo")
   k=at("mongo",s,"app","","")
   r=check("mongo_find",engines.run(k,"sql","db.users.find({\"a\":{\"$gt\":1.5},\"t\":[\"x\",null]}).limit(7);"),"0 [{\"_id\":1,\"name\":\"ana ñ\",\"amt\":10.5,\"big\":1099511627776,\"tags\":\"[\\\"a\\\",{\\\"k\\\":true}]\",\"b\":\"<binary 3 bytes>\",\"neg\":null},{\"_id\":2,\"name\":null,\"amt\":null,\"big\":null,\"tags\":null,\"b\":null,\"neg\":-5}]")

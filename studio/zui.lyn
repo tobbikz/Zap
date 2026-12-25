@@ -1,4 +1,5 @@
 m/zui
+i/nums
 i/gui
 i/ui
 i/ide
@@ -476,10 +477,10 @@ i/createform
   px := ((cw - pw) / 2)
   py := ((ch - ph) / 2)
   ?py<8{ py = 8 }
-  csel := json_parse(ide.part(dlg, "|", 0))
-  cdrv := json_parse(ide.part(dlg, "|", 1))
-  ctls := json_parse(ide.part(dlg, "|", 2))
-  crl := json_parse(ide.part(dlg, "|", 3))
+  csel := nums.int_or(ide.part(dlg, "|", 0), 0)
+  cdrv := nums.int_or(ide.part(dlg, "|", 1), 0)
+  ctls := nums.int_or(ide.part(dlg, "|", 2), 0)
+  crl := nums.int_or(ide.part(dlg, "|", 3), 0)
   msg := ide.part(dlg, "|", 4)
   dn := ide.nth(ide.drivers(), cdrv)
   a := gui.rect(f, cv, 0, 0, cw, ch, "#00000080")
@@ -617,8 +618,8 @@ i/createform
   px := ((cw - pw) / 2)
   py := ((ch - ph) / 2)
   ?py<8{ py = 8 }
-  kind := json_parse(ide.part(fo, "|", 0))
-  preset := json_parse(ide.part(fo, "|", 1))
+  kind := nums.int_or(ide.part(fo, "|", 0), 0)
+  preset := nums.int_or(ide.part(fo, "|", 1), 0)
   fl := ide.part(fo, "|", 2)
   d := ide.part(fo, "|", 3)
   msg := ide.part(fo, "|", 4)
@@ -671,7 +672,7 @@ i/createform
   @i<nt{
     ix = fx + ((i - ((i / 5) * 5)) * ((fw / 5)))
     iy = (y + ((i / 5) * 28))
-    a = pill(a, cv, str_concat("cft.", str_int(i)), ix, iy, (fw / 5) - 6, 24, json_parse(str_slice(fl, i, i + 1)), ide.nth(tl, i))
+    a = pill(a, cv, str_concat("cft.", str_int(i)), ix, iy, (fw / 5) - 6, 24, nums.int_or(str_slice(fl, i, i + 1), 0), ide.nth(tl, i))
     i = (i + 1)
   }
   ?nt>0{ y = (y + (((nt + 4) / 5) * 28) + 6) }
@@ -719,10 +720,10 @@ i/createform
       iy = (y + (i * 28))
       a = input(a, cv, str_concat("cc.n.", rs), fx, iy, 120, 24, "")
       a = tbtn(a, cv, str_concat("cc.t.", rs), fx + 126, iy, 110, 24, ide.part(rr, "|", 1))
-      a = pill(a, cv, str_concat("cc.nn.", rs), fx + 242, iy, 34, 24, json_parse(ide.part(rr, "|", 2)), "NN")
-      a = pill(a, cv, str_concat("cc.pk.", rs), fx + 280, iy, 34, 24, json_parse(ide.part(rr, "|", 3)), "PK")
-      a = pill(a, cv, str_concat("cc.id.", rs), fx + 318, iy, 34, 24, json_parse(ide.part(rr, "|", 4)), "ID")
-      a = pill(a, cv, str_concat("cc.uq.", rs), fx + 356, iy, 34, 24, json_parse(ide.part(rr, "|", 5)), "UQ")
+      a = pill(a, cv, str_concat("cc.nn.", rs), fx + 242, iy, 34, 24, nums.int_or(ide.part(rr, "|", 2), 0), "NN")
+      a = pill(a, cv, str_concat("cc.pk.", rs), fx + 280, iy, 34, 24, nums.int_or(ide.part(rr, "|", 3), 0), "PK")
+      a = pill(a, cv, str_concat("cc.id.", rs), fx + 318, iy, 34, 24, nums.int_or(ide.part(rr, "|", 4), 0), "ID")
+      a = pill(a, cv, str_concat("cc.uq.", rs), fx + 356, iy, 34, 24, nums.int_or(ide.part(rr, "|", 5), 0), "UQ")
       a = input(a, cv, str_concat("cc.d.", rs), fx + 400, iy, 100, 24, "")
       a = input(a, cv, str_concat("cc.f.", rs), fx + 506, iy, 100, 24, "")
       a = tbtn(a, cv, str_concat("cc.x.", rs), fx + 612, iy, 26, 24, "x")

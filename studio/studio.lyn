@@ -3,6 +3,7 @@ i/door
 i/gui
 i/ui
 i/ide
+i/nums
 i/zui
 i/zcore
 i/createform
@@ -23,7 +24,7 @@ i/createform
 /// explorer width `sw` is animated (0..270); the main area starts after the 44px rail + explorer
 .f/mx(sw: I) > I { ^(44 + sw) }
 /// counters of the motion string `mo` = "ovn,tn,tph,swn,exl" (all ints; registers themselves live in the host)
-.f/mreg(mo: S, k: I) > I { ^json_parse(ide.part(mo, ",", k)) }
+.f/mreg(mo: S, k: I) > I { ^nums.int_or(ide.part(mo, ",", k), 0) }
 .f/avail(ch: I) > I { ^(ch - 38 - 24 - 64) }
 .f/eh(ch: I) > I { ^((avail(ch) * 2) / 5) }
 .f/resy(edh: I) > I { ^(70 + edh) }
@@ -74,7 +75,7 @@ i/createform
   j := ""
   @ti<i1{
     ln = ide.nth(tree, ti)
-    d = json_parse(ide.part(ln, "|", 0))
+    d = nums.int_or(ide.part(ln, "|", 0), 0)
     kd = ide.part(ln, "|", 1)
     lb = ide.part(ln, "|", 2)
     op = ide.part(ln, "|", 4)
@@ -116,7 +117,7 @@ i/createform
   x := 56
   k := 0
   @k<c{
-    x = (x + json_parse(ide.part(gw, ",", k)))
+    x = (x + nums.int_or(ide.part(gw, ",", k), 0))
     k = (k + 1)
   }
   ^x
@@ -152,7 +153,7 @@ i/createform
   ar := ""
   @c<ncols{
     cx = (x + colx(gw, c) - gx)
-    cw = json_parse(ide.part(gw, ",", c))
+    cw = nums.int_or(ide.part(gw, ",", c), 0)
     hal = 0
     ?ide.part(ty, "\t", c)=="n"{ hal = 2 }
     hn = ide.part(hd, "\t", c)
@@ -205,7 +206,7 @@ i/createform
     ?str_len(ds)>1{ ?str_contains(ds, str_concat("|i", str_concat(str_int(r), "|"))){ dr = 1 } }
     @c<ncols{
       cx = (x + colx(gw, c))
-      cw = json_parse(ide.part(gw, ",", c))
+      cw = nums.int_or(ide.part(gw, ",", c), 0)
       v = ide.part(ln, "\t", c)
       tc = zui.fg()
       al = 0
@@ -468,7 +469,7 @@ i/createform
       found = 0
       @sl<nsl{
         ?found==0{
-          ?(dg * tot)<(json_parse(ide.part(ends, " ", sl)) * 360){
+          ?(dg * tot)<(nums.int_or(ide.part(ends, " ", sl), 0) * 360){
             sn = (sl)
             found = 1
           }
@@ -522,13 +523,13 @@ i/createform
       v = zcore.fixed(ide.part(ide.nth(tsv, r + 2), "\t", vc))
       bi = ((v - mn) * 12 / (span + 1))
       ?bi>11{ bi = 11 }
-      cnts = zcore.slot_set(cnts, " ", bi, str_int(json_parse(ide.part(cnts, " ", bi)) + 1))
+      cnts = zcore.slot_set(cnts, " ", bi, str_int(nums.int_or(ide.part(cnts, " ", bi), 0) + 1))
       r = r + 1
     }
     mxc := 1
     bi = 0
     @bi<12{
-      cc = json_parse(ide.part(cnts, " ", bi))
+      cc = nums.int_or(ide.part(cnts, " ", bi), 0)
       ?cc>mxc{ mxc = (cc) }
       bi = bi + 1
     }
@@ -543,7 +544,7 @@ i/createform
     bh := 0
     bi = 0
     @bi<12{
-      cc = json_parse(ide.part(cnts, " ", bi))
+      cc = nums.int_or(ide.part(cnts, " ", bi), 0)
       bh = (cc * hh / mxc)
       ?cc>0{
         ?bh<2{ bh = 2 }
@@ -614,7 +615,7 @@ i/createform
   a := gui.rect(f, cv, x, y, w, h, zui.bg())
   nl := ide.nlines(erl)
   ?nl<2{ ^zui.emptys(a, cv, x, y + 30, w, "d", "No diagram", "Right-click a schema in the explorer|and pick Show ER diagram.") }
-  a = gui.scroll_begin(a, cv, "er", x, y, w, h, json_parse(ide.part(ide.nth(erl, 0), "|", 1)) + 8)
+  a = gui.scroll_begin(a, cv, "er", x, y, w, h, nums.int_or(ide.part(ide.nth(erl, 0), "|", 1), 0) + 8)
   n := ide.nlines(erm)
   k := 0
   ln := ""
@@ -637,15 +638,15 @@ i/createform
           l1 = ide.nth(erl, ia2 + 1)
           l2 = ide.nth(erl, ib + 1)
           ci = zcore.er_colidx(erm, ide.part(ln, "|", 1), ide.part(ln, "|", 2))
-          y1 = (y + json_parse(ide.part(l1, "|", 1)) + 44 + (ci * 18))
-          y2 = (y + json_parse(ide.part(l2, "|", 1)) + 44)
-          ?json_parse(ide.part(l1, "|", 0))<=json_parse(ide.part(l2, "|", 0)){
-            x1 = (x + json_parse(ide.part(l1, "|", 0)) + 220)
-            x2 = (x + json_parse(ide.part(l2, "|", 0)))
+          y1 = (y + nums.int_or(ide.part(l1, "|", 1), 0) + 44 + (ci * 18))
+          y2 = (y + nums.int_or(ide.part(l2, "|", 1), 0) + 44)
+          ?nums.int_or(ide.part(l1, "|", 0), 0)<=nums.int_or(ide.part(l2, "|", 0), 0){
+            x1 = (x + nums.int_or(ide.part(l1, "|", 0), 0) + 220)
+            x2 = (x + nums.int_or(ide.part(l2, "|", 0), 0))
           }
-          ?json_parse(ide.part(l1, "|", 0))>json_parse(ide.part(l2, "|", 0)){
-            x1 = (x + json_parse(ide.part(l1, "|", 0)))
-            x2 = (x + json_parse(ide.part(l2, "|", 0)) + 220)
+          ?nums.int_or(ide.part(l1, "|", 0), 0)>nums.int_or(ide.part(l2, "|", 0), 0){
+            x1 = (x + nums.int_or(ide.part(l1, "|", 0), 0))
+            x2 = (x + nums.int_or(ide.part(l2, "|", 0), 0) + 220)
           }
           a = gui.line(a, cv, x1, y1, x2, y2, 2, zui.accent())
           a = gui.circle(a, cv, x2, y2, 4, zui.accent())
@@ -668,9 +669,9 @@ i/createform
     ?ide.part(ln, "|", 0)=="T"{
       ia2 = zcore.er_find(erl, ide.part(ln, "|", 1))
       l1 = ide.nth(erl, ia2 + 1)
-      cx = (x + json_parse(ide.part(l1, "|", 0)))
-      cy = (y + json_parse(ide.part(l1, "|", 1)))
-      ch2 = json_parse(ide.part(l1, "|", 3))
+      cx = (x + nums.int_or(ide.part(l1, "|", 0), 0))
+      cy = (y + nums.int_or(ide.part(l1, "|", 1), 0))
+      ch2 = nums.int_or(ide.part(l1, "|", 3), 0)
       a = gui.shadow(a, cv, cx, cy, 220, ch2, 10, 14)
       a = gui.round(a, cv, cx, cy, 220, ch2, 10, zui.pnl())
       a = zui.outline(a, cv, cx, cy, 220, ch2, 10, zui.rulec())
@@ -913,9 +914,9 @@ i/createform
     f = gui.reg_from(f, oyn, 10, 0, 190)
     f = gui.group_r(f, cv, 0, 0, 255, "", oyn, oan)
   }
-  ?ok1=="m"{ f = zui.menu(f, cv, cw, ch, json_parse(ide.part(ov, "|", 1)), json_parse(ide.part(ov, "|", 2)), mi) }
-  ?ok1=="a"{ f = zui.ac_popup(f, cv, json_parse(ide.part(ov, "|", 1)), json_parse(ide.part(ov, "|", 2)), acl, acsel) }
-  ?ok1=="e"{ f = celled(f, cv, cw, ch, json_parse(ide.part(ov, "|", 1)), json_parse(ide.part(ov, "|", 2)), ide.part(ov, "|", 3), ide.part(ov, "|", 4), ide.part(ov, "|", 5)) }
+  ?ok1=="m"{ f = zui.menu(f, cv, cw, ch, nums.int_or(ide.part(ov, "|", 1), 0), nums.int_or(ide.part(ov, "|", 2), 0), mi) }
+  ?ok1=="a"{ f = zui.ac_popup(f, cv, nums.int_or(ide.part(ov, "|", 1), 0), nums.int_or(ide.part(ov, "|", 2), 0), acl, acsel) }
+  ?ok1=="e"{ f = celled(f, cv, cw, ch, nums.int_or(ide.part(ov, "|", 1), 0), nums.int_or(ide.part(ov, "|", 2), 0), ide.part(ov, "|", 3), ide.part(ov, "|", 4), ide.part(ov, "|", 5)) }
   ?ok1=="p"{ f = zui.cmdk(f, cv, cw, ch, acl, acsel) }
   ?ok1=="n"{ f = zui.conndlg(f, cv, cw, ch, cl, dlg) }
   ?ok1=="f"{ f = zui.createdlg(f, cv, cw, ch, fo, fcs) }
@@ -1269,9 +1270,9 @@ f/main()>U/io,fs{
   jst := ""
   hrc := 0
   hview := ""
-  hth := 150
-  hte := env_get("ZAP_STUDIO_HEALTH_TICKS")
-  ?str_len(hte)>0{ hth = json_parse(hte) }
+  hth := nums.setting("ZAP_STUDIO_HEALTH_TICKS", 150)
+  hte := nums.wrong_settings()
+  ?hte!=""{ left = hte }
   stg := 0
   pend := ""
   npend := 0
@@ -1347,8 +1348,8 @@ f/main()>U/io,fs{
   sdir = door.folder(ide.trim_nl(ide.tool("session_dir")))
   tmpv = read_file_soft(door.below(sdir, "meta"))
   ?str_len(tmpv)>0{
-    ntab = json_parse(ide.nth(tmpv, 0))
-    tact = json_parse(ide.nth(tmpv, 1))
+    ntab = nums.int_or(ide.nth(tmpv, 0), 0)
+    tact = nums.int_or(ide.nth(tmpv, 1), 0)
     ?ntab<1{ ntab = 1 }
     ?tact>(ntab - 1){ tact = 0 }
     ?str_len(ide.nth(tmpv, 2))>0{ tpn = ide.nth(tmpv, 2) }
@@ -2716,7 +2717,7 @@ f/main()>U/io,fs{
       ?str_slice(ev, 0, 10)=="click:tab."{ act = 11 }
       ?str_slice(ev, 0, 11)=="click:tabx."{
         act = 13
-        ?ide.part(tpn, ",", json_parse(str_slice(ev, 11, str_len(ev))))=="1"{
+        ?ide.part(tpn, ",", nums.int_or(str_slice(ev, 11, str_len(ev)), 0))=="1"{
           act = 0
           left = "pinned tab: unpin it first (palette: Tab: pin / unpin)"
           okk = 0
@@ -2845,7 +2846,7 @@ f/main()>U/io,fs{
       ?ev=="edit:pal"{ act = 30 }
       ?str_slice(ev, 0, 10)=="click:pal."{
         ?str_len(ev)<13{
-          acsel = json_parse(str_slice(ev, 10, str_len(ev)))
+          acsel = nums.int_or(str_slice(ev, 10, str_len(ev)), 0)
           act = 31
         }
       }
@@ -2911,11 +2912,11 @@ f/main()>U/io,fs{
         }
       }
       ?str_slice(ev, 0, 8)=="click:n."{
-        tsel = json_parse(str_slice(ev, 8, str_len(ev)))
+        tsel = nums.int_or(str_slice(ev, 8, str_len(ev)), 0)
         dirty = 1
       }
       ?str_slice(ev, 0, 8)=="click:g."{
-        gsel = json_parse(str_slice(ev, 8, str_len(ev)))
+        gsel = nums.int_or(str_slice(ev, 8, str_len(ev)), 0)
         dirty = 1
       }
       ?str_slice(ev, 0, 8)=="click:c."{ act = 6 }
@@ -2967,7 +2968,7 @@ f/main()>U/io,fs{
         dirty = 1
       }
       ?act==51{
-        csel = json_parse(str_slice(ev, 9, str_len(ev)))
+        csel = nums.int_or(str_slice(ev, 9, str_len(ev)), 0)
         ln = ide.nth(cl, csel)
         cdrv = ide.drv_index(ide.part(ln, "|", 1))
         r = gui.send(gui.edit_set(gui.begin(), "cf_name", ide.part(ln, "|", 0)))
@@ -3009,7 +3010,7 @@ f/main()>U/io,fs{
         dirty = 1
       }
       ?act==54{
-        cdrv = json_parse(str_slice(ev, 9, str_len(ev)))
+        cdrv = nums.int_or(str_slice(ev, 9, str_len(ev)), 0)
         r = gui.send(gui.edit_set(gui.begin(), "cf_port", ide.default_port(ide.nth(ide.drivers(), cdrv))))
         dirty = 1
       }
@@ -3681,7 +3682,7 @@ f/main()>U/io,fs{
         dirty = 1
       }
       ?act==15{
-        idx = json_parse(str_slice(ev, 8, str_len(ev)))
+        idx = nums.int_or(str_slice(ev, 8, str_len(ev)), 0)
         cname = ide.part(ide.nth(tsv, 0), "\t", idx)
         nsd = 1
         ?sc==cname{ nsd = (sd + 1) }
@@ -3700,12 +3701,12 @@ f/main()>U/io,fs{
         rg = 1
       }
       ?act==17{
-        ract = json_parse(str_slice(ev, 9, str_len(ev)))
+        ract = nums.int_or(str_slice(ev, 9, str_len(ev)), 0)
         rtab = 0
         rg = 2
       }
       ?act==18{
-        idx = json_parse(str_slice(ev, 9, str_len(ev)))
+        idx = nums.int_or(str_slice(ev, 9, str_len(ev)), 0)
         body = ide.nth(hist, idx)
         r = gui.send(gui.edit_set(gui.begin(), "sql", body))
         left = "loaded from history"
@@ -3713,7 +3714,7 @@ f/main()>U/io,fs{
         dirty = 1
       }
       ?act==28{
-        idx = json_parse(str_slice(ev, 10, str_len(ev)))
+        idx = nums.int_or(str_slice(ev, 10, str_len(ev)), 0)
         body = ide.nth(hist, idx)
         r = gui.send(gui.edit_set(gui.begin(), "sql", body))
         qs = (body)
@@ -3727,7 +3728,7 @@ f/main()>U/io,fs{
         ex = gui.cell_i(0)
         ey = gui.cell_i(1)
         mk = str_slice(ev, 7, 8)
-        idx = json_parse(str_slice(ev, 9, str_len(ev)))
+        idx = nums.int_or(str_slice(ev, 9, str_len(ev)), 0)
         ?mk=="g"{
           mr = (idx)
           u = (ex - mx(on * 270) + gx)
@@ -3998,7 +3999,7 @@ f/main()>U/io,fs{
         dirty = 1
       }
       ?act==24{
-        ?str_slice(ev, 0, 9)=="click:ac."{ acsel = json_parse(str_slice(ev, 9, str_len(ev))) }
+        ?str_slice(ev, 0, 9)=="click:ac."{ acsel = nums.int_or(str_slice(ev, 9, str_len(ev)), 0) }
         cand = ide.nth(acl, acsel)
         r = gui.send(gui.get(gui.begin(), cv, "caret.sql"))
         cr = gui.cell_i(0)
@@ -4351,7 +4352,7 @@ f/main()>U/io,fs{
         }
       }
       ?act==121{
-        cfk = json_parse(str_slice(ev, 10, str_len(ev)))
+        cfk = nums.int_or(str_slice(ev, 10, str_len(ev)), 0)
         cft = "0000000"
         cfp = 0
         cfc = createform.seed_cols(drvn)
@@ -4360,7 +4361,7 @@ f/main()>U/io,fs{
         act = 125
       }
       ?act==122{
-        idx = json_parse(str_slice(ev, 10, str_len(ev)))
+        idx = nums.int_or(str_slice(ev, 10, str_len(ev)), 0)
         tmpv = "1"
         ?str_slice(cft, idx, idx + 1)=="1"{ tmpv = "0" }
         cft = str_concat(str_slice(cft, 0, idx), str_concat(tmpv, str_slice(cft, idx + 1, str_len(cft))))
@@ -4381,7 +4382,7 @@ f/main()>U/io,fs{
           }
         }
         ?ev!="click:ccadd"{
-          idx = json_parse(ide.part(ev, ".", 2))
+          idx = nums.int_or(ide.part(ev, ".", 2), 0)
           ln = ide.nth(cfc, idx)
           ?nm2=="t"{ cfc = ide.splice(cfc, idx, 1, createform.set_field(ln, 1, createform.cycle_type(drvn, ide.part(ln, "|", 1), 1))) }
           ?nm2=="nn"{ cfc = ide.splice(cfc, idx, 1, createform.set_field(ln, 2, createform.flip(ide.part(ln, "|", 2)))) }
@@ -4841,12 +4842,12 @@ f/main()>U/io,fs{
         dirty = 1
       }
       ?act==6{
-        idx = json_parse(str_slice(ev, 8, str_len(ev)))
+        idx = nums.int_or(str_slice(ev, 8, str_len(ev)), 0)
         tsel = (idx)
         act = 8
       }
       ?act==7{
-        idx = json_parse(str_slice(ev, 9, str_len(ev)))
+        idx = nums.int_or(str_slice(ev, 9, str_len(ev)), 0)
         tsel = (idx)
         kd = ide.part(ide.nth(tree, idx), "|", 1)
         act = 8
@@ -4855,7 +4856,7 @@ f/main()>U/io,fs{
       ?act==8{
         ln = ide.nth(tree, idx)
         kd = ide.part(ln, "|", 1)
-        d = json_parse(ide.part(ln, "|", 0))
+        d = nums.int_or(ide.part(ln, "|", 0), 0)
         op = ide.part(ln, "|", 4)
         ?kd!="k"{
           ?op=="1"{
@@ -5037,7 +5038,7 @@ f/main()>U/io,fs{
           ?tact==3{ e3 = (body) }
           ?tact==4{ e4 = (body) }
           ?tact==5{ e5 = (body) }
-          ?act==11{ tact = json_parse(str_slice(ev, 10, str_len(ev))) }
+          ?act==11{ tact = nums.int_or(str_slice(ev, 10, str_len(ev)), 0) }
           ?act==12{
             ?ntab<6{
               tact = (ntab)
@@ -5045,7 +5046,7 @@ f/main()>U/io,fs{
             }
           }
           ?act==13{
-            kc = json_parse(str_slice(ev, 11, str_len(ev)))
+            kc = nums.int_or(str_slice(ev, 11, str_len(ev)), 0)
             ?kc<1{ e0 = (e1) }
             ?kc<2{ e1 = (e2) }
             ?kc<3{ e2 = (e3) }

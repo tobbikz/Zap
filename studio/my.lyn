@@ -1,4 +1,5 @@
 m/my
+i/nums
 i/door
 i/net
 i/tls
@@ -332,12 +333,8 @@ f/reach(c:L[S],secure:B,must:B)>I/io,fs,net{
   host:=pg.or(get(c,2),"127.0.0.1")
   port:=pg.or(get(c,3),"3306")
   r=p(h,0,0-1)
-  i:=0
-  @i<str_len(port){
-    ?str_contains("0123456789",str_slice(port,i,i+1))==false{^wrong(h,str_concat("not a port: ",port))}
-    i=i+1
-  }
-  fd:=net.dial(host,json_parse(port),20000)
+  ?nums.port(port)<0{^wrong(h,str_concat("not a port: ",port))}
+  fd:=net.dial(host,nums.port(port),20000)
   r=p(h,0,fd)
   ?fd<0{^wrong(h,str_join(["connection to ",host,":",port," failed: ",net.why()],""))}
   r=p(h,8,net.reader(fd,30000))
@@ -507,7 +504,7 @@ f/collect(h:I,o:I)>L[S]/io{
         one:=column(get(a,1),get(a,2))
         ?get(one,2)==""{^broken(h)}
         cs=push(push(cs,apart(cs,get(one,0))),"")
-        hows=push(hows,json_parse(get(one,1)))
+        hows=push(hows,nums.int_or(get(one,1),0))
         i=i+1
       }
       w:=pg.shaped(cs,hows)

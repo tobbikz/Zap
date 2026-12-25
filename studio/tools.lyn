@@ -1,4 +1,5 @@
 m/tools
+i/nums
 i/door
 i/sys
 i/proc
@@ -338,7 +339,7 @@ f/place(s:S)>I{
     ?str_contains("0123456789",str_slice(s,i,i+1))==false{^0-1}
     i=i+1
   }
-  ^json_parse(s)
+  ^nums.int_or(s,0)
 }
 f/mark_lines()>L[S]/io,fs{
   xs:=marks()

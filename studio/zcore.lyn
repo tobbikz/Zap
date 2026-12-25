@@ -1,5 +1,6 @@
 m/zcore
 i/ide
+i/nums
 i/createform
 
 /// Zap core logic ported from the Rust Zap (archive/rust-v1/ide-db): query params, paging,
@@ -173,9 +174,9 @@ i/createform
   eq := 0
   a := 0
   @a<k{
-    s = json_parse(ide.part(starts, ",", a))
+    s = nums.int_or(ide.part(starts, ",", a), 0)
     e0 = (n)
-    ?a<(k - 1){ e0 = (json_parse(ide.part(starts, ",", a + 1)) - 1) }
+    ?a<(k - 1){ e0 = (nums.int_or(ide.part(starts, ",", a + 1), 0) - 1) }
     eq = (s)
     @eq<e0{
       ?str_slice(input, eq, eq + 1)=="="{
@@ -547,6 +548,8 @@ i/createform
   r := 2
   cell := ""
   nulls := 0
+  far := 0
+  over := 0
   dist := "|"
   nd := 0
   isn := 0
@@ -567,15 +570,19 @@ i/createform
       ?isn==1{
         ?is_num(cell)==1{
           ?str_contains(cell, ".")==0{
-            v = json_parse(cell)
-            ?nn==0{
-              mn = (v)
-              mx = (v)
+            v = nums.int_or(cell, 0)
+            /// one that does not fit is said, and not added as another one
+            ?v==0 and nums.int_or(cell, 1)==1{ far = far + 1 }:{
+              ?nn==0{
+                mn = (v)
+                mx = (v)
+              }
+              ?v<mn{ mn = (v) }
+              ?v>mx{ mx = (v) }
+              /// many long numbers together do not fit: the sum is not said then, and Studio goes on
+              ?v>0 and sm>9223372036854775807 - v or v<0 and sm<0 - 9223372036854775807 - v{ over = 1 }:{ sm = sm + v }
+              nn = nn + 1
             }
-            ?v<mn{ mn = (v) }
-            ?v>mx{ mx = (v) }
-            sm = sm + v
-            nn = nn + 1
           }
         }
       }
@@ -584,9 +591,12 @@ i/createform
   }
   out := str_concat(str_int(n - 2), str_concat(" rows · ", str_concat(str_int(nd), " distinct")))
   ?nulls>0{ out = str_concat(out, str_concat(" · ", str_concat(str_int(nulls), " null"))) }
+  tot := str_int(sm)
+  ?over==1{ tot = "too long to add" }
   ?nn>0{
-    out = str_concat(out, str_concat(" · min ", str_concat(str_int(mn), str_concat(" max ", str_concat(str_int(mx), str_concat(" sum ", str_int(sm)))))))
+    out = str_concat(out, str_concat(" · min ", str_concat(str_int(mn), str_concat(" max ", str_concat(str_int(mx), str_concat(" sum ", tot))))))
   }
+  ?far>0{ out = str_concat(out, str_concat(" · ", str_concat(str_int(far), " too long to add"))) }
   ^out
 }
 
@@ -628,12 +638,16 @@ i/createform
     neg = 1
     t = str_slice(t, 1, str_len(t))
   }
+  ?str_slice(t, 0, 1)=="+"{ t = str_slice(t, 1, str_len(t)) }
   ?is_num(t)==0{ ^0 }
   ip := ide.part(t, ".", 0)
   fp := ide.part(t, ".", 1)
   ?str_len(ip)==0{ ip = "0" }
   fp = str_concat(fp, "00")
-  v := (json_parse(ip) * 100 + json_parse(str_slice(fp, 0, 2)))
+  /// one that does not fit is drawn as the greatest that does, and not as 0
+  w := nums.int_or(ip, 90000000000000000)
+  ?w>90000000000000000{ w = 90000000000000000 }
+  v := (w * 100 + nums.int_or(str_slice(fp, 0, 2), 0))
   ?neg==1{ ^0 - v }
   ^v
 }
@@ -642,10 +656,10 @@ i/createform
 .f/sin_deg(t: I) > I {
   tb := "0 17 35 52 70 87 105 122 139 156 174 191 208 225 242 259 276 292 309 326 342 358 375 391 407 423 438 454 469 485 500 515 530 545 559 574 588 602 616 629 643 656 669 682 695 707 719 731 743 755 766 777 788 799 809 819 829 839 848 857 866 875 883 891 899 906 914 921 927 934 940 946 951 956 961 966 970 974 978 982 985 988 990 993 995 996 998 999 999 1000 1000"
   a := (t - (t / 360) * 360)
-  ?a<=90{ ^json_parse(ide.part(tb, " ", a)) }
-  ?a<=180{ ^json_parse(ide.part(tb, " ", 180 - a)) }
-  ?a<=270{ ^0 - json_parse(ide.part(tb, " ", a - 180)) }
-  ^0 - json_parse(ide.part(tb, " ", 360 - a))
+  ?a<=90{ ^nums.int_or(ide.part(tb, " ", a), 0) }
+  ?a<=180{ ^nums.int_or(ide.part(tb, " ", 180 - a), 0) }
+  ?a<=270{ ^0 - nums.int_or(ide.part(tb, " ", a - 180), 0) }
+  ^0 - nums.int_or(ide.part(tb, " ", 360 - a), 0)
 }
 
 /// "12.5" for 1250
@@ -709,7 +723,7 @@ i/createform
     @c<ncol{
       i = (r * ncol + c)
       ?i<nt{
-        hh = json_parse(ide.part(hs, ",", i))
+        hh = nums.int_or(ide.part(hs, ",", i), 0)
         ?hh>m{ m = (hh) }
       }
       c = c + 1
@@ -1234,7 +1248,7 @@ i/createform
       r = pg_row(tsv, ide.part(ln, "\t", 1), ide.part(ln, "\t", 2), ide.part(ln, "\t", 4))
       ?r>=0{ out = str_concat(out, str_concat(str_int(r), str_concat(".", str_concat(ide.part(ln, "\t", 2), "|")))) }
     }
-    ?t=="i"{ out = str_concat(out, str_concat("i", str_concat(str_int(base + json_parse(ide.part(ln, "\t", 1))), "|"))) }
+    ?t=="i"{ out = str_concat(out, str_concat("i", str_concat(str_int(base + nums.int_or(ide.part(ln, "\t", 1), 0)), "|"))) }
     k = k + 1
   }
   ^out
@@ -1254,9 +1268,9 @@ i/createform
     t = ide.part(ln, "\t", 0)
     ?t=="u"{
       r = row_of_key(cur, ide.part(ln, "\t", 1))
-      ?r>=0{ cur = set_cell(cur, r, json_parse(ide.part(ln, "\t", 2)), ide.part(ln, "\t", 4)) }
+      ?r>=0{ cur = set_cell(cur, r, nums.int_or(ide.part(ln, "\t", 2), 0), ide.part(ln, "\t", 4)) }
     }
-    ?t=="i"{ cur = ide.joinl(ide.trim_nl(cur), ide.nth(pnew, json_parse(ide.part(ln, "\t", 1)))) }
+    ?t=="i"{ cur = ide.joinl(ide.trim_nl(cur), ide.nth(pnew, nums.int_or(ide.part(ln, "\t", 1), 0))) }
     k = k + 1
   }
   ^cur
@@ -1269,7 +1283,7 @@ i/createform
   ?t=="u"{
     r = pg_row(tsv, ide.part(ln, "\t", 1), ide.part(ln, "\t", 2), ide.part(ln, "\t", 4))
     ?r<0{ ^tsv }
-    ^set_cell(tsv, r, json_parse(ide.part(ln, "\t", 2)), ide.part(ln, "\t", 3))
+    ^set_cell(tsv, r, nums.int_or(ide.part(ln, "\t", 2), 0), ide.part(ln, "\t", 3))
   }
   ?t=="i"{ ^drop_last(ide.trim_nl(tsv)) }
   ^tsv
@@ -1884,7 +1898,7 @@ i/createform
   @k<n{
     s = ide.nth(msl, k)
     ?is_num(s)==1{
-      v = json_parse(s)
+      v = nums.int_or(ide.part(s, ".", 0), 0)
       ?v>0{
         used = used + 1
         sum = sum + v
@@ -2041,7 +2055,7 @@ i/createform
         dp = 0
         ?par!="0"{
           i := ide.index_of(ids, str_concat("|", str_concat(par, "|")))
-          ?i>=0{ dp = json_parse(ide.part(dps, "|", ide.nparts(str_slice(ids, 0, i + 1), "|") - 1)) + 1 }
+          ?i>=0{ dp = nums.int_or(ide.part(dps, "|", ide.nparts(str_slice(ids, 0, i + 1), "|") - 1), 0) + 1 }
         }
         ids = str_concat(ids, str_concat(ide.part(ln, "\t", 0), "|"))
         dps = str_concat(dps, str_concat(str_int(dp), "|"))
@@ -2078,7 +2092,7 @@ i/createform
   w := 0
   @k<nd{
     ln = ide.nth(nodes, k)
-    dp = json_parse(ide.part(ln, "|", 0))
+    dp = nums.int_or(ide.part(ln, "|", 0), 0)
     pad = ""
     r = 0
     @r<dp{
@@ -2086,7 +2100,7 @@ i/createform
       r = r + 1
     }
     w = 0
-    ?mx>0{ w = (json_parse(ide.part(ln, "|", 3)) * 24 / mx) }
+    ?mx>0{ w = (nums.int_or(ide.part(ln, "|", 3), 0) * 24 / mx) }
     ?w<1{ w = 1 }
     out = ide.joinl(out, str_concat(pad, str_concat("|- ", str_concat(padr(ide.part(ln, "|", 1), 28), str_concat(" ", str_concat(padr(hashes(w), 24), str_concat(" ", ide.part(ln, "|", 2))))))))
     k = k + 1
@@ -2515,7 +2529,7 @@ i/createform
   j := 0
   @k<nd{
     ln = ide.nth(nodes, k)
-    dp = json_parse(ide.part(ln, "|", 0))
+    dp = nums.int_or(ide.part(ln, "|", 0), 0)
     pad = ""
     j = 0
     @j<dp{
@@ -2523,7 +2537,7 @@ i/createform
       j = j + 1
     }
     w = 0
-    ?mx>0{ w = (json_parse(ide.part(ln, "|", 3)) * 28 / mx) }
+    ?mx>0{ w = (nums.int_or(ide.part(ln, "|", 3), 0) * 28 / mx) }
     ?w<1{ w = 1 }
     out = ide.joinl(out, str_concat(" ", str_concat(pad, str_concat("+- ", str_concat(padr(ide.part(ln, "|", 1), 32), str_concat(" ", str_concat(padr(hashes(w), 28), str_concat(" ", ide.part(ln, "|", 2)))))))))
     k = k + 1
@@ -2537,7 +2551,7 @@ i/createform
   dash := ""
   @k<nd{
     ln = ide.nth(nodes, k)
-    dp = json_parse(ide.part(ln, "|", 0))
+    dp = nums.int_or(ide.part(ln, "|", 0), 0)
     bw = (40 - dp * 2)
     ?bw<14{ bw = 14 }
     ind = ""
@@ -2568,7 +2582,7 @@ i/createform
     cnt = 0
     k = 0
     @k<nd{
-      ?json_parse(ide.part(ide.nth(nodes, k), "|", 0))==d2{ cnt = cnt + 1 }
+      ?nums.int_or(ide.part(ide.nth(nodes, k), "|", 0), 0)==d2{ cnt = cnt + 1 }
       k = k + 1
     }
     ?cnt>mxc{ mxc = (cnt) }
@@ -2579,7 +2593,7 @@ i/createform
     cnt = 0
     k = 0
     @k<nd{
-      ?json_parse(ide.part(ide.nth(nodes, k), "|", 0))==d2{ cnt = cnt + 1 }
+      ?nums.int_or(ide.part(ide.nth(nodes, k), "|", 0), 0)==d2{ cnt = cnt + 1 }
       k = k + 1
     }
     ?cnt>0{

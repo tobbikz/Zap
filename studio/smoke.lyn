@@ -12,7 +12,7 @@ i/sys
 f/set(k:S,v:S)>I/io,ffi{^ffi_int(ffi_sym(0,"setenv"),[k,v,1])}
 /// a small program of ours that stands for one that is not here
 f/fake(name:S,body:S)>S/io,fs,ffi{
-  p:=e2e_kit.put(name,str_join(["#!",sys.full("/proc/self/exe")," --eval\nm/fake\ni/net\ni/sys\nf/main()>U/io,fs{\n",body,"\n}\n"],""))
+  p:=e2e_kit.put(name,str_join(["#!",sys.full("/proc/self/exe")," --eval\nm/fake\ni/net\ni/sys\nf/main()>U/io,fs,net{\n",body,"\n}\n"],""))
   r:=ffi_int(ffi_sym(0,"chmod"),[p,493])
   ^p
 }

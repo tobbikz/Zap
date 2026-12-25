@@ -1,4 +1,5 @@
 m/mssql
+i/nums
 i/door
 i/proc
 i/sys
@@ -253,7 +254,7 @@ f/type_of(r:Json)>S{
   t:=fl(r,"tname")
   ml:=fl(r,"max_length")
   ?ml=="-1"{ml="max"}:{?is(t,"nchar nvarchar")==true{
-    n:=json_parse(ml)
+    n:=nums.int_or(ml,0)
     ml=str_int(n/2)
   }}
   ?is(t,"char varchar binary varbinary nchar nvarchar")==true{^str_join([t,"(",ml,")"],"")}
