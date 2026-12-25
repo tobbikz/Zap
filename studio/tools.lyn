@@ -491,9 +491,18 @@ f/address(w:S,schema:S,table:S)>S/io,fs{
 f/webhook()>S/io,fs,net{
   u:=setting("health_webhook_url")
   ?u==""{^str_concat("health_webhook_url empty in ",persona_file())}
-  r:=door.post(u,["Content-Type: text/plain"],"zap health check fail test",15000)
-  ?str_slice(get(r,0),0,1)=="2"{^"webhook POST ok"}
-  ^str_join(["webhook POST failed: ",u," (",str_slice(str_join(r," "),0,120),")"],"")
+  to:=door.address(u)
+  why:="it is no web address"
+  ?to!=""{
+    #web.fetch("POST",to,["Content-Type: text/plain"],"zap health check fail test",15000){
+      Ok(p)>{
+        ?p.status>=200 and p.status<300{^"webhook POST ok"}
+        why=str_concat(str_int(p.status),str_concat(" ",p.body))
+      }
+      Err(e)>{why=e}
+    }
+  }
+  ^str_join(["webhook POST failed: ",u," (",str_slice(why,0,120),")"],"")
 }
 f/brain(file:S)>I/io,fs,net{
   q:=str_slice(str_trim(drive.text(file)),0,2000)

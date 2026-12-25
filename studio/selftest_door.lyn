@@ -76,7 +76,10 @@ f/sql(d:S)>U/io,fs,net{
   %v~["db","db.main","a-b","año_1"]{?door.sql_names("lattice","SHOW TABLES FROM @s;",["@s",v])!=str_join(["SHOW TABLES FROM ",v,";"],""){bad=bad+1}}
   %v~["a\nGO\n","$(SQLCMDPASSWORD)","a\r"]{?door.sql_names("mssql","select '@t'",["@t",v])!=""{bad=bad+1}}
   check("sql_bare",bad==0)
-  check("post",get(door.post("http://a.example@b.example/",[],"x",50),0)=="0" and get(door.post("file:///etc/passwd",[],"x",50),1)=="not a web address: file:///etc/passwd" and get(door.post("http://127.0.0.1:1/a\r\nX: y",[],"x",50),0)=="0")
+  bad=0
+  %u~["http://a.example@b.example/","file:///etc/passwd","http://127.0.0.1:1/a\r\nX: y","http://a b/","","http:///a","https://","a b","b@c/x"]{?door.address(u)!=""{bad=bad+1}}
+  %u~["http://127.0.0.1:1/a?b=c@d","https://hooks.example.org/x","http://[::1]:80/"]{?door.address(u)!=u{bad=bad+1}}
+  check("address",bad==0 and door.address("hooks.example.org/x")=="http://hooks.example.org/x")
 }
 f/ssh(d:S)>U/io,fs,ffi{
   bad:=0

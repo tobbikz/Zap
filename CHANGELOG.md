@@ -33,6 +33,7 @@ Zap Studio as a **Lyn application**: product logic in `app/**/*.lyn`, language +
 - `ZAP_JOB_WAIT`, `ZAP_STUDIO_CACHE_TTL` and `ZAP_STUDIO_HEALTH_TICKS` that are no number are said in the status bar when Studio starts, and the usual value is used. Before they were 0.
 - `+5` in a grid counts as 5 in the statistics, the chart and the times. A number that does not fit is said, and a sum that does not fit does not close Studio.
 - Cancelling a query whose file `pid` was cut cannot end Studio itself.
+- Needs a Lyn whose `net`, `web` and `http` give a `Result` (#710). The reason of a connection that fails comes with it, and is said in the same words; `lab.lyn` says why it cannot see a page of packages.
 - Data compare orders by the columns of the key in quotes, so a key whose name has a blank works.
 - A name, a path or SQL that comes from outside goes through `studio/door.lyn`, and `lyn --check` refuses one that does not.
 - Dumping a database or exporting connections to a folder says so. Before, the dump stayed beside it as `NAME.part` and the message said that it was done.

@@ -334,9 +334,9 @@ f/reach(c:L[S],secure:B,must:B)>I/io,fs,net{
   port:=pg.or(get(c,3),"3306")
   r=p(h,0,0-1)
   ?nums.port(port)<0{^wrong(h,str_concat("not a port: ",port))}
-  fd:=net.dial(host,nums.port(port),20000)
+  fd:=0-1
+  #net.dial(host,nums.port(port),20000){Ok(n)>{fd=n} Err(e)>{^wrong(h,str_join(["connection to ",host,":",port," failed: ",e],""))}}
   r=p(h,0,fd)
-  ?fd<0{^wrong(h,str_join(["connection to ",host,":",port," failed: ",net.why()],""))}
   r=p(h,8,net.reader(fd,30000))
   s:=sign_in(h,c,secure,must)
   ?s!=""{^wrong(h,s)}

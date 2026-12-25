@@ -8,6 +8,11 @@ i/sys
 /// The answers of MongoDB were recorded from another implementation of its format.
 /// Prints SELFTEST engine_NAME=ok for each check. They prove our side, not the real services.
 
+/// what is in an Ok; an Err ends the test
+f/sure(r:Result[I,S])>I/io{
+  #r{Ok(v)>{^v} Err(e)>{print(e)}}
+  exit(1)
+}
 f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/say(fd:I,s:S)>B/io{^net.say(fd,s)}
 f/web(fd:I,status:S,body:S)>B/io{^say(fd,str_join(["HTTP/1.1 ",status," X\r\nContent-Length: ",str_int(str_len(body)),"\r\n\r\n",body],""))}
@@ -122,13 +127,13 @@ f/http(h:I,fd:I)>I/io{
 }
 /// a server in a process of its own: its port
 f/serve(kind:S)>L[I]/io,ffi,net{
-  l:=net.listen(0)
+  l:=sure(net.listen(0))
   port:=net.port_of(l)
   pid:=ffi_int(ffi_sym(0,"fork"),[])
   ?pid==0{
     r:=c("prctl",[1,9])
     @true==true{
-      fd:=net.accept(l)
+      fd:=sure(net.accept(l))
       h:=net.reader(fd,5000)
       ?kind=="redis"{r=redis(h,fd)}
       ?kind=="mongo"{r=mongo(h,fd)}

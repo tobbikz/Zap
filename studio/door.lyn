@@ -1,10 +1,6 @@
 m/door
 i/http
-i/net
-i/nums
-i/proc
 i/sys
-i/tls
 
 /// Where a text that came from outside (a file, another program, the network, a folder that is read) becomes the path of a file, or a program that starts.
 /// Each function here looks at something, and what it lets in is V[S,path] or V[S,program]: Lyn refuses any other text from outside there.
@@ -28,13 +24,14 @@ i/tls
 ///   door.ssh_refuses(words)           "", or why ssh does not get them
 ///   door.ssh_word(words,i)            the word i of them, "" when they are refused
 /// An address of the settings:
-///   door.post(url,heads,text,ms)      as web.fetch, to a web address on one line and without a user in it
+///   door.address(url)        a web address on one line and without a user in it, "" when not
 
 /// a Lyn from before the marks takes these words for types
 e/path{for_path}
 e/program{for_program}
 e/shell{for_shell}
 e/sql{for_sql}
+e/url{for_url}
 
 f/kind(p:S)>I/io{^get(sys.look(p,true),0)}
 f/one_line(p:S)>B{^p!="" and str_contains(p,"\n")==false}
@@ -290,40 +287,13 @@ f/plain_word(s:S)>B{
 /// ---- the web --------------------------------------------------------------------------------------------------
 
 /// An address that the person has in their settings can be of any host, their own network too: that is what a webhook is for. It has to be a web address, on
-/// one line, and without a user: http://good.example@evil.example goes to the second one. It is what web.fetch does, by its pieces: the Lyn of today has no way
-/// to say V[S,url], and the next one asks for it in web.fetch. When everybody has that one this is a verifier, and web.fetch
-.f/post(url:S,heads:L[S],text:S,ms:I)>L[S]/io,fs,net{
-  a:=http.address(url)
-  how:=get(a,0)
-  ?how!="http" and how!="https"{^["0",str_concat("not a web address: ",url)]}
-  ?plain_word(url)==false or str_contains(url," ") or get(a,1)=="" or str_contains(get(a,1),"@"){^["0",str_concat("not a web address: ",url)]}
-  port:=get(a,2)
-  ?port==""{^["0","the address has no port after :"]}
-  ?nums.port(port)<0{^["0",str_concat("not a port: ",port)]}
-  fd:=net.dial(get(a,1),nums.port(port),ms)
-  ?fd<0{^["0",str_concat("connection failed: ",net.why())]}
-  o:=[fd,0]
-  usual:="80"
-  ?how=="https"{
-    usual="443"
-    o=tls.open(fd,get(a,1),"verify","","","")
-    s:=tls.greeting(get(o,0))
-    ?s!="ok"{
-      r:=done(o)
-      ^["0",str_concat("connection failed: ",s)]
-    }
-  }
-  host:=get(a,1)
-  ?str_contains(host,":"){host=str_join(["[",host,"]"],"")}
-  ?port!=usual{host=str_join([host,port],":")}
-  path:=get(a,3)
-  ?path==""{path="/"}
-  out:=http.ask(get(o,0),get(o,0),"POST",host,path,heads,text,ms)
-  r:=done(o)
-  ^out
-}
-f/done(o:L[I])>I/io{
-  r:=net.close(get(o,0))
-  ?get(o,1)>0{r=proc.stop(get(o,1))}
-  ^r
+/// one line, and without a user: http://good.example@evil.example goes to the second one. "" when it is not that. One without its http:// gets it
+.f/address(s:Tn[S])>V[S,url]{
+  url:=s
+  ?url!="" and str_contains(url,"://")==false{url=str_concat("http://",url)}
+  ?str_find(url,"http://")!=0 and str_find(url,"https://")!=0{^""}
+  ?plain_word(url)==false or str_contains(url," "){^""}
+  host:=get(http.address(url),1)
+  ?host=="" or str_contains(host,"@"){^""}
+  ^url
 }

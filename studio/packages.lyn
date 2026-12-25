@@ -205,8 +205,7 @@ f/bring(url:S,to:S)>S/io,fs,net{
   ?sys.there(to)==true{^""}
   r:=sys.mkdirs(sys.dir(to))
   part:=str_concat(to,".part")
-  s:=web.save(url,part,60000)
-  ?s!=""{^str_join([url,s],": ")}
+  #web.save(url,part,60000){Ok(n)>{r=n} Err(e)>{^str_join([url,e],": ")}}
   ?sys.rename(part,to)==false{^sys.why(to)}
   ^""
 }

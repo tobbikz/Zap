@@ -73,8 +73,7 @@ f/my_in(db:S,q:S)>S/io,fs,net{
   ^str_int(map_or(get(xs,0),"n",0-1))
 }
 f/ch(q:S)>S/io,fs,net{
-  a:=web.fetch("POST",str_join(["http://127.0.0.1:",p("chh"),"/"],""),[],q,20000)
-  ^str_trim(get(a,1))
+  #web.fetch("POST",str_join(["http://127.0.0.1:",p("chh"),"/"],""),[],q,20000){Ok(a)>{^str_trim(a.body)} Err(e)>{^e}}
 }
 f/ms(db:S,q:S)>S/io,fs{^cli(["sqlcmd","-S",str_concat("127.0.0.1,",p("mssql")),"-U","sa","-P",ms_word(),"-C","-b","-h","-1","-W","-d",db,"-Q",str_concat("SET NOCOUNT ON; ",q)])}
 f/ms_word()>S/io{
